@@ -24,7 +24,7 @@ export func InteractiveWorkspace({ theme }) {
     return (
         <div>
             <div className="nb-cell">
-                <div className="nb-meta"><span>[c1:control] reactive widget</span><span>wave 1 &middot; 0ms</span></div>
+                <div className="nb-meta"><span>[c1:control] reactive widget</span><span>wave 1 | 0ms</span></div>
                 <div className="nb-slider-row">
                     <label>
                         <strong>Frequency</strong> (<code>freq = {freq.toFixed(1)}</code>)<br />
@@ -46,7 +46,7 @@ export func InteractiveWorkspace({ theme }) {
             </div>
 
             <div className="nb-cell">
-                <div className="nb-meta"><span>[c2:code] up.data + up.plot live output</span><span>wave 2 &middot; reactive</span></div>
+                <div className="nb-meta"><span>[c2:code] up.data + up.plot live output</span><span>wave 2 | reactive</span></div>
                 <pre className="code-card"><code>{highlightCode(`df = dfFromSeries([seriesFloat("t", ts), seriesFloat("signal", ys)])
 fig = figure().setTitle("Damped Wave (freq=${freq.toFixed(1)}, decay=${decay.toFixed(2)})").add${mode === "bar" ? "Bar" : mode === "scatter" ? "Scatter" : "Line"}("signal", ts, ys, "#38bdf8")
 print("UPNOTE_MIME:application/vnd.up.plot+json:" + toUpnotePlotJson(fig))`, "up")}</code></pre>
@@ -61,7 +61,7 @@ print("UPNOTE_MIME:application/vnd.up.plot+json:" + toUpnotePlotJson(fig))`, "up
                         {mode === "scatter" ? points.map((p, i) => (
                             <circle key={i} cx={40 + i * 28} cy={190 - p.y * 1.6} r="4.5" fill={stroke} />
                         )) : null}
-                        <text x="48" y="34" fill={fg} fontFamily="Roboto Mono, monospace" fontSize="12">Live Reactive Output &middot; peak={Math.max(...points.map((p) => p.y)).toFixed(1)}</text>
+                        <text x="48" y="34" fill={fg} fontFamily="Roboto Mono, monospace" fontSize="12">Live Reactive Output | peak={Math.max(...points.map((p) => p.y)).toFixed(1)}</text>
                     </svg>
                 </div>
                 <table className="nb-tbl">

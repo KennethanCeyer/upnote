@@ -82,7 +82,7 @@ upnote serve explore.upnb --port 8888
 | Live Website & Interactive Playground | [note.uplang.dev](https://note.uplang.dev) |
 | Sample Notebook | [examples/signal_explorer.upnb](./examples/signal_explorer.upnb) |
 | API Reference (100% Coverage) | [docs/REFERENCE.md](./docs/REFERENCE.md) |
-| DataFrames & Plotting | [up.data](https://github.com/KennethanCeyer/up.data) &middot; [up.plot](https://github.com/KennethanCeyer/up.plot) |
+| DataFrames & Plotting | [up.data](https://github.com/KennethanCeyer/up.data), [up.plot](https://github.com/KennethanCeyer/up.plot) |
 
 ## License
 
