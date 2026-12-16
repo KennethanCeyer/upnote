@@ -3,6 +3,7 @@ import {
     SiteHeader,
     SiteFooter,
     ScrollToTop,
+    highlightCode,
     normalizePath,
     resolveInitialTheme,
     applyTheme,
@@ -191,7 +192,7 @@ export func App({ initialPath = "/" }) {
                         <input className="search-input" type="search" placeholder="Filter symbols..." value={query} onChange={(e) => setQuery(e.target.value)} />
                         {filteredRefs.map((sym) => (
                             <div className="ref-item" key={sym.id}>
-                                <div className="ref-sig">{sym.signature}</div>
+                                <div className="ref-sig">{highlightCode(sym.signature, "up")}</div>
                                 <p className="ref-desc">{sym.summary} <span style={{ opacity: 0.65 }}>({sym.file}:{sym.line})</span></p>
                             </div>
                         ))}
@@ -215,7 +216,7 @@ export func App({ initialPath = "/" }) {
                                     <a className="btn-ghost" href="https://github.com/KennethanCeyer/upnote" target="_blank" rel="noreferrer">GitHub</a>
                                 </div>
                             </div>
-                            <pre className="code-card"><code>{HERO_CODE}</code></pre>
+                            <pre className="code-card"><code>{highlightCode(HERO_CODE, "bash")}</code></pre>
                         </section>
 
                         <section className="sec">

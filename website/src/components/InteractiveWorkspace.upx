@@ -1,4 +1,5 @@
 import { useState, useMemo } from 'react'
+import { highlightCode } from 'wrapup'
 
 export func InteractiveWorkspace({ theme }) {
     const [freq, setFreq] = useState(3.0)
@@ -46,9 +47,9 @@ export func InteractiveWorkspace({ theme }) {
 
             <div className="nb-cell">
                 <div className="nb-meta"><span>[c2:code] up.data + up.plot live output</span><span>wave 2 &middot; reactive</span></div>
-                <pre className="code-card">{`df = dfFromSeries([seriesFloat("t", ts), seriesFloat("signal", ys)])
+                <pre className="code-card"><code>{highlightCode(`df = dfFromSeries([seriesFloat("t", ts), seriesFloat("signal", ys)])
 fig = figure().setTitle("Damped Wave (freq=${freq.toFixed(1)}, decay=${decay.toFixed(2)})").add${mode === "bar" ? "Bar" : mode === "scatter" ? "Scatter" : "Line"}("signal", ts, ys, "#38bdf8")
-print("UPNOTE_MIME:application/vnd.up.plot+json:" + toUpnotePlotJson(fig))`}</pre>
+print("UPNOTE_MIME:application/vnd.up.plot+json:" + toUpnotePlotJson(fig))`, "up")}</code></pre>
                 <div style={{ marginTop: "14px", overflowX: "auto" }}>
                     <svg viewBox="0 0 720 220" width="720" height="220" style={{ maxWidth: "100%", height: "auto" }}>
                         <line x1="40" y1="190" x2="690" y2="190" stroke={muted} strokeWidth="1" />
