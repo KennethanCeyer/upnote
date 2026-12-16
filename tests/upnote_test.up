@@ -1,0 +1,233 @@
+# Comprehensive tests for upnote (model, DAG, kernel execution, rich MIME, exports, HTTP server, CLI)
+
+import file
+import net
+import time
+import model
+import dag
+import kernel
+import export
+import server
+import cli
+
+test "model: notebook creation, widgets, .upnb roundtrip, and .ipynb export" {
+    assertEq(upnoteVersion(), "0.1.0")
+    assert(upnoteHelpText().contains("upnote init"))
+
+    nb = createStarterNotebook("Signal Explorer")
+    assertEq(len(nb.cells), 3)
+    assertEq(nb.findCell("c2"), 1)
+    assertEq(nb.findCell("missing"), -1)
+    assert(nb.setWidgetValue("freq", "6.5"))
+    assert(!nb.setWidgetValue("nope", "1"))
+
+    # Add a rich media cell for coverage (SVG, PNG, audio, video, select/checkbox widgets)
+    sel = Cell("c4", "control", "mode = \"dark\"").withWidget(WidgetSpec("mode", "select", "Theme", "dark", 0.0, 0.0, 1.0, ["dark", "light"]))
+    chk = Cell("c5", "control", "grid = true").withWidget(WidgetSpec("grid", "checkbox", "Show Grid", "true", 0.0, 0.0, 1.0, List<str>()))
+    chkOff = Cell("c6", "control", "flag = false").withWidget(WidgetSpec("flag", "checkbox", "Flag", "false", 0.0, 0.0, 1.0, List<str>()))
+    _ = nb.addCell(sel).addCell(chk).addCell(chkOff)
+
+    raw = nb.toUpnbJson()
+    assert(raw.contains("\"format\":\"upnote/1\""))
+    nb2 = parseUpnbJson(raw)
+    assertEq(nb2.title, "Signal Explorer")
+    assertEq(len(nb2.cells), 6)
+    assertEq(nb2.cells[1].widget.value, "6.5")
+    assertEq(len(nb2.cells[3].widget.options), 2)
+
+    ipy = nb2.toIpynbJson()
+    assert(ipy.contains("\"nbformat\":4"))
+    assert(ipy.contains("\"kernelspec\""))
+
+    caught = false
+    try {
+        _ = parseUpnbJson("not valid json")
+    } catch e {
+        caught = true
+    }
+    assert(caught)
+}
+
+test "dag: dependency analysis, parallel waves, reactive downstream, and cycle detection" {
+    nb = Notebook("Reactive DAG", "test")
+    _ = nb.addCell(Cell("w1", "control", "alpha = 2.0").withWidget(WidgetSpec("alpha", "slider", "Alpha", "2.0", 0.0, 10.0, 0.5, List<str>())))
+    _ = nb.addCell(Cell("c1", "code", "func scale(v: float) -> float { return v * 2.0 }\nx = scale(alpha)"))
+    _ = nb.addCell(Cell("c2", "code", "y = alpha + 10.0"))
+    _ = nb.addCell(Cell("c3", "code", "z = x + y"))
+
+    plan = buildNotebookDag(nb)
+    assert(!plan.hasCycle)
+    assertEq(len(plan.order), 4)
+    assert(len(plan.waves) >= 3)
+
+    ds = reactiveDownstream(plan, 0)
+    assertEq(len(ds), 4)
+    ds2 = reactiveDownstream(plan, 1)
+    assertEq(len(ds2), 2)
+
+    # Cycle detection
+    cyc = Notebook("Cyclic", "test")
+    _ = cyc.addCell(Cell("a", "code", "a = b + 1"))
+    _ = cyc.addCell(Cell("b", "code", "b = a + 1"))
+    cplan = buildNotebookDag(cyc)
+    assert(cplan.hasCycle)
+}
+
+test "kernel: native execution, rich MIME outputs, and exports (html, md, up, terminal)" {
+    assertEq(widgetDeclLine(WidgetSpec("k", "slider", "K", "2.5", 0.0, 10.0, 0.5, List<str>())), "k = 2.500000")
+    assertEq(widgetDeclLine(WidgetSpec("b", "checkbox", "B", "true", 0.0, 0.0, 1.0, List<str>())), "b = true")
+    assertEq(widgetDeclLine(WidgetSpec("b", "checkbox", "B", "false", 0.0, 0.0, 1.0, List<str>())), "b = false")
+    assertEq(widgetDeclLine(WidgetSpec("s", "text", "S", "hello", 0.0, 0.0, 1.0, List<str>())), "s = \"hello\"")
+
+    parsed = parseRichOutputs("hello\nUPNOTE_MIME:image/svg+xml:<svg></svg>\nUPNOTE_MIME:image/png:AAAA\nUPNOTE_MIME:audio/wav:demo.wav\nUPNOTE_MIME:video/mp4:demo.mp4\n")
+    assertEq(len(parsed), 5)
+    assertEq(parsed[0].mime, "text/plain")
+    assertEq(parsed[1].mime, "image/svg+xml")
+
+    nb = createStarterNotebook("Live Kernel Test")
+    _ = nb.addCell(Cell("c4", "code", "import math\nval = math.floor(peak)\nprint(\"UPNOTE_MIME:image/svg+xml:<svg width=\\\"40\\\" height=\\\"20\\\"></svg>\")\nprint(\"val=\", val)"))
+    summ = runNotebook(nb)
+    assertEq(summ.cellsFailed, 0)
+    assertEq(summ.cellsExecuted, 3)
+    assertEq(nb.cells[2].status, "ok")
+    assert(nb.cells[2].outputs[0].data.contains("7.5"))
+    assertEq(nb.cells[3].status, "ok")
+
+    # Add media outputs for HTML/terminal export coverage
+    _ = nb.cells[3].addOutput("image/png", "iVBORw0KGgo=")
+    _ = nb.cells[3].addOutput("audio/wav", "sample.wav")
+    _ = nb.cells[3].addOutput("video/mp4", "clip.mp4")
+
+    html = exportHtml(nb)
+    assert(html.contains("<svg"))
+    assert(html.contains("<audio"))
+    assert(html.contains("<video"))
+    assert(html.contains("Toggle Theme"))
+
+    md = exportMarkdown(nb)
+    assert(md.contains("# Live Kernel Test"))
+    assert(md.contains("```up"))
+
+    upSrc = exportUpScript(nb)
+    assert(upSrc.contains("func main()"))
+    assert(upSrc.contains("import math"))
+
+    termColor = renderTerminalNotebook(nb, true)
+    assert(termColor.contains("Live Kernel Test"))
+    termPlain = renderTerminalNotebook(nb, false)
+    assert(termPlain.contains("image/svg+xml"))
+
+    # Failing cell error capture
+    bad = Notebook("Fail Test", "test")
+    _ = bad.addCell(Cell("e1", "code", "undefined_symbol_xyz()"))
+    bsumm = runNotebook(bad)
+    assertEq(bsumm.cellsFailed, 1)
+    assertEq(bad.cells[0].status, "error")
+}
+
+test "server router and CLI end-to-end" {
+    nb = createStarterNotebook("API Test")
+    rHealth = routeNoteRequest(nb, "GET", "/api/health", "")
+    assertEq(rHealth.statusCode, 200)
+    assert(rHealth.body.contains("\"ok\":true"))
+
+    rNb = routeNoteRequest(nb, "GET", "/api/notebook", "")
+    assertEq(rNb.statusCode, 200)
+    assert(rNb.body.contains("API Test"))
+
+    rHome = routeNoteRequest(nb, "GET", "/", "")
+    assertEq(rHome.statusCode, 200)
+    assert(rHome.body.contains("<!doctype html>"))
+
+    rRun = routeNoteRequest(nb, "POST", "/api/run", "")
+    assertEq(rRun.statusCode, 200)
+    assert(rRun.body.contains("\"executed\":2"))
+
+    rWid = routeNoteRequest(nb, "POST", "/api/widget", "{\"varName\":\"freq\",\"value\":\"8.0\"}")
+    assertEq(rWid.statusCode, 200)
+    assertEq(nb.cells[1].widget.value, "8.0")
+
+    assertEq(routeNoteRequest(nb, "POST", "/api/widget", "{}").statusCode, 400)
+    assertEq(routeNoteRequest(nb, "POST", "/api/widget", "{\"varName\":\"missing\",\"value\":\"1\"}").statusCode, 404)
+    assertEq(routeNoteRequest(nb, "GET", "/nope", "").statusCode, 404)
+
+    wire = handleRawHttp(nb, "GET /api/health HTTP/1.1\r\nHost: localhost\r\n\r\n")
+    assert(wire.contains("HTTP/1.1 200 OK"))
+    assert(handleRawHttp(nb, "BAD").contains("400 Bad Request"))
+
+    # CLI subcommands end-to-end
+    nbPath = "/tmp/upnote_cli_test.upnb"
+    htmlPath = "/tmp/upnote_cli_test.html"
+    mdPath = "/tmp/upnote_cli_test.md"
+    upPath = "/tmp/upnote_cli_test.up"
+    ipyPath = "/tmp/upnote_cli_test.ipynb"
+    assertEq(runCli(List<str>()), 0)
+    assertEq(runCli(["version"]), 0)
+    assertEq(runCli(["init", nbPath]), 0)
+    assertEq(runCli(["check", nbPath]), 0)
+    assertEq(runCli(["run", nbPath, "--save"]), 0)
+    assertEq(runCli(["render", nbPath, "--no-color"]), 0)
+    assertEq(runCli(["export", nbPath, "--to", "html", "-o", htmlPath]), 0)
+    assertEq(runCli(["export", nbPath, "--to", "md", "-o", mdPath]), 0)
+    assertEq(runCli(["export", nbPath, "--to", "up", "-o", upPath]), 0)
+    assertEq(runCli(["export", nbPath, "--to", "ipynb", "-o", ipyPath]), 0)
+    assertEq(runCli(["export", nbPath, "--to", "unknown"]), 1)
+    assertEq(runCli(["unknown"]), 1)
+    assertEq(runCli(["check"]), 1)
+    assertEq(runCli(["run"]), 1)
+    assertEq(runCli(["render"]), 1)
+    assertEq(runCli(["export"]), 1)
+    assertEq(runCli(["serve"]), 1)
+
+    assert(file.readAll(htmlPath).contains("<!doctype html>"))
+    assert(file.readAll(mdPath).contains("# Quickstart Notebook"))
+    assert(file.readAll(upPath).contains("func main()"))
+    assert(file.readAll(ipyPath).contains("\"nbformat\":4"))
+
+    # Additional CLI branches: stdout export & cycle error check
+    assertEq(runCli(["export", nbPath, "--to", "md"]), 0)
+    cycPath = "/tmp/upnote_cyc_test.upnb"
+    cycNb = Notebook("Cyc", "t")
+    _ = cycNb.addCell(Cell("a", "code", "a = b + 1")).addCell(Cell("b", "code", "b = a + 1"))
+    writeNotebook(cycPath, cycNb)
+    assertEq(runCli(["check", cycPath]), 1)
+    caughtCyc = false
+    try {
+        _ = runNotebook(cycNb)
+    } catch e {
+        caughtCyc = true
+    }
+    assert(caughtCyc)
+
+    # Live loopback TCP server test via upflow
+    srvPort = 18923
+    srvFlow = up serveNotebookFile(nbPath, srvPort, 1)
+    cfd = -1
+    tries = 0
+    while cfd < 0 && tries < 200 {
+        cfd = net.connect("127.0.0.1", srvPort)
+        tries += 1
+    }
+    assert(cfd >= 0)
+    _ = net.writeAllFd(cfd, "GET /api/health HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+    got = ""
+    rw = 0
+    while len(got) == 0 && rw < 100 {
+        got = net.readFd(cfd, 4096)
+        if len(got) == 0 {
+            time.sleepMs(2)
+            rw += 1
+        }
+    }
+    net.closeFd(cfd)
+    bound = down srvFlow
+    assertEq(bound, srvPort)
+    assert(got.contains("\"service\":\"upnote\""))
+
+    _ = file.remove(nbPath)
+    _ = file.remove(cycPath)
+    _ = file.remove(htmlPath)
+    _ = file.remove(mdPath)
+    _ = file.remove(upPath)
+    _ = file.remove(ipyPath)
+}

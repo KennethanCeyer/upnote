@@ -1,0 +1,45 @@
+{
+  "format": "upnote/1",
+  "title": "Signal & Table Explorer",
+  "author": "upnote",
+  "language": "up",
+  "cells": [
+    {
+      "id": "c1",
+      "kind": "markdown",
+      "source": "# Signal & Table Explorer\n\nAdjust the reactive slider below and run `upnote run examples/signal_explorer.upnb --save`.",
+      "execCount": 0,
+      "durationMs": 0,
+      "status": "idle",
+      "outputs": []
+    },
+    {
+      "id": "c2",
+      "kind": "control",
+      "source": "gain = 2.5",
+      "execCount": 0,
+      "durationMs": 0,
+      "status": "idle",
+      "outputs": [],
+      "widget": {
+        "varName": "gain",
+        "kind": "slider",
+        "label": "Signal Gain",
+        "value": "2.5",
+        "min": 0.5,
+        "max": 10.0,
+        "step": 0.5,
+        "options": []
+      }
+    },
+    {
+      "id": "c3",
+      "kind": "code",
+      "source": "import math\npeak = math.sin(1.2) * gain\nprint(\"gain=\", gain, \"peak=\", formatFloat(peak, 4))",
+      "execCount": 0,
+      "durationMs": 0,
+      "status": "idle",
+      "outputs": []
+    }
+  ]
+}

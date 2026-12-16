@@ -1,0 +1,141 @@
+# upnote: Command-line dispatcher for init, run, render, export, check, serve, and version
+
+import file
+import model
+import dag
+import kernel
+import export
+import server
+
+## Return the current semantic version string of upnote.
+##
+## @return Semantic version string (for example "0.1.0").
+func upnoteVersion() -> str {
+    return "0.1.0"
+}
+
+## Return concise CLI usage help text.
+##
+## @return Multi-line help string.
+func upnoteHelpText() -> str {
+    return """upnote 0.1.0 — Reactive notebooks for up
+
+Usage:
+  upnote init [file.upnb]                     Create a starter interactive notebook
+  upnote run <file.upnb> [--save]             Execute notebook in reactive DAG order
+  upnote render <file.upnb> [--no-color]      Render notebook and outputs in terminal
+  upnote export <file.upnb> --to <fmt> [-o f] Export to html, md, up, or ipynb
+  upnote check <file.upnb>                    Validate schema and reactive DAG
+  upnote serve <file.upnb> [--port 8888]      Launch local interactive notebook server
+  upnote version                              Print version
+"""
+}
+
+## Execute a CLI invocation given argv (excluding program name) and return an exit status code.
+##
+## @param args Command-line arguments list.
+## @return Process exit code (0 on success, non-zero on error).
+func runCli(args: List<str>) -> int {
+    if len(args) == 0 || args[0] == "--help" || args[0] == "-h" || args[0] == "help" {
+        print(upnoteHelpText())
+        return 0
+    }
+    cmd = args[0]
+    if cmd == "version" || cmd == "--version" || cmd == "-v" {
+        print("upnote " + upnoteVersion())
+        return 0
+    }
+    if cmd == "init" {
+        target = "notebook.upnb"
+        if len(args) >= 2 { target = args[1] }
+        nb = createStarterNotebook("Quickstart Notebook")
+        writeNotebook(target, nb)
+        print("created " + target)
+        return 0
+    }
+    if cmd == "check" {
+        if len(args) < 2 { print("upnote check: missing notebook path"); return 1 }
+        nb = readNotebook(args[1])
+        plan = buildNotebookDag(nb)
+        if plan.hasCycle {
+            print("error: circular dependency detected in " + args[1])
+            return 1
+        }
+        print("ok: " + args[1] + " (" + str(len(nb.cells)) + " cells, " + str(len(plan.waves)) + " reactive waves)")
+        return 0
+    }
+    if cmd == "run" {
+        if len(args) < 2 { print("upnote run: missing notebook path"); return 1 }
+        path = args[1]
+        saveOut = false
+        for i in range(2, len(args)) {
+            if args[i] == "--save" { saveOut = true }
+        }
+        nb = readNotebook(path)
+        summ = runNotebook(nb)
+        if saveOut { writeNotebook(path, nb) }
+        print("ran " + str(summ.cellsExecuted) + " cells (" + str(summ.cellsFailed) + " failed) in " + str(summ.totalDurationMs) + "ms across " + str(summ.waves) + " waves")
+        if summ.cellsFailed > 0 { return 1 }
+        return 0
+    }
+    if cmd == "render" {
+        if len(args) < 2 { print("upnote render: missing notebook path"); return 1 }
+        ansi = true
+        for i in range(2, len(args)) {
+            if args[i] == "--no-color" { ansi = false }
+        }
+        nb = readNotebook(args[1])
+        print(renderTerminalNotebook(nb, ansi))
+        return 0
+    }
+    if cmd == "export" {
+        if len(args) < 2 { print("upnote export: missing notebook path"); return 1 }
+        nb = readNotebook(args[1])
+        fmt = "html"
+        outFile = ""
+        i = 2
+        while i < len(args) {
+            if args[i] == "--to" && i + 1 < len(args) {
+                fmt = args[i + 1]
+                i += 2
+            } else if args[i] == "-o" && i + 1 < len(args) {
+                outFile = args[i + 1]
+                i += 2
+            } else {
+                i += 1
+            }
+        }
+        payload = ""
+        if fmt == "html" { payload = exportHtml(nb) }
+        else if fmt == "md" { payload = exportMarkdown(nb) }
+        else if fmt == "up" { payload = exportUpScript(nb) }
+        else if fmt == "ipynb" { payload = nb.toIpynbJson() }
+        else { print("upnote export: unsupported format " + fmt); return 1 }
+        if len(outFile) > 0 {
+            _ = file.writeAll(outFile, payload)
+            print("exported " + outFile + " (" + fmt + ")")
+        } else {
+            print(payload)
+        }
+        return 0
+    }
+    if cmd == "serve" {
+        if len(args) < 2 { print("upnote serve: missing notebook path"); return 1 }
+        nb = readNotebook(args[1])
+        port = 8888
+        i = 2
+        while i < len(args) {
+            if args[i] == "--port" && i + 1 < len(args) {
+                port = args[i + 1].toInt()
+                i += 2
+            } else {
+                i += 1
+            }
+        }
+        print("upnote serving " + args[1] + " at http://127.0.0.1:" + str(port))
+        _ = serveNotebook(nb, port, 0)
+        return 0
+    }
+    print("upnote: unknown command '" + cmd + "'")
+    return 1
+}

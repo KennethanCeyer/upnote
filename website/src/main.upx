@@ -1,0 +1,11 @@
+import 'wrapup/styles.css'
+import './styles/site.css'
+import { createRoot, hydrateRoot } from 'react-dom/client'
+import { App } from './App.upx'
+
+const el = document.getElementById("root")
+if el && el.innerHTML && el.innerHTML.trim().length > 0 {
+    hydrateRoot(el, <App initialPath={window.location.pathname} />)
+} else if el {
+    createRoot(el).render(<App initialPath={window.location.pathname} />)
+}

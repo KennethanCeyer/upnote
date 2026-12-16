@@ -1,0 +1,215 @@
+# upnote: Native up notebook kernel with widget injection, rich MIME capture, and execution profiling
+
+import file
+import os
+import process
+import time
+import model
+import dag
+
+## Format a widget control binding as a typed up variable declaration for kernel injection.
+##
+## @param w WidgetSpec descriptor.
+## @return Single line of valid up code declaring the bound variable.
+func widgetDeclLine(w: WidgetSpec) -> str {
+    if w.kind == "slider" {
+        return w.varName + " = " + formatFloat(w.value.toFloat(), 6)
+    }
+    if w.kind == "checkbox" {
+        low = w.value.trim().toLower()
+        if low == "true" || low == "1" { return w.varName + " = true" }
+        return w.varName + " = false"
+    }
+    return w.varName + " = \"" + noteJsonEscape(w.value) + "\""
+}
+
+## Parse raw stdout lines from a cell execution into rich MIME CellOutput entries.
+## Lines prefixed with "UPNOTE_MIME:<mime>:" emit structured outputs (SVG, HTML, table JSON, plot JSON, audio, video).
+##
+## @param rawOut Combined stdout text captured from up run.
+## @return List of parsed CellOutput entries.
+func parseRichOutputs(rawOut: str) -> List<CellOutput> {
+    outs = List<CellOutput>()
+    plain = StrBuf()
+    lines = rawOut.split("\n")
+    for i in range(len(lines)) {
+        ln = lines[i]
+        if ln.startsWith("UPNOTE_MIME:") {
+            rest = dagSubstr(ln, 12, len(ln) - 12)
+            colon = rest.indexOf(":")
+            if colon > 0 {
+                mime = dagSubstr(rest, 0, colon)
+                payload = dagSubstr(rest, colon + 1, len(rest) - colon - 1)
+                outs.push(CellOutput(mime, payload))
+                continue
+            }
+        }
+        if len(ln) > 0 {
+            if len(plain.str()) > 0 { plain.append("\n") }
+            plain.append(ln)
+        }
+    }
+    pt = plain.str()
+    if len(pt) > 0 {
+        finalOuts = [CellOutput("text/plain", pt)]
+        for i in range(len(outs)) { finalOuts.push(outs[i]) }
+        return finalOuts
+    }
+    return outs
+}
+
+## Summary telemetry produced after running a Notebook through the kernel.
+class RunSummary {
+    cellsExecuted: int
+    cellsFailed: int
+    totalDurationMs: int
+    waves: int
+
+    ## Construct a RunSummary record.
+    ##
+    ## @param cellsExecuted Count of code/control cells run.
+    ## @param cellsFailed Count of cells that returned an error.
+    ## @param totalDurationMs Total wall-clock runtime in milliseconds.
+    ## @param waves Number of DAG execution waves scheduled.
+    func init(cellsExecuted: int, cellsFailed: int, totalDurationMs: int, waves: int) {
+        this.cellsExecuted = cellsExecuted
+        this.cellsFailed = cellsFailed
+        this.totalDurationMs = totalDurationMs
+        this.waves = waves
+    }
+}
+
+## Resolve the up compiler executable path for notebook cell evaluation.
+##
+## @return Path or command name for up.
+func resolveUpCompiler() -> str {
+    envBin = os.env("UP_BIN")
+    if len(envBin) > 0 { return envBin }
+    return "up"
+}
+
+## Execute a single cell inside an isolated temporary .up wrapper with accumulated session prelude.
+##
+## @param preludeImports Import statements collected across upstream cells.
+## @param preludeBody Variable/helper statements from upstream cells and widgets.
+## @param cell Target Cell to execute and populate with outputs and timing.
+## @param runNum Monotonic execution counter.
+## @return True on success, false on compilation/runtime error.
+func executeCodeCell(preludeImports: List<str>, preludeBody: List<str>, cell: Cell, runNum: int) -> bool {
+    t0 = time.nowMs()
+    sb = StrBuf()
+    seenImp = Map<str, bool>()
+    for i in range(len(preludeImports)) {
+        imp = preludeImports[i]
+        if !seenImp.has(imp) {
+            seenImp.set(imp, true)
+            sb.append(imp + "\n")
+        }
+    }
+    cellLines = cell.source.split("\n")
+    cellBody = List<str>()
+    for i in range(len(cellLines)) {
+        ln = cellLines[i]
+        tr = ln.trim()
+        if tr.startsWith("import ") {
+            if !seenImp.has(tr) {
+                seenImp.set(tr, true)
+                sb.append(tr + "\n")
+            }
+        } else {
+            cellBody.push(ln)
+        }
+    }
+    sb.append("\nfunc main() {\n")
+    for i in range(len(preludeBody)) {
+        sb.append("    " + preludeBody[i] + "\n")
+    }
+    for i in range(len(cellBody)) {
+        sb.append("    " + cellBody[i] + "\n")
+    }
+    sb.append("}\n")
+
+    tmpPath = "/tmp/upnote_cell_" + cell.id + "_" + str(t0) + ".up"
+    _ = file.writeAll(tmpPath, sb.str())
+    upBin = resolveUpCompiler()
+    outPath = "/tmp/upnote_out_" + cell.id + "_" + str(t0) + ".txt"
+    cmd = upBin + " run \"" + tmpPath + "\" > \"" + outPath + "\" 2>&1"
+    rc = process.exec(cmd)
+    captured = ""
+    if file.exists(outPath) {
+        captured = file.readAll(outPath)
+        _ = file.remove(outPath)
+    }
+    _ = file.remove(tmpPath)
+
+    cell.durationMs = int(time.nowMs() - t0)
+    cell.execCount = runNum
+    cell.outputs = parseRichOutputs(captured)
+    if rc == 0 {
+        cell.status = "ok"
+        return true
+    }
+    cell.status = "error"
+    if len(cell.outputs) == 0 {
+        _ = cell.addOutput("text/plain", "Cell exited with code " + str(rc))
+    }
+    return false
+}
+
+## Execute all cells in a Notebook in reactive DAG order, recording rich outputs and profiling durations.
+##
+## @param nb Notebook to execute in place.
+## @return RunSummary telemetry record.
+func runNotebook(nb: Notebook) -> RunSummary {
+    plan = buildNotebookDag(nb)
+    if plan.hasCycle {
+        throw Error("Cannot execute notebook: circular reactive cell dependency detected")
+    }
+    tStart = time.nowMs()
+    imports = List<str>()
+    prelude = List<str>()
+    executed = 0
+    failed = 0
+    runSeq = 0
+
+    for oi in range(len(plan.order)) {
+        idx = plan.order[oi]
+        c = nb.cells[idx]
+        if c.kind == "markdown" {
+            c.status = "ok"
+            continue
+        }
+        if c.kind == "control" && c.hasWidget {
+            decl = widgetDeclLine(c.widget)
+            prelude.push(decl)
+            c.execCount = runSeq + 1
+            c.durationMs = 0
+            c.status = "ok"
+            c.outputs = [CellOutput("text/plain", c.widget.label + " = " + c.widget.value)]
+            runSeq += 1
+            executed += 1
+            continue
+        }
+        if c.kind == "code" {
+            runSeq += 1
+            ok = executeCodeCell(imports, prelude, c, runSeq)
+            executed += 1
+            if ok {
+                # Accumulate non-print definitions from successful cells for downstream cells
+                lns = c.source.split("\n")
+                for li in range(len(lns)) {
+                    tr = lns[li].trim()
+                    if tr.startsWith("import ") {
+                        imports.push(tr)
+                    } else if len(tr) > 0 && !tr.startsWith("print(") && !tr.startsWith("#") {
+                        prelude.push(lns[li])
+                    }
+                }
+            } else {
+                failed += 1
+            }
+        }
+    }
+    totalMs = int(time.nowMs() - tStart)
+    return RunSummary(executed, failed, totalMs, len(plan.waves))
+}

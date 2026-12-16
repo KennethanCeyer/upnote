@@ -1,0 +1,9 @@
+[package]
+name = "upnote"
+version = "0.1.0"
+edition = "2026"
+description = "Interactive reactive notebook environment for up with rich charts, tables, media, interactive controls, and upterm integration"
+license = "Apache-2.0"
+entry = "src/main.up"
+
+[dependencies]

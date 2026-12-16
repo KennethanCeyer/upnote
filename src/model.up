@@ -1,0 +1,314 @@
+# upnote: Core notebook document model, MIME outputs, interactive controls, and .upnb/.ipynb codecs
+
+import file
+import json
+
+## Escape a string for safe JSON serialization.
+##
+## @param s Raw text string.
+## @return JSON-escaped inner text.
+func noteJsonEscape(s: str) -> str {
+    return s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")
+}
+
+## Rich MIME output attached to an executed notebook cell.
+class CellOutput {
+    mime: str
+    data: str
+
+    ## Create a CellOutput payload.
+    ##
+    ## @param mime MIME type (for example "text/plain", "image/svg+xml", "application/vnd.up.table+json", "application/vnd.up.plot+json", "audio/wav", "video/mp4").
+    ## @param data Output content (plain text, HTML, SVG, JSON, or data URL).
+    func init(mime: str, data: str) {
+        this.mime = mime
+        this.data = data
+    }
+}
+
+## Interactive widget control bound to a reactive notebook variable.
+class WidgetSpec {
+    varName: str
+    kind: str
+    label: str
+    value: str
+    minVal: float
+    maxVal: float
+    step: float
+    options: List<str>
+
+    ## Create a WidgetSpec control binding.
+    ##
+    ## @param varName Bound up variable identifier injected into downstream cells.
+    ## @param kind Widget kind ("slider", "select", "checkbox", or "text").
+    ## @param label Human-readable UI label.
+    ## @param value Current serialized value.
+    ## @param minVal Numeric minimum (for slider).
+    ## @param maxVal Numeric maximum (for slider).
+    ## @param step Numeric step increment (for slider).
+    ## @param options Choice values (for select).
+    func init(varName: str, kind: str, label: str, value: str, minVal: float, maxVal: float, step: float, options: List<str>) {
+        this.varName = varName
+        this.kind = kind
+        this.label = label
+        this.value = value
+        this.minVal = minVal
+        this.maxVal = maxVal
+        this.step = step
+        this.options = options
+    }
+}
+
+## Individual notebook cell (code, markdown, or interactive control).
+class Cell {
+    id: str
+    kind: str
+    source: str
+    execCount: int
+    durationMs: int
+    status: str
+    outputs: List<CellOutput>
+    widget: WidgetSpec
+    hasWidget: bool
+
+    ## Construct a notebook Cell.
+    ##
+    ## @param id Stable cell identifier (for example "c1").
+    ## @param kind Cell kind: "code", "markdown", or "control".
+    ## @param source Cell body source text.
+    func init(id: str, kind: str, source: str) {
+        this.id = id
+        this.kind = kind
+        this.source = source
+        this.execCount = 0
+        this.durationMs = 0
+        this.status = "idle"
+        this.outputs = List<CellOutput>()
+        this.widget = WidgetSpec("", "text", "", "", 0.0, 100.0, 1.0, List<str>())
+        this.hasWidget = false
+    }
+
+    ## Attach an interactive widget specification to this cell.
+    ##
+    ## @param spec WidgetSpec control descriptor.
+    ## @return This Cell for chaining.
+    func withWidget(spec: WidgetSpec) -> Cell {
+        this.widget = spec
+        this.hasWidget = true
+        return this
+    }
+
+    ## Append a MIME output payload to this cell.
+    ##
+    ## @param mime MIME type string.
+    ## @param data Output payload text.
+    ## @return This Cell for chaining.
+    func addOutput(mime: str, data: str) -> Cell {
+        this.outputs.push(CellOutput(mime, data))
+        return this
+    }
+}
+
+## Reactive notebook document containing metadata, ordered cells, and execution profile.
+class Notebook {
+    title: str
+    author: str
+    language: str
+    cells: List<Cell>
+
+    ## Construct a Notebook document.
+    ##
+    ## @param title Notebook title.
+    ## @param author Author label.
+    func init(title: str, author: str) {
+        this.title = title
+        this.author = author
+        this.language = "up"
+        this.cells = List<Cell>()
+    }
+
+    ## Append a cell to the notebook.
+    ##
+    ## @param cell Cell instance to append.
+    ## @return This Notebook for chaining.
+    func addCell(cell: Cell) -> Notebook {
+        this.cells.push(cell)
+        return this
+    }
+
+    ## Find the index of a cell by ID, or -1 if absent.
+    ##
+    ## @param id Cell identifier.
+    ## @return Zero-based index or -1.
+    func findCell(id: str) -> int {
+        for i in range(len(this.cells)) {
+            if this.cells[i].id == id { return i }
+        }
+        return -1
+    }
+
+    ## Update the current value of a named widget control across the notebook.
+    ##
+    ## @param varName Bound widget variable name.
+    ## @param newValue New serialized value string.
+    ## @return True if a matching widget was found and updated.
+    func setWidgetValue(varName: str, newValue: str) -> bool {
+        for i in range(len(this.cells)) {
+            c = this.cells[i]
+            if c.hasWidget && c.widget.varName == varName {
+                c.widget.value = newValue
+                return true
+            }
+        }
+        return false
+    }
+
+    ## Serialize the notebook into the native .upnb JSON format.
+    ##
+    ## @return JSON string representing the full notebook document.
+    func toUpnbJson() -> str {
+        sb = StrBuf()
+        sb.append("{\"format\":\"upnote/1\",\"title\":\"" + noteJsonEscape(this.title) + "\",\"author\":\"" + noteJsonEscape(this.author) + "\",\"language\":\"" + noteJsonEscape(this.language) + "\",\"cells\":[")
+        for i in range(len(this.cells)) {
+            if i > 0 { sb.append(",") }
+            c = this.cells[i]
+            sb.append("{\"id\":\"" + noteJsonEscape(c.id) + "\",\"kind\":\"" + noteJsonEscape(c.kind) + "\",\"source\":\"" + noteJsonEscape(c.source) + "\",\"execCount\":" + str(c.execCount) + ",\"durationMs\":" + str(c.durationMs) + ",\"status\":\"" + noteJsonEscape(c.status) + "\",\"outputs\":[")
+            for oi in range(len(c.outputs)) {
+                if oi > 0 { sb.append(",") }
+                o = c.outputs[oi]
+                sb.append("{\"mime\":\"" + noteJsonEscape(o.mime) + "\",\"data\":\"" + noteJsonEscape(o.data) + "\"}")
+            }
+            sb.append("]")
+            if c.hasWidget {
+                w = c.widget
+                sb.append(",\"widget\":{\"varName\":\"" + noteJsonEscape(w.varName) + "\",\"kind\":\"" + noteJsonEscape(w.kind) + "\",\"label\":\"" + noteJsonEscape(w.label) + "\",\"value\":\"" + noteJsonEscape(w.value) + "\",\"min\":" + formatFloat(w.minVal, 4) + ",\"max\":" + formatFloat(w.maxVal, 4) + ",\"step\":" + formatFloat(w.step, 4) + ",\"options\":[")
+                for k in range(len(w.options)) {
+                    if k > 0 { sb.append(",") }
+                    sb.append("\"" + noteJsonEscape(w.options[k]) + "\"")
+                }
+                sb.append("]}")
+            }
+            sb.append("}")
+        }
+        sb.append("]}")
+        return sb.str()
+    }
+
+    ## Export the notebook as a Jupyter nbformat v4 (.ipynb) JSON document.
+    ##
+    ## @return Valid .ipynb JSON string.
+    func toIpynbJson() -> str {
+        sb = StrBuf()
+        sb.append("{\"nbformat\":4,\"nbformat_minor\":5,\"metadata\":{\"kernelspec\":{\"name\":\"upnote\",\"display_name\":\"up 0.2 (upnote)\",\"language\":\"up\"},\"title\":\"" + noteJsonEscape(this.title) + "\"},\"cells\":[")
+        for i in range(len(this.cells)) {
+            if i > 0 { sb.append(",") }
+            c = this.cells[i]
+            ct = "code"
+            if c.kind == "markdown" { ct = "markdown" }
+            sb.append("{\"id\":\"" + noteJsonEscape(c.id) + "\",\"cell_type\":\"" + ct + "\",\"metadata\":{},\"source\":[\"" + noteJsonEscape(c.source) + "\"]")
+            if ct == "code" {
+                sb.append(",\"execution_count\":" + str(c.execCount) + ",\"outputs\":[")
+                for oi in range(len(c.outputs)) {
+                    if oi > 0 { sb.append(",") }
+                    o = c.outputs[oi]
+                    sb.append("{\"output_type\":\"display_data\",\"metadata\":{},\"data\":{\"" + noteJsonEscape(o.mime) + "\":\"" + noteJsonEscape(o.data) + "\"}}")
+                }
+                sb.append("]")
+            }
+            sb.append("}")
+        }
+        sb.append("]}")
+        return sb.str()
+    }
+}
+
+## Parse a native .upnb JSON string into a Notebook instance.
+##
+## @param text Raw .upnb JSON text.
+## @return Parsed Notebook document.
+func parseUpnbJson(text: str) -> Notebook {
+    doc = json.parse(text)
+    if !doc.isValid() || doc.kind() != "object" {
+        throw Error("Invalid .upnb JSON document")
+    }
+    title = "Untitled Notebook"
+    author = ""
+    if doc.has("title") && doc.get("title").kind() == "string" { title = doc.get("title").asStr() }
+    if doc.has("author") && doc.get("author").kind() == "string" { author = doc.get("author").asStr() }
+    nb = Notebook(title, author)
+    if doc.has("cells") && doc.get("cells").kind() == "array" {
+        arr = doc.get("cells")
+        for i in range(arr.len()) {
+            jc = arr.at(i)
+            cid = "c" + str(i + 1)
+            ckind = "code"
+            csrc = ""
+            if jc.has("id") && jc.get("id").kind() == "string" { cid = jc.get("id").asStr() }
+            if jc.has("kind") && jc.get("kind").kind() == "string" { ckind = jc.get("kind").asStr() }
+            if jc.has("source") && jc.get("source").kind() == "string" { csrc = jc.get("source").asStr() }
+            cell = Cell(cid, ckind, csrc)
+            if jc.has("execCount") && jc.get("execCount").kind() == "int" { cell.execCount = jc.get("execCount").asInt() }
+            if jc.has("durationMs") && jc.get("durationMs").kind() == "int" { cell.durationMs = jc.get("durationMs").asInt() }
+            if jc.has("status") && jc.get("status").kind() == "string" { cell.status = jc.get("status").asStr() }
+            if jc.has("outputs") && jc.get("outputs").kind() == "array" {
+                oarr = jc.get("outputs")
+                for oi in range(oarr.len()) {
+                    jo = oarr.at(oi)
+                    if jo.has("mime") && jo.has("data") {
+                        _ = cell.addOutput(jo.get("mime").asStr(), jo.get("data").asStr())
+                    }
+                }
+            }
+            if jc.has("widget") && jc.get("widget").kind() == "object" {
+                jw = jc.get("widget")
+                wn = jw.get("varName").asStr()
+                wk = jw.get("kind").asStr()
+                wl = jw.get("label").asStr()
+                wv = jw.get("value").asStr()
+                wmin = 0.0
+                wmax = 100.0
+                wstep = 1.0
+                if jw.has("min") { wmin = jw.get("min").asFloat() }
+                if jw.has("max") { wmax = jw.get("max").asFloat() }
+                if jw.has("step") { wstep = jw.get("step").asFloat() }
+                opts = List<str>()
+                if jw.has("options") && jw.get("options").kind() == "array" {
+                    oa = jw.get("options")
+                    for k in range(oa.len()) { opts.push(oa.at(k).asStr()) }
+                }
+                _ = cell.withWidget(WidgetSpec(wn, wk, wl, wv, wmin, wmax, wstep, opts))
+            }
+            _ = nb.addCell(cell)
+        }
+    }
+    return nb
+}
+
+## Read a .upnb notebook file from disk.
+##
+## @param path Path to a .upnb file.
+## @return Parsed Notebook document.
+func readNotebook(path: str) -> Notebook {
+    return parseUpnbJson(file.readAll(path))
+}
+
+## Write a Notebook document to a .upnb file on disk.
+##
+## @param path Destination .upnb file path.
+## @param nb Notebook to save.
+func writeNotebook(path: str, nb: Notebook) {
+    _ = file.writeAll(path, nb.toUpnbJson())
+}
+
+## Create a starter interactive notebook showcasing markdown, reactive slider controls, and live code.
+##
+## @param title Notebook title.
+## @return Ready-to-run Notebook instance.
+func createStarterNotebook(title: str) -> Notebook {
+    nb = Notebook(title, "upnote")
+    _ = nb.addCell(Cell("c1", "markdown", "# " + title + "\n\nInteractive reactive notebook powered by **up 0.2**, `up.data`, and `up.plot`."))
+    ctrl = Cell("c2", "control", "freq = 3.0").withWidget(WidgetSpec("freq", "slider", "Frequency (Hz)", "3.0", 1.0, 12.0, 0.5, List<str>()))
+    _ = nb.addCell(ctrl)
+    _ = nb.addCell(Cell("c3", "code", "samples = 16\npeak = freq * 2.5\nprint(\"frequency=\", freq, \"peak=\", peak)"))
+    return nb
+}

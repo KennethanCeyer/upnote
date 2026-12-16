@@ -1,0 +1,174 @@
+# upnote: HTML, Markdown, standalone .up script, and rich terminal notebook exporters
+
+import model
+
+## Escape HTML special characters for safe DOM injection.
+##
+## @param s Raw text string.
+## @return HTML-escaped string.
+func noteHtmlEscape(s: str) -> str {
+    return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+}
+
+## Export a Notebook to a clean standalone interactive HTML document with Light/Dark theme support.
+##
+## @param nb Notebook to export.
+## @return Complete HTML string.
+func exportHtml(nb: Notebook) -> str {
+    sb = StrBuf()
+    headHtml = "<!doctype html>\n<html lang=\"en\" data-theme=\"dark\">\n<head>\n<meta charset=\"utf-8\" />\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\" />\n<title>" + noteHtmlEscape(nb.title) + " | upnote</title>\n"
+    sb.append(headHtml)
+    sb.append("""<style>
+  :root { --bg: #0a0a0a; --card: #121212; --fg: #f5f5f5; --muted: #8c8c8c; --border: #262626; --code: #171717; }
+  [data-theme="light"] { --bg: #ffffff; --card: #fafafa; --fg: #111111; --muted: #666666; --border: #e0e0e0; --code: #f4f4f5; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font-family: 'Plus Jakarta Sans', system-ui, sans-serif; line-height: 1.6; }
+  .wrap { max-width: 900px; margin: 0 auto; padding: 32px 20px 64px; }
+  header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border); padding-bottom: 16px; margin-bottom: 24px; }
+  .cell { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 16px; margin-bottom: 16px; }
+  .meta { font-family: 'Roboto Mono', monospace; font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; margin-bottom: 8px; }
+  pre { background: var(--code); border: 1px solid var(--border); border-radius: 6px; padding: 12px; overflow-x: auto; font-family: 'Roboto Mono', monospace; font-size: 13px; margin: 0; }
+  .out { margin-top: 12px; padding-top: 12px; border-top: 1px dashed var(--border); }
+  .btn { background: transparent; color: var(--fg); border: 1px solid var(--border); border-radius: 6px; padding: 6px 12px; cursor: pointer; font-family: 'Roboto Mono', monospace; font-size: 12px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <div><h1 style="margin:0;font-size:22px">""")
+    sb.append(noteHtmlEscape(nb.title))
+    sb.append("</h1><div style=\"font-size:12px;color:var(--muted)\">upnote interactive export</div></div>\n")
+    sb.append("<button class=\"btn\" onclick=\"document.documentElement.dataset.theme=document.documentElement.dataset.theme==='dark'?'light':'dark'\">Toggle Theme</button>\n</header>\n")
+
+    for i in range(len(nb.cells)) {
+        c = nb.cells[i]
+        sb.append("<section class=\"cell\" data-cell=\"" + noteHtmlEscape(c.id) + "\">\n")
+        sb.append("<div class=\"meta\"><span>[" + noteHtmlEscape(c.id) + "] " + noteHtmlEscape(c.kind) + "</span><span>" + noteHtmlEscape(c.status) + " &middot; " + str(c.durationMs) + "ms</span></div>\n")
+        if c.kind == "markdown" {
+            sb.append("<div class=\"md\">" + noteHtmlEscape(c.source).replace("\n", "<br/>") + "</div>\n")
+        } else if c.kind == "control" && c.hasWidget {
+            w = c.widget
+            sb.append("<div class=\"ctrl\"><strong>" + noteHtmlEscape(w.label) + "</strong> (<code>" + noteHtmlEscape(w.varName) + "</code>): <code>" + noteHtmlEscape(w.value) + "</code></div>\n")
+        } else {
+            sb.append("<pre><code>" + noteHtmlEscape(c.source) + "</code></pre>\n")
+        }
+        if len(c.outputs) > 0 {
+            sb.append("<div class=\"out\">\n")
+            for oi in range(len(c.outputs)) {
+                o = c.outputs[oi]
+                if o.mime == "image/svg+xml" || o.mime == "text/html" {
+                    sb.append(o.data + "\n")
+                } else if o.mime == "image/png" {
+                    sb.append("<img src=\"data:image/png;base64," + noteHtmlEscape(o.data) + "\" alt=\"output\" style=\"max-width:100%\" />\n")
+                } else if o.mime == "audio/wav" {
+                    sb.append("<audio controls src=\"" + noteHtmlEscape(o.data) + "\"></audio>\n")
+                } else if o.mime == "video/mp4" {
+                    sb.append("<video controls src=\"" + noteHtmlEscape(o.data) + "\" style=\"max-width:100%\"></video>\n")
+                } else {
+                    sb.append("<pre>" + noteHtmlEscape(o.data) + "</pre>\n")
+                }
+            }
+            sb.append("</div>\n")
+        }
+        sb.append("</section>\n")
+    }
+    sb.append("</div>\n</body>\n</html>\n")
+    return sb.str()
+}
+
+## Export a Notebook to GitHub-Flavored Markdown.
+##
+## @param nb Notebook to export.
+## @return Markdown document string.
+func exportMarkdown(nb: Notebook) -> str {
+    sb = StrBuf()
+    sb.append("# " + nb.title + "\n\n")
+    for i in range(len(nb.cells)) {
+        c = nb.cells[i]
+        if c.kind == "markdown" {
+            sb.append(c.source + "\n\n")
+        } else if c.kind == "control" && c.hasWidget {
+            sb.append("> **" + c.widget.label + "** (`" + c.widget.varName + "`): `" + c.widget.value + "`\n\n")
+        } else {
+            sb.append("```up\n" + c.source + "\n```\n\n")
+            for oi in range(len(c.outputs)) {
+                o = c.outputs[oi]
+                if o.mime == "text/plain" {
+                    sb.append("```text\n" + o.data + "\n```\n\n")
+                }
+            }
+        }
+    }
+    return sb.str()
+}
+
+## Extract all control bindings and code cells into a standalone runnable .up source file.
+##
+## @param nb Notebook to convert.
+## @return Runnable .up program string.
+func exportUpScript(nb: Notebook) -> str {
+    sb = StrBuf()
+    sb.append("# Generated by upnote from: " + nb.title + "\n\n")
+    imports = List<str>()
+    seen = Map<str, bool>()
+    body = List<str>()
+    for i in range(len(nb.cells)) {
+        c = nb.cells[i]
+        if c.kind == "control" && c.hasWidget {
+            body.push(c.widget.varName + " = " + c.widget.value)
+        } else if c.kind == "code" {
+            lns = c.source.split("\n")
+            for li in range(len(lns)) {
+                tr = lns[li].trim()
+                if tr.startsWith("import ") {
+                    if !seen.has(tr) { seen.set(tr, true); imports.push(tr) }
+                } else if len(tr) > 0 {
+                    body.push(lns[li])
+                }
+            }
+        }
+    }
+    for i in range(len(imports)) { sb.append(imports[i] + "\n") }
+    sb.append("\nfunc main() {\n")
+    for i in range(len(body)) { sb.append("    " + body[i] + "\n") }
+    sb.append("}\n")
+    return sb.str()
+}
+
+## Render a Notebook for clean terminal / upterm display with cell borders and timing badges.
+##
+## @param nb Notebook to render.
+## @param ansi Enable ANSI styling when true, plain ASCII when false.
+## @return Multi-line terminal representation.
+func renderTerminalNotebook(nb: Notebook, ansi: bool) -> str {
+    sb = StrBuf()
+    if ansi {
+        sb.append("\u001b[1m" + nb.title + "\u001b[0m (" + str(len(nb.cells)) + " cells)\n")
+    } else {
+        sb.append(nb.title + " (" + str(len(nb.cells)) + " cells)\n")
+    }
+    sb.append("────────────────────────────────────────────────────────────\n")
+    for i in range(len(nb.cells)) {
+        c = nb.cells[i]
+        hdr = "[" + c.id + ":" + c.kind + "] status=" + c.status + " (" + str(c.durationMs) + "ms)"
+        if ansi {
+            sb.append("\u001b[2m" + hdr + "\u001b[0m\n")
+        } else {
+            sb.append(hdr + "\n")
+        }
+        if c.kind == "control" && c.hasWidget {
+            sb.append("  control " + c.widget.label + " (" + c.widget.varName + " = " + c.widget.value + ")\n")
+        } else {
+            sb.append(c.source + "\n")
+        }
+        for oi in range(len(c.outputs)) {
+            o = c.outputs[oi]
+            if o.mime == "text/plain" {
+                sb.append("  => " + o.data + "\n")
+            } else {
+                sb.append("  => [" + o.mime + ", " + str(len(o.data)) + " bytes]\n")
+            }
+        }
+        sb.append("────────────────────────────────────────────────────────────\n")
+    }
+    return sb.str()
+}

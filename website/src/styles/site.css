@@ -1,0 +1,56 @@
+
+:root {
+  --site-bg: #ffffff;
+  --site-surface: #fafafa;
+  --site-border: #e5e5e5;
+  --site-fg: #111111;
+  --site-muted: #666666;
+  --site-code-bg: #f4f4f5;
+  --site-accent: #111111;
+}
+[data-theme="dark"] {
+  --site-bg: #000000;
+  --site-surface: #0a0a0a;
+  --site-border: #262626;
+  --site-fg: #f5f5f5;
+  --site-muted: #8c8c8c;
+  --site-code-bg: #111111;
+  --site-accent: #ffffff;
+}
+* { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--site-bg);
+  color: var(--site-fg);
+  font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+.site-main { max-width: 1120px; margin: 0 auto; padding: 36px 24px 80px; }
+.hero { display: grid; grid-template-columns: 1.1fr 0.9fr; gap: 32px; align-items: start; padding: 28px 0 44px; border-bottom: 1px solid var(--site-border); }
+@media (max-width: 860px) { .hero { grid-template-columns: 1fr; } }
+.hero h1 { font-size: clamp(32px, 4.5vw, 48px); line-height: 1.1; margin: 0 0 14px; letter-spacing: -0.03em; font-family: 'Roboto Mono', monospace; }
+.hero p { font-size: 16px; line-height: 1.65; color: var(--site-muted); margin: 0 0 22px; }
+.install-pill { display: inline-flex; align-items: center; gap: 10px; padding: 10px 14px; border: 1px solid var(--site-border); border-radius: 6px; background: var(--site-code-bg); font-family: 'Roboto Mono', monospace; font-size: 13px; max-width: 100%; overflow-x: auto; }
+.btn-row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+.btn-primary { display: inline-flex; align-items: center; gap: 6px; padding: 9px 16px; border-radius: 6px; background: var(--site-fg); color: var(--site-bg); text-decoration: none; font-size: 13px; font-weight: 600; border: 1px solid var(--site-fg); cursor: pointer; }
+.btn-ghost { display: inline-flex; align-items: center; gap: 6px; padding: 9px 16px; border-radius: 6px; background: transparent; color: var(--site-fg); text-decoration: none; font-size: 13px; font-weight: 600; border: 1px solid var(--site-border); cursor: pointer; }
+.code-card { background: var(--site-code-bg); border: 1px solid var(--site-border); border-radius: 8px; padding: 16px; overflow-x: auto; font-family: 'Roboto Mono', monospace; font-size: 12.5px; line-height: 1.6; margin: 0; }
+.sec { padding: 40px 0; border-bottom: 1px solid var(--site-border); }
+.sec h2 { font-size: 22px; margin: 0 0 8px; letter-spacing: -0.02em; }
+.sec-sub { color: var(--site-muted); font-size: 14px; margin: 0 0 22px; }
+.grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+@media (max-width: 760px) { .grid-2 { grid-template-columns: 1fr; } }
+.card { background: var(--site-surface); border: 1px solid var(--site-border); border-radius: 8px; padding: 20px; }
+.card h3 { margin: 0 0 8px; font-size: 16px; }
+.card p { margin: 0; color: var(--site-muted); font-size: 14px; line-height: 1.6; }
+.chart-img { width: 100%; height: auto; display: block; border-radius: 6px; }
+.ref-item { border: 1px solid var(--site-border); border-radius: 8px; padding: 14px 16px; margin-bottom: 12px; background: var(--site-surface); }
+.ref-sig { font-family: 'Roboto Mono', monospace; font-size: 13px; font-weight: 600; margin-bottom: 6px; word-break: break-word; }
+.ref-desc { font-size: 13.5px; color: var(--site-muted); margin: 0; }
+.search-input { width: 100%; max-width: 440px; padding: 10px 14px; border: 1px solid var(--site-border); border-radius: 6px; background: var(--site-surface); color: var(--site-fg); font-family: 'Roboto Mono', monospace; font-size: 13px; margin-bottom: 20px; }
+.nb-cell { border: 1px solid var(--site-border); border-radius: 8px; padding: 16px; margin-bottom: 14px; background: var(--site-surface); }
+.nb-meta { display: flex; justify-content: space-between; font-family: 'Roboto Mono', monospace; font-size: 12px; color: var(--site-muted); margin-bottom: 10px; }
+.nb-slider-row { display: flex; flex-wrap: wrap; gap: 18px; align-items: center; }
+.nb-tbl { width: 100%; border-collapse: collapse; font-family: 'Roboto Mono', monospace; font-size: 12.5px; margin-top: 10px; }
+.nb-tbl th, .nb-tbl td { border: 1px solid var(--site-border); padding: 7px 10px; text-align: left; }

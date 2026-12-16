@@ -1,0 +1,17 @@
+# upnote: Native CLI executable entry point
+
+import os
+import cli
+
+## Executable main entry point forwarding OS arguments to runCli.
+func main() {
+    raw = os.args()
+    args = List<str>()
+    for i in range(1, len(raw)) {
+        args.push(raw[i])
+    }
+    rc = runCli(args)
+    if rc != 0 {
+        os.exit(rc)
+    }
+}

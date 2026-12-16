@@ -1,0 +1,16 @@
+{
+  "name": "note-uplang-dev",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Reactive native notebooks for up with DAG cell scheduling, interactive widgets, live charts, tables, media outputs, and HTML/ipynb export.",
+  "scripts": {
+    "gen-docs": "node ../scripts/gen-docs.mjs",
+    "build": "node ../scripts/gen-docs.mjs && node scripts/build.mjs"
+  },
+  "dependencies": {
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "wrapup": "https://github.com/KennethanCeyer/wrapup/releases/download/v0.2.2/wrapup-0.2.2.tgz"
+  }
+}

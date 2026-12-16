@@ -1,0 +1,80 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            asset: upnote-linux-x86_64
+          - os: macos-15
+            asset: upnote-macos-arm64
+          - os: windows-latest
+            asset: upnote-windows-x86_64.exe
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install up (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/main/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.local/bin:$PATH"
+          if ! up version --verbose | grep -q "libLLVM 18 in-process"; then
+            mkdir -p "$HOME/.local/opt" "$HOME/.local/bin"
+            curl -fsSL "https://ziglang.org/download/0.13.0/zig-macos-aarch64-0.13.0.tar.xz" | tar -xJ -C "$HOME/.local/opt"
+            ln -sf "$HOME/.local/opt/zig-macos-aarch64-0.13.0/zig" "$HOME/.local/bin/zig"
+          fi
+      - name: Install up (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $Script = Join-Path $env:RUNNER_TEMP "install-up.ps1"
+          Invoke-WebRequest -Uri "https://raw.githubusercontent.com/KennethanCeyer/up/main/install.ps1" -OutFile $Script -UseBasicParsing
+          pwsh -NoProfile -File $Script
+          Add-Content -Path $env:GITHUB_PATH -Value (Join-Path $env:LOCALAPPDATA "up\bin")
+      - name: Build native binary (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          mkdir -p dist
+          UP_PATH=src up build -O3 -o "dist/${{ matrix.asset }}" src/main.up
+          chmod +x "dist/${{ matrix.asset }}"
+      - name: Build native binary (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          $env:UP_PATH = "src"
+          & up.exe build -O3 -o "dist/${{ matrix.asset }}" src/main.up
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: dist/${{ matrix.asset }}
+
+  publish:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: Generate SHA256SUMS and publish release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd artifacts
+          sha256sum * > SHA256SUMS.txt
+          gh release create "${GITHUB_REF_NAME}" * --title "upnote ${GITHUB_REF_NAME}" --generate-notes || gh release upload "${GITHUB_REF_NAME}" * --clobber

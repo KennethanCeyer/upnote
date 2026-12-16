@@ -1,0 +1,14 @@
+import { renderToString } from 'react-dom/server'
+import { App, getRouteMeta } from './App.upx'
+
+export func getPrerenderRoutes() {
+    return [
+        getRouteMeta("/"),
+        getRouteMeta("/playground"),
+        getRouteMeta("/reference")
+    ]
+}
+
+export func renderRoute(route) {
+    return renderToString(<App initialPath={route} />)
+}
