@@ -1,6 +1,7 @@
 # Comprehensive tests for upnote (model, DAG, kernel execution, rich MIME, exports, HTTP server, CLI)
 
 import file
+import path
 import net
 import time
 import model
@@ -156,11 +157,12 @@ test "server router and CLI end-to-end" {
     assert(handleRawHttp(nb, "BAD").contains("400 Bad Request"))
 
     # CLI subcommands end-to-end
-    nbPath = "/tmp/upnote_cli_test.upnb"
-    htmlPath = "/tmp/upnote_cli_test.html"
-    mdPath = "/tmp/upnote_cli_test.md"
-    upPath = "/tmp/upnote_cli_test.up"
-    ipyPath = "/tmp/upnote_cli_test.ipynb"
+    tmpDir = file.tempDir()
+    nbPath = path.join(tmpDir, "upnote_cli_test.upnb")
+    htmlPath = path.join(tmpDir, "upnote_cli_test.html")
+    mdPath = path.join(tmpDir, "upnote_cli_test.md")
+    upPath = path.join(tmpDir, "upnote_cli_test.up")
+    ipyPath = path.join(tmpDir, "upnote_cli_test.ipynb")
     assertEq(runCli(List<str>()), 0)
     assertEq(runCli(["version"]), 0)
     assertEq(runCli(["init", nbPath]), 0)
@@ -186,7 +188,7 @@ test "server router and CLI end-to-end" {
 
     # Additional CLI branches: stdout export & cycle error check
     assertEq(runCli(["export", nbPath, "--to", "md"]), 0)
-    cycPath = "/tmp/upnote_cyc_test.upnb"
+    cycPath = path.join(tmpDir, "upnote_cyc_test.upnb")
     cycNb = Notebook("Cyc", "t")
     _ = cycNb.addCell(Cell("a", "code", "a = b + 1")).addCell(Cell("b", "code", "b = a + 1"))
     writeNotebook(cycPath, cycNb)

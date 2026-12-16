@@ -1,6 +1,7 @@
 # upnote: Native up notebook kernel with widget injection, rich MIME capture, and execution profiling
 
 import file
+import path
 import os
 import process
 import time
@@ -129,10 +130,11 @@ func executeCodeCell(preludeImports: List<str>, preludeBody: List<str>, cell: Ce
     }
     sb.append("}\n")
 
-    tmpPath = "/tmp/upnote_cell_" + cell.id + "_" + str(t0) + ".up"
+    tmpDir = file.tempDir()
+    tmpPath = path.join(tmpDir, "upnote_cell_" + cell.id + "_" + str(t0) + ".up")
     _ = file.writeAll(tmpPath, sb.str())
     upBin = resolveUpCompiler()
-    outPath = "/tmp/upnote_out_" + cell.id + "_" + str(t0) + ".txt"
+    outPath = path.join(tmpDir, "upnote_out_" + cell.id + "_" + str(t0) + ".txt")
     cmd = upBin + " run \"" + tmpPath + "\" > \"" + outPath + "\" 2>&1"
     rc = process.exec(cmd)
     captured = ""
