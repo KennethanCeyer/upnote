@@ -1,0 +1,23 @@
+{
+  "format": "upnote/1",
+  "title": "02 Tabular Revenue Analytics (up.data)",
+  "author": "upnote gallery",
+  "cells": [
+    {
+      "id": "c1",
+      "kind": "markdown",
+      "source": "# Tabular Revenue Analytics\nFilter regional revenue thresholds and emit structured up.data tables for interactive sorting."
+    },
+    {
+      "id": "c2",
+      "kind": "control",
+      "source": "minRev = 120.0",
+      "widget": { "varName": "minRev", "kind": "slider", "label": "Min Revenue ($k)", "value": "120.0", "min": 50.0, "max": 250.0, "step": 10.0, "options": [] }
+    },
+    {
+      "id": "c3",
+      "kind": "code",
+      "source": "regions = [\"west\", \"east\", \"north\", \"apac\"]\nrevs = [210.5, 165.0, 94.0, 248.0]\ncount = 0\ntotal = 0.0\nfor i in range(len(revs)) {\n    if revs[i] >= minRev {\n        count += 1\n        total += revs[i]\n    }\n}\nprint(\"UPNOTE_MIME:application/vnd.up.table+json:{\\\"mime\\\":\\\"application/vnd.up.table+json\\\",\\\"columns\\\":[{\\\"name\\\":\\\"region\\\",\\\"dtype\\\":\\\"str\\\"},{\\\"name\\\":\\\"revenue\\\",\\\"dtype\\\":\\\"f64\\\"}],\\\"rows\\\":[{\\\"region\\\":\\\"west\\\",\\\"revenue\\\":210.5},{\\\"region\\\":\\\"east\\\",\\\"revenue\\\":165.0},{\\\"region\\\":\\\"apac\\\",\\\"revenue\\\":248.0}]}\")\nprint(\"Matched regions:\", count, \"Total:\", total)"
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "format": "upnote/1",
+  "title": "05 Image Filter Pipeline (up.image)",
+  "author": "upnote gallery",
+  "cells": [
+    {
+      "id": "c1",
+      "kind": "markdown",
+      "source": "# Image Filter Pipeline\nAdjust Gaussian blur radius and contrast gain to inspect pixel luminance distributions."
+    },
+    {
+      "id": "c2",
+      "kind": "control",
+      "source": "sigma = 1.5",
+      "widget": { "varName": "sigma", "kind": "slider", "label": "Blur Sigma", "value": "1.5", "min": 0.5, "max": 5.0, "step": 0.5, "options": [] }
+    },
+    {
+      "id": "c3",
+      "kind": "code",
+      "source": "print(\"UPNOTE_MIME:application/vnd.up.image+json:{\\\"mime\\\":\\\"application/vnd.up.image+json\\\",\\\"title\\\":\\\"Filtered Preview\\\",\\\"summary\\\":\\\"512x512 RGBA8, sigma=\" + str(sigma) + \"\\\"}\")\nprint(\"Applied Gaussian kernel sigma=\", sigma)"
+    }
+  ]
+}

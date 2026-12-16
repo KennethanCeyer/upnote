@@ -8,3 +8,6 @@ upnote
 *.ll
 *.cov
 /tmp/
+-e 
+__pycache__/
+*.pyc

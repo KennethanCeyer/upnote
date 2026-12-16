@@ -1,5 +1,6 @@
-# upnote: Reactive dependency graph analysis, cycle detection, and parallel execution wave planner
+# upnote: Reactive dependency graph analysis, cycle detection, parallel wave planner, and SHA-256 cache fingerprinting
 
+import crypto
 import model
 
 ## Check whether an ASCII byte can start an identifier.
@@ -30,7 +31,21 @@ func dagSubstr(s: str, off: int, n: int) -> str {
     return sb.str()
 }
 
-## Extract top-level assigned variable names and function names defined by a cell.
+## Extract the first identifier following a keyword prefix (for example "func ", "class ", "struct ", "enum ", "const ").
+##
+## @param line Trimmed source line.
+## @param prefix Keyword prefix including trailing space.
+## @return Declared identifier name, or empty string if absent.
+func dagExtractDeclAfter(line: str, prefix: str) -> str {
+    if !line.startsWith(prefix) { return "" }
+    rest = dagSubstr(line, len(prefix), len(line) - len(prefix)).trim()
+    end = 0
+    while end < len(rest) && dagIsIdentChar(rest.byteAt(end)) { end += 1 }
+    if end == 0 { return "" }
+    return dagSubstr(rest, 0, end)
+}
+
+## Extract top-level assigned variable, function, type, and widget names defined by a cell.
 ##
 ## @param cell Notebook Cell to inspect.
 ## @return List of defined symbol names.
@@ -38,45 +53,77 @@ func extractCellDefs(cell: Cell) -> List<str> {
     defs = List<str>()
     seen = Map<str, bool>()
     if cell.hasWidget && len(cell.widget.varName) > 0 {
-        defs.push(cell.widget.varName)
-        seen.set(cell.widget.varName, true)
+        vn = cell.widget.varName
+        defs.push(vn)
+        seen.set(vn, true)
+        if cell.widget.kind == "range" {
+            defs.push(vn + "_min")
+            defs.push(vn + "_max")
+            seen.set(vn + "_min", true)
+            seen.set(vn + "_max", true)
+        }
         return defs
     }
     if cell.kind != "code" { return defs }
     lines = cell.source.split("\n")
+    braceDepth = 0
     for li in range(len(lines)) {
-        ln = lines[li].trim()
+        raw = lines[li]
+        ln = raw.trim()
         if len(ln) == 0 || ln.startsWith("#") { continue }
-        if ln.startsWith("func ") {
-            rest = dagSubstr(ln, 5, len(ln) - 5).trim()
-            end = 0
-            while end < len(rest) && dagIsIdentChar(rest.byteAt(end)) { end += 1 }
-            if end > 0 {
-                nm = dagSubstr(rest, 0, end)
-                if !seen.has(nm) { seen.set(nm, true); defs.push(nm) }
+        if braceDepth == 0 {
+            kwPrefixes = ["func ", "class ", "struct ", "enum ", "const "]
+            matchedKw = false
+            for ki in range(len(kwPrefixes)) {
+                nm = dagExtractDeclAfter(ln, kwPrefixes[ki])
+                if len(nm) > 0 {
+                    if !seen.has(nm) { seen.set(nm, true); defs.push(nm) }
+                    matchedKw = true
+                    break
+                }
             }
-            continue
+            if !matchedKw {
+                eq = ln.indexOf("=")
+                if eq > 0 {
+                    isCmp = eq + 1 < len(ln) && ln.byteAt(eq + 1) == 61
+                    prevB = ln.byteAt(eq - 1)
+                    isOpEq = prevB == 33 || prevB == 60 || prevB == 62 || prevB == 43 || prevB == 45 || prevB == 42 || prevB == 47
+                    if !isCmp && !isOpEq {
+                        lhs = dagSubstr(ln, 0, eq).trim()
+                        colon = lhs.indexOf(":")
+                        if colon > 0 { lhs = dagSubstr(lhs, 0, colon).trim() }
+                        ok = len(lhs) > 0 && dagIsIdentStart(lhs.byteAt(0))
+                        for k in range(1, len(lhs)) {
+                            if !dagIsIdentChar(lhs.byteAt(k)) { ok = false }
+                        }
+                        if ok && !seen.has(lhs) {
+                            seen.set(lhs, true)
+                            defs.push(lhs)
+                        }
+                    }
+                }
+            }
         }
-        eq = ln.indexOf("=")
-        if eq > 0 {
-            if eq + 1 < len(ln) && ln.byteAt(eq + 1) == 61 { continue }
-            prevB = ln.byteAt(eq - 1)
-            if prevB == 33 || prevB == 60 || prevB == 62 || prevB == 43 || prevB == 45 { continue }
-            lhs = dagSubstr(ln, 0, eq).trim()
-            ok = len(lhs) > 0 && dagIsIdentStart(lhs.byteAt(0))
-            for k in range(1, len(lhs)) {
-                if !dagIsIdentChar(lhs.byteAt(k)) { ok = false }
+        inStr = false
+        esc = false
+        for ci in range(len(raw)) {
+            b = raw.byteAt(ci)
+            if inStr {
+                if esc { esc = false }
+                else if b == 92 { esc = true }
+                else if b == 34 { inStr = false }
+                continue
             }
-            if ok && !seen.has(lhs) {
-                seen.set(lhs, true)
-                defs.push(lhs)
-            }
+            if b == 35 { break }
+            if b == 34 { inStr = true; continue }
+            if b == 123 { braceDepth += 1 }
+            else if b == 125 && braceDepth > 0 { braceDepth -= 1 }
         }
     }
     return defs
 }
 
-## Extract all identifier tokens appearing in a code cell.
+## Extract all identifier tokens appearing in a code cell, skipping string literals and comments.
 ##
 ## @param src Source code text.
 ## @return Unique list of identifier tokens.
@@ -85,8 +132,27 @@ func extractIdentifiers(src: str) -> List<str> {
     seen = Map<str, bool>()
     n = len(src)
     i = 0
+    inStr = false
+    esc = false
     while i < n {
-        if dagIsIdentStart(src.byteAt(i)) {
+        b = src.byteAt(i)
+        if inStr {
+            if esc { esc = false }
+            else if b == 92 { esc = true }
+            else if b == 34 { inStr = false }
+            i += 1
+            continue
+        }
+        if b == 34 {
+            inStr = true
+            i += 1
+            continue
+        }
+        if b == 35 {
+            while i < n && src.byteAt(i) != 10 { i += 1 }
+            continue
+        }
+        if dagIsIdentStart(b) {
             sb = StrBuf()
             while i < n && dagIsIdentChar(src.byteAt(i)) {
                 sb.append(src.readN(i, 1))
@@ -110,6 +176,7 @@ class DagPlan {
     order: List<int>
     waves: List<List<int>>
     deps: List<List<int>>
+    defs: List<List<str>>
 
     ## Initialize a DagPlan.
     ##
@@ -117,18 +184,20 @@ class DagPlan {
     ## @param order Topologically sorted cell indices.
     ## @param waves Parallel execution waves (cells in the same wave are mutually independent).
     ## @param deps Direct upstream dependency index list per cell.
-    func init(hasCycle: bool, order: List<int>, waves: List<List<int>>, deps: List<List<int>>) {
+    ## @param defs Defined symbols per cell.
+    func init(hasCycle: bool, order: List<int>, waves: List<List<int>>, deps: List<List<int>>, defs: List<List<str>>) {
         this.hasCycle = hasCycle
         this.order = order
         this.waves = waves
         this.deps = deps
+        this.defs = defs
     }
 }
 
 ## Build the reactive dependency graph and parallel wave plan for a Notebook.
 ##
 ## @param nb Input Notebook.
-## @return DagPlan containing topological order, parallel waves, and cycle status.
+## @return DagPlan containing topological order, parallel waves, dependencies, and cycle status.
 func buildNotebookDag(nb: Notebook) -> DagPlan {
     n = len(nb.cells)
     defOwner = Map<str, int>()
@@ -183,7 +252,7 @@ func buildNotebookDag(nb: Notebook) -> DagPlan {
             }
         }
         if len(wave) == 0 {
-            return DagPlan(true, order, waves, deps)
+            return DagPlan(true, order, waves, deps, cellDefs)
         }
         waves.push(wave)
         for wi in range(len(wave)) {
@@ -197,14 +266,14 @@ func buildNotebookDag(nb: Notebook) -> DagPlan {
             }
         }
     }
-    return DagPlan(false, order, waves, deps)
+    return DagPlan(false, order, waves, deps, cellDefs)
 }
 
 ## Compute the ordered list of downstream cell indices affected when startIdx changes.
 ##
 ## @param plan Precomputed DagPlan.
 ## @param startIdx Index of the modified cell or widget.
-## @return Downstream cell indices in topological execution order.
+## @return Downstream cell indices in topological execution order (including startIdx).
 func reactiveDownstream(plan: DagPlan, startIdx: int) -> List<int> {
     dirty = Map<int, bool>()
     dirty.set(startIdx, true)
@@ -226,4 +295,127 @@ func reactiveDownstream(plan: DagPlan, startIdx: int) -> List<int> {
         }
     }
     return affected
+}
+
+## Compute all transitive upstream dependencies of targetIdx in topological execution order.
+##
+## @param plan Precomputed DagPlan.
+## @param targetIdx Target cell index.
+## @return Ordered list of upstream cell indices required before targetIdx.
+func transitiveUpstream(plan: DagPlan, targetIdx: int) -> List<int> {
+    needed = Map<int, bool>()
+    queue = List<int>()
+    queue.push(targetIdx)
+    head = 0
+    while head < len(queue) {
+        cur = queue[head]
+        head += 1
+        ds = plan.deps[cur]
+        for di in range(len(ds)) {
+            upIdx = ds[di]
+            if !needed.has(upIdx) {
+                needed.set(upIdx, true)
+                queue.push(upIdx)
+            }
+        }
+    }
+    ordered = List<int>()
+    for oi in range(len(plan.order)) {
+        idx = plan.order[oi]
+        if needed.has(idx) {
+            ordered.push(idx)
+        }
+    }
+    return ordered
+}
+
+## Filter a DagPlan's parallel waves down to only the specified dirty cell indices.
+##
+## @param plan Full Notebook DagPlan.
+## @param dirtyIndices Cell indices that require re-execution.
+## @return Compact list of parallel waves containing only dirty cells.
+func buildSubDagWaves(plan: DagPlan, dirtyIndices: List<int>) -> List<List<int>> {
+    dirtyMap = Map<int, bool>()
+    for i in range(len(dirtyIndices)) {
+        dirtyMap.set(dirtyIndices[i], true)
+    }
+    subWaves = List<List<int>>()
+    for wi in range(len(plan.waves)) {
+        w = plan.waves[wi]
+        kept = List<int>()
+        for ci in range(len(w)) {
+            if dirtyMap.has(w[ci]) {
+                kept.push(w[ci])
+            }
+        }
+        if len(kept) > 0 {
+            subWaves.push(kept)
+        }
+    }
+    return subWaves
+}
+
+## Compute deterministic SHA-256 content fingerprints for every cell incorporating upstream dependency hashes.
+##
+## @param nb Notebook to fingerprint.
+## @param plan Precomputed DagPlan for nb.
+## @return List of hex SHA-256 fingerprint strings indexed by cell position.
+func computeCellFingerprints(nb: Notebook, plan: DagPlan) -> List<str> {
+    n = len(nb.cells)
+    fps = listFill(n, "")
+    for oi in range(len(plan.order)) {
+        idx = plan.order[oi]
+        c = nb.cells[idx]
+        sb = StrBuf()
+        sb.append(c.kind + "|" + c.source)
+        if c.hasWidget {
+            sb.append("|w:" + c.widget.varName + ":" + c.widget.kind + ":" + c.widget.value)
+        }
+        ds = plan.deps[idx]
+        for di in range(len(ds)) {
+            sb.append("|d:" + fps[ds[di]])
+        }
+        fps[idx] = crypto.sha256(sb.str())
+    }
+    return fps
+}
+
+## Serialize a DagPlan for a Notebook as JSON for live webview inspection and API responses.
+##
+## @param nb Input Notebook.
+## @param plan Computed DagPlan.
+## @return JSON string describing waves, edges, definitions, and cycle status.
+func dagToJson(nb: Notebook, plan: DagPlan) -> str {
+    sb = StrBuf()
+    sb.append("{\"hasCycle\":" + str(plan.hasCycle) + ",\"waveCount\":" + str(len(plan.waves)) + ",\"waves\":[")
+    for wi in range(len(plan.waves)) {
+        if wi > 0 { sb.append(",") }
+        sb.append("[")
+        w = plan.waves[wi]
+        for ci in range(len(w)) {
+            if ci > 0 { sb.append(",") }
+            sb.append("\"" + noteJsonEscape(nb.cells[w[ci]].id) + "\"")
+        }
+        sb.append("]")
+    }
+    sb.append("],\"nodes\":[")
+    for i in range(len(nb.cells)) {
+        if i > 0 { sb.append(",") }
+        c = nb.cells[i]
+        sb.append("{\"id\":\"" + noteJsonEscape(c.id) + "\",\"kind\":\"" + noteJsonEscape(c.kind) + "\",\"wave\":" + str(c.waveIndex) + ",\"defs\":[")
+        ds = plan.defs[i]
+        for di in range(len(ds)) {
+            if di > 0 { sb.append(",") }
+            sb.append("\"" + noteJsonEscape(ds[di]) + "\"")
+        }
+        sb.append("],\"deps\":[")
+        ups = plan.deps[i]
+        for ui in range(len(ups)) {
+            if ui > 0 { sb.append(",") }
+            sb.append("\"" + noteJsonEscape(nb.cells[ups[ui]].id) + "\"")
+        }
+        sb.append("]}")
+    }
+    sb.append("]}")
+    return sb.str()
 }

@@ -45,22 +45,58 @@ const MODULE_META = [
     "summary": "Cell evaluation with widget injection, session prelude accumulation, rich UPNOTE_MIME capture, and timing profiler."
   },
   {
+    "id": "profiler",
+    "file": "profiler.up",
+    "title": "Execution Profiler",
+    "summary": "Per-cell timing, CPU, and RSS telemetry collection and formatting."
+  },
+  {
     "id": "export",
     "file": "export.up",
     "title": "Notebook Exporters",
-    "summary": "Standalone Light/Dark HTML, GitHub Markdown, runnable .up scripts, and terminal rendering."
+    "summary": "Standalone Light/Dark HTML, GitHub Markdown, runnable .up scripts, and upterm/terminal rendering."
+  },
+  {
+    "id": "auth",
+    "file": "auth.up",
+    "title": "Security & Authentication",
+    "summary": "Salted SHA-256 password verification, session cookies, and static bearer tokens."
+  },
+  {
+    "id": "files",
+    "file": "files.up",
+    "title": "Workspace File Explorer",
+    "summary": "Path-traversal-safe directory listing, file reading, and file persistence for notebook workspaces."
+  },
+  {
+    "id": "widgets",
+    "file": "widgets.up",
+    "title": "Controllable & Custom Widgets",
+    "summary": "Widget builders, custom HTML widget registration, and upterm OSC 7771/7772 bidirectional events."
+  },
+  {
+    "id": "visualizers",
+    "file": "visualizers.up",
+    "title": "Ecosystem Visualizers & Syntax Highlighting",
+    "summary": "Rich HTML and upterm OSC 7770 visualizers for up.plot, up.data, up.num, up.audio, up.image, and up.ml plus up syntax highlighters."
+  },
+  {
+    "id": "repl",
+    "file": "repl.up",
+    "title": "Interactive Console REPL",
+    "summary": "Cell-by-cell console REPL, embedded command execution, and reactive upterm event handling."
   },
   {
     "id": "server",
     "file": "server.up",
-    "title": "Local HTTP Server",
-    "summary": "Lightweight TCP/HTTP notebook API server supporting live runs, widget updates, and HTML previews."
+    "title": "Interactive HTTP Server",
+    "summary": "Authenticated local web notebook workspace with file explorer, cell CRUD, embedded console, and REST API."
   },
   {
     "id": "cli",
     "file": "cli.up",
     "title": "CLI Commands",
-    "summary": "Subcommands for init, run, render, export, check, serve, and version."
+    "summary": "Subcommands for init, run, profile, repl, render, export, check, serve, and version."
   }
 ];
 

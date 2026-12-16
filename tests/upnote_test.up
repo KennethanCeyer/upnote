@@ -10,9 +10,14 @@ import kernel
 import export
 import server
 import cli
+import auth
+import files
+import widgets
+import visualizers
+import repl
 
 test "model: notebook creation, widgets, .upnb roundtrip, and .ipynb export" {
-    assertEq(upnoteVersion(), "0.1.0")
+    assertEq(upnoteVersion(), "0.2.0")
     assert(upnoteHelpText().contains("upnote init"))
 
     nb = createStarterNotebook("Signal Explorer")
@@ -232,4 +237,95 @@ test "server router and CLI end-to-end" {
     _ = file.remove(mdPath)
     _ = file.remove(upPath)
     _ = file.remove(ipyPath)
+}
+
+test "security auth, file explorer, custom widgets, ecosystem visualizers, syntax highlighting, REPL, and upterm bridge" {
+    # Password and token authentication security
+    cfg = AuthConfig("s3cr3t-pass", "static-api-tok")
+    assert(cfg.enabled)
+    assert(cfg.verifyPassword("s3cr3t-pass"))
+    assert(!cfg.verifyPassword("wrong"))
+    sessTok = cfg.login("s3cr3t-pass")
+    assert(len(sessTok) == 64)
+    assert(cfg.isAuthorized(sessTok))
+    assert(cfg.isAuthorized("static-api-tok"))
+    assert(!cfg.isAuthorized("bogus"))
+    cfg.logout(sessTok)
+    assert(!cfg.isAuthorized(sessTok))
+
+    assertEq(extractAuthToken("GET / HTTP/1.1\r\nAuthorization: Bearer mytok123\r\n"), "mytok123")
+    assertEq(extractAuthToken("GET / HTTP/1.1\r\nCookie: foo=1; upnote_session=cooktok\r\n"), "cooktok")
+
+    # Authenticated server routes reject unauthorized requests with 401 and unlock after login
+    nb = createStarterNotebook("Protected Lab")
+    ctx = NoteServerContext(nb, ".", AuthConfig("lab-pass", ""))
+    unauth = routeNoteContext(ctx, "GET", "/api/notebook", "", "")
+    assertEq(unauth.statusCode, 401)
+    badLogin = routeNoteContext(ctx, "POST", "/api/login", "", "{\"password\":\"nope\"}")
+    assertEq(badLogin.statusCode, 401)
+    goodLogin = routeNoteContext(ctx, "POST", "/api/login", "", "{\"password\":\"lab-pass\"}")
+    assertEq(goodLogin.statusCode, 200)
+    assert(goodLogin.extraHeaders.contains("Set-Cookie: upnote_session="))
+
+    # Authorized workspace file explorer + path traversal guard
+    assert(isSafeWorkspaceRelPath("examples/signal.upnb"))
+    assert(!isSafeWorkspaceRelPath("../etc/passwd"))
+    assert(!isSafeWorkspaceRelPath("/etc/passwd"))
+    entries = listWorkspaceEntries(".", "")
+    assert(len(entries) > 0)
+    assert(listWorkspaceJson(".", "").contains("\"entries\""))
+
+    # Custom widget registration + built-in widget builders + upterm OSC 7771/7772
+    wreg = WidgetRegistry()
+    wreg.defineWidget("knob", "Rotary Gain", "0.5", "<div class=\"knob\" data-var=\"{{varName}}\">{{label}}: {{value}}</div>")
+    assert(wreg.hasCustom("knob"))
+    customSpec = WidgetSpec("gain", "knob", "Gain", "0.75", 0.0, 1.0, 0.05, List<str>())
+    assert(wreg.renderWidgetHtml(customSpec).contains("Gain: 0.75"))
+
+    sl = sliderWidget("lr", "Learning Rate", 0.001, 0.1, 0.001, 0.01)
+    assert(wreg.renderWidgetHtml(sl).contains("type=\"range\""))
+    sel = selectWidget("opt", "Optimizer", ["adam", "sgd"], "adam")
+    assert(wreg.renderWidgetHtml(sel).contains("<select"))
+    tog = toggleWidget("norm", "Batch Norm", true)
+    assert(wreg.renderWidgetHtml(tog).contains("checked"))
+    btn = buttonWidget("retrain", "Retrain")
+    assert(wreg.renderWidgetHtml(btn).contains("<button"))
+
+    oscW = encodeUptermWidgetOsc("c2", sl)
+    assert(oscW.contains(chr(27) + "]7771;"))
+    evFrame = chr(27) + "]7772;{\"type\":\"widget_change\",\"targetId\":\"freq\",\"value\":\"9.0\",\"cellId\":\"c2\"}" + chr(7)
+    ev = parseUptermEventLine(evFrame)
+    assert(ev.valid)
+    assertEq(ev.targetId, "freq")
+    assertEq(ev.value, "9.0")
+
+    # Ecosystem visualizers (up.plot, up.data, up.num, up.audio, up.image, up.ml) + syntax highlighting
+    tblHtml = renderCellOutputHtml(CellOutput("application/vnd.up.table+json", "{\"columns\":[{\"name\":\"region\",\"dtype\":\"str\"},{\"name\":\"rev\",\"dtype\":\"f64\"}],\"rows\":[{\"region\":\"west\",\"rev\":120.5}]}"))
+    assert(tblHtml.contains("un-rich-table"))
+    assert(tblHtml.contains("west"))
+    plotHtml = renderCellOutputHtml(CellOutput("application/vnd.up.plot+json", "{\"svg\":\"<svg><circle cx='5' cy='5' r='3'/></svg>\"}"))
+    assert(plotHtml.contains("un-rich-plot"))
+    mlHtml = renderCellOutputHtml(CellOutput("application/vnd.up.ml+json", "{\"title\":\"Training Run\",\"summary\":\"epoch=10 loss=0.042\"}"))
+    assert(mlHtml.contains("Training Run"))
+    oscOut = encodeUptermOutputOsc(CellOutput("application/vnd.up.tensor+json", "{\"mime\":\"application/vnd.up.tensor+json\",\"summary\":\"shape=(4,4)\"}"))
+    assert(oscOut.contains(chr(27) + "]7770;"))
+
+    hiHtml = highlightUpHtml("# demo\nfunc run() { x = 10; print(\"ok\") }")
+    assert(hiHtml.contains("tok-kw"))
+    assert(hiHtml.contains("tok-str"))
+    hiAnsi = highlightUpAnsi("func main() { return 1 }", true)
+    assert(hiAnsi.contains("[1;36mfunc"))
+
+    # Interactive console REPL + bidirectional upterm widget event
+    sess = ReplSession(nb, "test.upnb", ".")
+    assert(sess.evalLine(":help").contains(":runall"))
+    assert(sess.evalLine(":dag").contains("waves="))
+    assert(sess.evalLine(":cells").contains("[c1]"))
+    assert(sess.evalLine(":ls").contains("README.md"))
+    evReply = sess.evalLine(evFrame)
+    assert(evReply.contains("widget freq = 9.0"))
+    addReply = sess.evalLine("print(\"repl_ok\")")
+    assert(addReply.contains("repl_ok"))
+
+    assertEq(runCli(["repl", "--cmd", ":dag"]), 0)
 }

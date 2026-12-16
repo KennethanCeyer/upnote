@@ -1,0 +1,119 @@
+# upnote: Safe workspace file explorer service with path-traversal protection
+
+import file
+import path
+import model
+
+## Metadata record for a single file or directory in the notebook workspace explorer.
+class WorkspaceFileEntry {
+    name: str
+    relPath: str
+    isDir: bool
+    sizeBytes: int
+
+    ## Construct a WorkspaceFileEntry.
+    ##
+    ## @param name Base file or directory name.
+    ## @param relPath Workspace-relative POSIX path.
+    ## @param isDir True when entry is a directory.
+    ## @param sizeBytes File size in bytes (0 for directories).
+    func init(name: str, relPath: str, isDir: bool, sizeBytes: int) {
+        this.name = name
+        this.relPath = relPath
+        this.isDir = isDir
+        this.sizeBytes = sizeBytes
+    }
+
+    ## Serialize this file entry as a JSON object string.
+    ##
+    ## @return JSON representation.
+    func toJson() -> str {
+        dStr = "false"
+        if this.isDir { dStr = "true" }
+        return "{\"name\":\"" + noteJsonEscape(this.name) + "\",\"path\":\"" + noteJsonEscape(this.relPath) + "\",\"isDir\":" + dStr + ",\"size\":" + str(this.sizeBytes) + "}"
+    }
+}
+
+## Validate that a workspace-relative path contains no traversal segments or absolute prefixes.
+##
+## @param relPath Candidate relative path.
+## @return True when the path stays safely inside the workspace root.
+func isSafeWorkspaceRelPath(relPath: str) -> bool {
+    if len(relPath) == 0 { return true }
+    if relPath.startsWith("/") || relPath.startsWith("\\") { return false }
+    if relPath.contains("..") { return false }
+    if relPath.contains(":") { return false }
+    return true
+}
+
+## List files and directories under rootDir/relDir, ignoring hidden dot-directories.
+##
+## @param rootDir Absolute or relative workspace root directory.
+## @param relDir Relative subdirectory inside rootDir (empty for root).
+## @return Ordered list of WorkspaceFileEntry records.
+func listWorkspaceEntries(rootDir: str, relDir: str) -> List<WorkspaceFileEntry> {
+    if !isSafeWorkspaceRelPath(relDir) {
+        throw Error("Unsafe workspace path: " + relDir)
+    }
+    target = rootDir
+    if len(relDir) > 0 { target = path.join(rootDir, relDir) }
+    out = List<WorkspaceFileEntry>()
+    if !file.exists(target) { return out }
+    names = file.listDir(target)
+    for i in range(len(names)) {
+        nm = names[i]
+        if nm.startsWith(".") { continue }
+        full = path.join(target, nm)
+        rel = nm
+        if len(relDir) > 0 { rel = relDir + "/" + nm }
+        isD = file.isDir(full)
+        sz = 0
+        if !isD { sz = file.size(full) }
+        out.push(WorkspaceFileEntry(nm, rel, isD, sz))
+    }
+    return out
+}
+
+## Serialize a directory listing as a JSON payload for the web file explorer sidebar.
+##
+## @param rootDir Workspace root directory.
+## @param relDir Relative subdirectory path.
+## @return JSON response string containing entries array.
+func listWorkspaceJson(rootDir: str, relDir: str) -> str {
+    entries = listWorkspaceEntries(rootDir, relDir)
+    sb = StrBuf()
+    sb.append("{\"root\":\"" + noteJsonEscape(relDir) + "\",\"entries\":[")
+    for i in range(len(entries)) {
+        if i > 0 { sb.append(",") }
+        sb.append(entries[i].toJson())
+    }
+    sb.append("]}")
+    return sb.str()
+}
+
+## Read a text file inside rootDir with path-traversal enforcement.
+##
+## @param rootDir Workspace root directory.
+## @param relPath Relative path to read.
+## @return File contents string.
+func readWorkspaceFile(rootDir: str, relPath: str) -> str {
+    if !isSafeWorkspaceRelPath(relPath) || len(relPath) == 0 {
+        throw Error("Invalid workspace file path: " + relPath)
+    }
+    full = path.join(rootDir, relPath)
+    if !file.exists(full) { throw Error("File not found: " + relPath) }
+    return file.readAll(full)
+}
+
+## Write a text file inside rootDir with path-traversal enforcement.
+##
+## @param rootDir Workspace root directory.
+## @param relPath Relative path to write.
+## @param content UTF-8 file content.
+func writeWorkspaceFile(rootDir: str, relPath: str, content: str) -> nil {
+    if !isSafeWorkspaceRelPath(relPath) || len(relPath) == 0 {
+        throw Error("Invalid workspace file path: " + relPath)
+    }
+    full = path.join(rootDir, relPath)
+    _ = file.writeAll(full, content)
+}

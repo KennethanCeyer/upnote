@@ -1,0 +1,212 @@
+# upnote: Controllable widget builders, custom widget registration, and upterm OSC 7771/7772 bidirectional protocol
+
+import json
+import model
+
+## Descriptor for a user-registered custom widget template usable in web UI and upterm.
+class CustomWidgetDef {
+    kind: str
+    title: str
+    defaultValue: str
+    htmlTemplate: str
+
+    ## Construct a CustomWidgetDef.
+    ##
+    ## @param kind Unique custom widget kind identifier (for example "knob" or "matrix-editor").
+    ## @param title Human-readable widget display name.
+    ## @param defaultValue Default serialized value.
+    ## @param htmlTemplate HTML template string supporting {{varName}}, {{label}}, and {{value}} placeholders.
+    func init(kind: str, title: str, defaultValue: str, htmlTemplate: str) {
+        this.kind = kind
+        this.title = title
+        this.defaultValue = defaultValue
+        this.htmlTemplate = htmlTemplate
+    }
+
+    ## Render this custom widget definition into HTML for a concrete WidgetSpec instance.
+    ##
+    ## @param spec Live WidgetSpec binding.
+    ## @return Rendered HTML fragment.
+    func render(spec: WidgetSpec) -> str {
+        return this.htmlTemplate
+            .replace("{{varName}}", spec.varName)
+            .replace("{{label}}", spec.label)
+            .replace("{{value}}", spec.value)
+    }
+}
+
+## Registry holding custom widget definitions alongside built-in slider, select, checkbox, toggle, text, number, and button controls.
+class WidgetRegistry {
+    customDefs: Map<str, CustomWidgetDef>
+
+    ## Initialize an empty WidgetRegistry.
+    func init() {
+        this.customDefs = Map<str, CustomWidgetDef>()
+    }
+
+    ## Register a reusable custom widget type.
+    ##
+    ## @param kind Custom widget kind tag.
+    ## @param title Human-readable display title.
+    ## @param defaultValue Default serialized value.
+    ## @param htmlTemplate HTML markup template using {{varName}}, {{label}}, {{value}}.
+    func defineWidget(kind: str, title: str, defaultValue: str, htmlTemplate: str) -> nil {
+        this.customDefs.set(kind, CustomWidgetDef(kind, title, defaultValue, htmlTemplate))
+    }
+
+    ## Check whether a custom widget kind is registered.
+    ##
+    ## @param kind Widget kind tag.
+    ## @return True if defined in the registry.
+    func hasCustom(kind: str) -> bool {
+        return this.customDefs.has(kind)
+    }
+
+    ## Render a WidgetSpec using a registered custom template when available, or a built-in interactive HTML control.
+    ##
+    ## @param spec WidgetSpec instance.
+    ## @return HTML control string.
+    func renderWidgetHtml(spec: WidgetSpec) -> str {
+        if this.customDefs.has(spec.kind) {
+            return this.customDefs.get(spec.kind).render(spec)
+        }
+        sb = StrBuf()
+        sb.append("<div class=\"un-widget\" data-var=\"" + spec.varName + "\" data-kind=\"" + spec.kind + "\">")
+        sb.append("<label>" + spec.label + " <code>" + spec.varName + "</code></label>")
+        if spec.kind == "slider" || spec.kind == "number" {
+            sb.append("<input type=\"range\" min=\"" + formatFloat(spec.minVal, 4) + "\" max=\"" + formatFloat(spec.maxVal, 4) + "\" step=\"" + formatFloat(spec.step, 4) + "\" value=\"" + spec.value + "\" oninput=\"upnoteSetWidget('" + spec.varName + "', this.value)\" />")
+            sb.append("<span class=\"un-wval\">" + spec.value + "</span>")
+        } else if spec.kind == "select" || spec.kind == "tabs" {
+            sb.append("<select onchange=\"upnoteSetWidget('" + spec.varName + "', this.value)\">")
+            for i in range(len(spec.options)) {
+                opt = spec.options[i]
+                sel = ""
+                if opt == spec.value { sel = " selected" }
+                sb.append("<option value=\"" + opt + "\"" + sel + ">" + opt + "</option>")
+            }
+            sb.append("</select>")
+        } else if spec.kind == "checkbox" || spec.kind == "toggle" {
+            chk = ""
+            if spec.value == "true" { chk = " checked" }
+            sb.append("<input type=\"checkbox\"" + chk + " onchange=\"upnoteSetWidget('" + spec.varName + "', this.checked ? 'true' : 'false')\" />")
+        } else if spec.kind == "button" {
+            sb.append("<button type=\"button\" class=\"btn\" onclick=\"upnoteSetWidget('" + spec.varName + "', String(Date.now()))\">" + spec.label + "</button>")
+        } else {
+            sb.append("<input type=\"text\" value=\"" + spec.value + "\" onchange=\"upnoteSetWidget('" + spec.varName + "', this.value)\" />")
+        }
+        sb.append("</div>")
+        return sb.str()
+    }
+}
+
+## Create a numeric slider WidgetSpec bound to varName.
+##
+## @param varName Target up variable name.
+## @param label Visible UI label.
+## @param minVal Minimum slider value.
+## @param maxVal Maximum slider value.
+## @param stepVal Step increment.
+## @param initial Initial numeric value.
+## @return Configured WidgetSpec.
+func sliderWidget(varName: str, label: str, minVal: float, maxVal: float, stepVal: float, initial: float) -> WidgetSpec {
+    return WidgetSpec(varName, "slider", label, formatFloat(initial, 4), minVal, maxVal, stepVal, List<str>())
+}
+
+## Create a dropdown select WidgetSpec bound to varName.
+##
+## @param varName Target up variable name.
+## @param label Visible UI label.
+## @param options Allowed string options.
+## @param initial Initial selected option.
+## @return Configured WidgetSpec.
+func selectWidget(varName: str, label: str, options: List<str>, initial: str) -> WidgetSpec {
+    return WidgetSpec(varName, "select", label, initial, 0.0, 0.0, 0.0, options)
+}
+
+## Create a boolean toggle/checkbox WidgetSpec bound to varName.
+##
+## @param varName Target up variable name.
+## @param label Visible UI label.
+## @param initial Initial boolean state.
+## @return Configured WidgetSpec.
+func toggleWidget(varName: str, label: str, initial: bool) -> WidgetSpec {
+    v = "false"
+    if initial { v = "true" }
+    return WidgetSpec(varName, "checkbox", label, v, 0.0, 1.0, 1.0, List<str>())
+}
+
+## Create an action button WidgetSpec bound to varName.
+##
+## @param varName Target up variable name.
+## @param label Button caption.
+## @return Configured WidgetSpec.
+func buttonWidget(varName: str, label: str) -> WidgetSpec {
+    return WidgetSpec(varName, "button", label, "0", 0.0, 0.0, 0.0, List<str>())
+}
+
+## Encode a WidgetSpec as an upterm OSC 7771 escape sequence for web-grade inline terminal controls.
+##
+## @param cellId Owning notebook cell ID.
+## @param spec WidgetSpec to expose in upterm.
+## @return OSC 7771 framed escape sequence.
+func encodeUptermWidgetOsc(cellId: str, spec: WidgetSpec) -> str {
+    sb = StrBuf()
+    sb.append(chr(27) + "]7771;{\"widgetId\":\"" + noteJsonEscape(spec.varName) + "\",\"cellId\":\"" + noteJsonEscape(cellId) + "\",\"kind\":\"" + noteJsonEscape(spec.kind) + "\",\"label\":\"" + noteJsonEscape(spec.label) + "\",\"value\":\"" + noteJsonEscape(spec.value) + "\",\"min\":" + formatFloat(spec.minVal, 4) + ",\"max\":" + formatFloat(spec.maxVal, 4) + ",\"step\":" + formatFloat(spec.step, 4) + ",\"options\":[")
+    for i in range(len(spec.options)) {
+        if i > 0 { sb.append(",") }
+        sb.append("\"" + noteJsonEscape(spec.options[i]) + "\"")
+    }
+    sb.append("]}" + chr(7))
+    return sb.str()
+}
+
+## Parsed incoming interaction event sent back from upterm via OSC 7772.
+class UptermEvent {
+    valid: bool
+    eventType: str
+    targetId: str
+    value: str
+    cellId: str
+
+    ## Construct an UptermEvent.
+    ##
+    ## @param valid True if the input line was a valid OSC 7772 frame.
+    ## @param eventType Event verb (for example "widget_change").
+    ## @param targetId Widget variable name or cell ID.
+    ## @param value New serialized value.
+    ## @param cellId Optional cell ID.
+    func init(valid: bool, eventType: str, targetId: str, value: str, cellId: str) {
+        this.valid = valid
+        this.eventType = eventType
+        this.targetId = targetId
+        this.value = value
+        this.cellId = cellId
+    }
+}
+
+## Parse an incoming stdin line from upterm for an OSC 7772 interactive widget event.
+##
+## @param line Raw line read from stdin.
+## @return Parsed UptermEvent (valid == false for ordinary user input).
+func parseUptermEventLine(line: str) -> UptermEvent {
+    marker = chr(27) + "]7772;"
+    idx = line.indexOf(marker)
+    if idx < 0 { return UptermEvent(false, "", "", "", "") }
+    body = line.slice(idx + len(marker), len(line))
+    belIdx = body.indexOf(chr(7))
+    if belIdx >= 0 { body = body.slice(0, belIdx) }
+    try {
+        obj = json.parse(body)
+        et = ""
+        tid = ""
+        val = ""
+        cid = ""
+        if obj.has("type") { et = "" + obj.get("type").asStr() }
+        if obj.has("targetId") { tid = "" + obj.get("targetId").asStr() }
+        if obj.has("value") { val = "" + obj.get("value").asStr() }
+        if obj.has("cellId") { cid = "" + obj.get("cellId").asStr() }
+        return UptermEvent(true, et, tid, val, cid)
+    } catch e {
+        return UptermEvent(false, "", "", "", "")
+    }
+}

@@ -1,0 +1,23 @@
+{
+  "format": "upnote/1",
+  "title": "03 Tensor and Matrix Lab (up.num)",
+  "author": "upnote gallery",
+  "cells": [
+    {
+      "id": "c1",
+      "kind": "markdown",
+      "source": "# Tensor and Matrix Lab\nInspect eigenvalue norms and covariance matrices using up.num tensor envelopes."
+    },
+    {
+      "id": "c2",
+      "kind": "control",
+      "source": "scale = 2.0",
+      "widget": { "varName": "scale", "kind": "slider", "label": "Matrix Scale", "value": "2.0", "min": 0.5, "max": 5.0, "step": 0.5, "options": [] }
+    },
+    {
+      "id": "c3",
+      "kind": "code",
+      "source": "traceVal = (1.0 + 2.0 + 3.0 + 4.0) * scale\nprint(\"UPNOTE_MIME:application/vnd.up.tensor+json:{\\\"mime\\\":\\\"application/vnd.up.tensor+json\\\",\\\"title\\\":\\\"4x4 Covariance Matrix\\\",\\\"summary\\\":\\\"shape=(4,4) dtype=f64 trace=\" + str(traceVal) + \"\\\"}\")\nprint(\"Scaled trace:\", traceVal)"
+    }
+  ]
+}

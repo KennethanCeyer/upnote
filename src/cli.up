@@ -1,33 +1,37 @@
-# upnote: Command-line dispatcher for init, run, render, export, check, serve, and version
+# upnote: Command-line dispatcher for init, run, profile, repl, render, export, check, serve, and version
 
 import file
+import os
 import model
 import dag
 import kernel
 import export
 import server
+import repl
 
 ## Return the current semantic version string of upnote.
 ##
-## @return Semantic version string (for example "0.1.0").
+## @return Semantic version string (for example "0.2.0").
 func upnoteVersion() -> str {
-    return "0.1.0"
+    return "0.2.0"
 }
 
 ## Return concise CLI usage help text.
 ##
 ## @return Multi-line help string.
 func upnoteHelpText() -> str {
-    return """upnote 0.1.0 — Reactive notebooks for up
+    return """upnote 0.2.0 - Reactive notebooks for up
 
 Usage:
-  upnote init [file.upnb]                     Create a starter interactive notebook
-  upnote run <file.upnb> [--save]             Execute notebook in reactive DAG order
-  upnote render <file.upnb> [--no-color]      Render notebook and outputs in terminal
-  upnote export <file.upnb> --to <fmt> [-o f] Export to html, md, up, or ipynb
-  upnote check <file.upnb>                    Validate schema and reactive DAG
-  upnote serve <file.upnb> [--port 8888]      Launch local interactive notebook server
-  upnote version                              Print version
+  upnote init [file.upnb]                                Create a starter interactive notebook
+  upnote run <file.upnb> [--save] [--profile]            Execute notebook in reactive DAG order
+  upnote profile <file.upnb>                             Run notebook and print per-cell timing breakdown
+  upnote repl [file.upnb] [--cmd "..."]                  Interactive cell-by-cell console REPL
+  upnote render <file.upnb> [--no-color]                 Render notebook and outputs in terminal or upterm
+  upnote export <file.upnb> --to <fmt> [-o file]         Export to html, md, up, or ipynb
+  upnote check <file.upnb>                               Validate schema and reactive DAG
+  upnote serve <file.upnb> [--port 8888] [--password p]  Launch interactive web notebook server
+  upnote version                                         Print version
 """
 }
 
@@ -64,18 +68,51 @@ func runCli(args: List<str>) -> int {
         print("ok: " + args[1] + " (" + str(len(nb.cells)) + " cells, " + str(len(plan.waves)) + " reactive waves)")
         return 0
     }
-    if cmd == "run" {
-        if len(args) < 2 { print("upnote run: missing notebook path"); return 1 }
+    if cmd == "run" || cmd == "profile" {
+        if len(args) < 2 { print("upnote " + cmd + ": missing notebook path"); return 1 }
         path = args[1]
         saveOut = false
+        showProfile = cmd == "profile"
         for i in range(2, len(args)) {
             if args[i] == "--save" { saveOut = true }
+            if args[i] == "--profile" { showProfile = true }
         }
         nb = readNotebook(path)
         summ = runNotebook(nb)
         if saveOut { writeNotebook(path, nb) }
         print("ran " + str(summ.cellsExecuted) + " cells (" + str(summ.cellsFailed) + " failed) in " + str(summ.totalDurationMs) + "ms across " + str(summ.waves) + " waves")
+        if showProfile {
+            for ci in range(len(nb.cells)) {
+                c = nb.cells[ci]
+                print("  [" + c.id + "] " + c.kind + " status=" + c.status + " duration=" + str(c.durationMs) + "ms")
+            }
+        }
         if summ.cellsFailed > 0 { return 1 }
+        return 0
+    }
+    if cmd == "repl" {
+        nbPath = "notebook.upnb"
+        nb = createStarterNotebook("Interactive REPL")
+        oneCmd = ""
+        i = 1
+        while i < len(args) {
+            if args[i] == "--cmd" && i + 1 < len(args) {
+                oneCmd = args[i + 1]
+                i += 2
+            } else if !args[i].startsWith("--") {
+                nbPath = args[i]
+                if file.exists(nbPath) { nb = readNotebook(nbPath) }
+                i += 1
+            } else {
+                i += 1
+            }
+        }
+        sess = ReplSession(nb, nbPath, ".")
+        if len(oneCmd) > 0 {
+            print(sess.evalLine(oneCmd))
+            return 0
+        }
+        print("upnote repl ready (" + nbPath + "). Use --cmd for non-interactive evaluation or :help.")
         return 0
     }
     if cmd == "render" {
@@ -123,17 +160,29 @@ func runCli(args: List<str>) -> int {
         if len(args) < 2 { print("upnote serve: missing notebook path"); return 1 }
         nb = readNotebook(args[1])
         port = 8888
+        pw = os.env("UPNOTE_PASSWORD")
+        tok = os.env("UPNOTE_TOKEN")
+        rootDir = "."
         i = 2
         while i < len(args) {
             if args[i] == "--port" && i + 1 < len(args) {
                 port = args[i + 1].toInt()
+                i += 2
+            } else if args[i] == "--password" && i + 1 < len(args) {
+                pw = args[i + 1]
+                i += 2
+            } else if args[i] == "--token" && i + 1 < len(args) {
+                tok = args[i + 1]
+                i += 2
+            } else if args[i] == "--root" && i + 1 < len(args) {
+                rootDir = args[i + 1]
                 i += 2
             } else {
                 i += 1
             }
         }
         print("upnote serving " + args[1] + " at http://127.0.0.1:" + str(port))
-        _ = serveNotebook(nb, port, 0)
+        _ = serveNotebookSecure(nb, rootDir, port, pw, tok, 0)
         return 0
     }
     print("upnote: unknown command '" + cmd + "'")

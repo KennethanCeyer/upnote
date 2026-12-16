@@ -1,0 +1,265 @@
+# upnote: Rich ecosystem visualizers (up.data, up.num, up.audio, up.image, up.ml, up.plot), syntax highlighting, and upterm OSC 7770 bridge
+
+import json
+import model
+
+## Escape HTML special characters for visualizer markup.
+##
+## @param s Raw text.
+## @return HTML-escaped string.
+func visEscapeHtml(s: str) -> str {
+    return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+}
+
+## Check whether an identifier is a reserved keyword in up.
+##
+## @param tok Identifier token.
+## @return True when keyword.
+func isUpKeyword(tok: str) -> bool {
+    return tok == "func" || tok == "class" || tok == "import" || tok == "return" || tok == "if" || tok == "else" || tok == "for" || tok == "while" || tok == "in" || tok == "const" || tok == "let" || tok == "true" || tok == "false" || tok == "try" || tok == "catch" || tok == "throw" || tok == "up" || tok == "down" || tok == "test"
+}
+
+## Check whether a byte belongs to an ASCII identifier.
+##
+## @param b ASCII byte code.
+## @return True when letter, digit, or underscore.
+func visIsIdent(b: int) -> bool {
+    return (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || (b >= 48 && b <= 57) || b == 95
+}
+
+## Highlight up source code into semantic HTML spans for web notebook cells.
+##
+## @param code Source code string.
+## @return Highlighted HTML inner markup.
+func highlightUpHtml(code: str) -> str {
+    lines = code.split("\n")
+    out = StrBuf()
+    for li in range(len(lines)) {
+        if li > 0 { out.append("\n") }
+        ln = lines[li]
+        n = len(ln)
+        i = 0
+        while i < n {
+            b = ln.byteAt(i)
+            if b == 35 {
+                seg = StrBuf()
+                seg.append(ln.readN(i, n - i))
+                out.append("<span class=\"tok-com\">" + visEscapeHtml(seg.str()) + "</span>")
+                break
+            }
+            if b == 34 || b == 39 {
+                q = b
+                start = i
+                i += 1
+                while i < n {
+                    c = ln.byteAt(i)
+                    if c == 92 && i + 1 < n { i += 2; continue }
+                    i += 1
+                    if c == q { break }
+                }
+                seg = StrBuf()
+                seg.append(ln.readN(start, i - start))
+                out.append("<span class=\"tok-str\">" + visEscapeHtml(seg.str()) + "</span>")
+                continue
+            }
+            if b >= 48 && b <= 57 {
+                start = i
+                while i < n && ((ln.byteAt(i) >= 48 && ln.byteAt(i) <= 57) || ln.byteAt(i) == 46) { i += 1 }
+                seg = StrBuf()
+                seg.append(ln.readN(start, i - start))
+                out.append("<span class=\"tok-num\">" + visEscapeHtml(seg.str()) + "</span>")
+                continue
+            }
+            if (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 95 {
+                start = i
+                while i < n && visIsIdent(ln.byteAt(i)) { i += 1 }
+                seg = StrBuf()
+                seg.append(ln.readN(start, i - start))
+                tok = seg.str()
+                if isUpKeyword(tok) {
+                    out.append("<span class=\"tok-kw\">" + visEscapeHtml(tok) + "</span>")
+                } else if i < n && ln.byteAt(i) == 40 {
+                    out.append("<span class=\"tok-fn\">" + visEscapeHtml(tok) + "</span>")
+                } else {
+                    out.append(visEscapeHtml(tok))
+                }
+                continue
+            }
+            seg = StrBuf()
+            seg.append(ln.readN(i, 1))
+            out.append(visEscapeHtml(seg.str()))
+            i += 1
+        }
+    }
+    return out.str()
+}
+
+## Highlight up source code with semantic ANSI color codes for console REPL and terminal rendering.
+##
+## @param code Source code string.
+## @param ansi Enable ANSI escape sequences when true.
+## @return Highlighted terminal string.
+func highlightUpAnsi(code: str, ansi: bool) -> str {
+    if !ansi { return code }
+    esc = chr(27)
+    lines = code.split("\n")
+    out = StrBuf()
+    for li in range(len(lines)) {
+        if li > 0 { out.append("\n") }
+        ln = lines[li]
+        n = len(ln)
+        i = 0
+        while i < n {
+            b = ln.byteAt(i)
+            if b == 35 {
+                out.append(esc + "[90m")
+                out.append(ln.readN(i, n - i))
+                out.append(esc + "[0m")
+                break
+            }
+            if b == 34 || b == 39 {
+                q = b
+                start = i
+                i += 1
+                while i < n {
+                    c = ln.byteAt(i)
+                    if c == 92 && i + 1 < n { i += 2; continue }
+                    i += 1
+                    if c == q { break }
+                }
+                out.append(esc + "[32m")
+                out.append(ln.readN(start, i - start))
+                out.append(esc + "[0m")
+                continue
+            }
+            if b >= 48 && b <= 57 {
+                start = i
+                while i < n && ((ln.byteAt(i) >= 48 && ln.byteAt(i) <= 57) || ln.byteAt(i) == 46) { i += 1 }
+                out.append(esc + "[33m")
+                out.append(ln.readN(start, i - start))
+                out.append(esc + "[0m")
+                continue
+            }
+            if (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 95 {
+                start = i
+                while i < n && visIsIdent(ln.byteAt(i)) { i += 1 }
+                seg = StrBuf()
+                seg.append(ln.readN(start, i - start))
+                tok = seg.str()
+                if isUpKeyword(tok) {
+                    out.append(esc + "[1;36m" + tok + esc + "[0m")
+                } else if i < n && ln.byteAt(i) == 40 {
+                    out.append(esc + "[34m" + tok + esc + "[0m")
+                } else {
+                    out.append(tok)
+                }
+                continue
+            }
+            out.append(ln.readN(i, 1))
+            i += 1
+        }
+    }
+    return out.str()
+}
+
+## Render any rich CellOutput (up.plot, up.data, up.num, up.audio, up.image, up.ml, SVG, PNG, HTML, text) into web-grade HTML.
+##
+## @param out CellOutput MIME record.
+## @return Rendered HTML fragment string.
+func renderCellOutputHtml(out: CellOutput) -> str {
+    m = out.mime
+    if m == "image/svg+xml" || m == "text/html" {
+        return "<div class=\"un-rich-svg\">" + out.data + "</div>"
+    }
+    if m == "image/png" {
+        return "<img class=\"un-rich-img\" src=\"data:image/png;base64," + visEscapeHtml(out.data) + "\" alt=\"rendered image\" />"
+    }
+    if m == "audio/wav" || m == "audio/ogg" {
+        return "<audio controls class=\"un-rich-audio\" src=\"" + visEscapeHtml(out.data) + "\"></audio>"
+    }
+    if m == "video/mp4" || m == "video/webm" {
+        return "<video controls class=\"un-rich-video\" src=\"" + visEscapeHtml(out.data) + "\"></video>"
+    }
+    if m == "application/vnd.up.plot+json" {
+        try {
+            obj = json.parse(out.data)
+            if obj.has("svg") {
+                return "<div class=\"un-rich-plot\">" + obj.get("svg").asStr() + "</div>"
+            }
+        } catch e {}
+    }
+    if m == "application/vnd.up.table+json" {
+        try {
+            obj = json.parse(out.data)
+            if obj.has("columns") {
+                sb = StrBuf()
+                sb.append("<div class=\"un-rich-table-wrap\"><table class=\"un-rich-table\"><thead><tr>")
+                cols = obj.get("columns")
+                for c in range(cols.len()) {
+                    co = cols.at(c)
+                    dt = ""
+                    if co.has("dtype") { dt = " <span class=\"un-dtype\">" + visEscapeHtml("" + co.get("dtype").asStr()) + "</span>" }
+                    sb.append("<th>" + visEscapeHtml("" + co.get("name").asStr()) + dt + "</th>")
+                }
+                sb.append("</tr></thead><tbody>")
+                if obj.has("rows") {
+                    rows = obj.get("rows")
+                    maxR = min(50, rows.len())
+                    for r in range(maxR) {
+                        row = rows.at(r)
+                        sb.append("<tr>")
+                        for c in range(cols.len()) {
+                            cn = "" + cols.at(c).get("name").asStr()
+                            val = ""
+                            if row.has(cn) {
+                                v = row.get(cn)
+                                vk = v.kind()
+                                if vk == "string" { val = "" + v.asStr() }
+                                else if vk == "int" { val = str(v.asInt()) }
+                                else if vk == "float" || vk == "number" { val = formatFloat(v.asFloat(), 4) }
+                                else if vk == "bool" { if v.asBool() { val = "true" } else { val = "false" } }
+                            }
+                            sb.append("<td>" + visEscapeHtml(val) + "</td>")
+                        }
+                        sb.append("</tr>")
+                    }
+                }
+                sb.append("</tbody></table></div>")
+                return sb.str()
+            }
+        } catch e {}
+    }
+    if m == "application/vnd.up.tensor+json" || m == "application/vnd.up.audio+json" || m == "application/vnd.up.image+json" || m == "application/vnd.up.ml+json" {
+        try {
+            obj = json.parse(out.data)
+            sb = StrBuf()
+            sb.append("<div class=\"un-eco-card\" data-mime=\"" + visEscapeHtml(m) + "\">")
+            if obj.has("title") {
+                sb.append("<div class=\"un-eco-hdr\">" + visEscapeHtml("" + obj.get("title").asStr()) + "</div>")
+            }
+            if obj.has("svg") {
+                sb.append("<div class=\"un-rich-svg\">" + obj.get("svg").asStr() + "</div>")
+            }
+            if obj.has("summary") {
+                sb.append("<div class=\"un-eco-meta\">" + visEscapeHtml("" + obj.get("summary").asStr()) + "</div>")
+            }
+            sb.append("</div>")
+            return sb.str()
+        } catch e {}
+    }
+    return "<pre class=\"un-out-text\">" + visEscapeHtml(out.data) + "</pre>"
+}
+
+## Encode a CellOutput as an upterm OSC 7770 rich-output escape sequence for inline terminal rendering.
+##
+## @param out CellOutput MIME record.
+## @return OSC 7770 framed escape string.
+func encodeUptermOutputOsc(out: CellOutput) -> str {
+    esc = chr(27)
+    bel = chr(7)
+    if out.data.trim().startsWith("{") {
+        return esc + "]7770;" + out.data + bel
+    }
+    wrapped = "{\"mime\":\"" + noteJsonEscape(out.mime) + "\",\"svg\":\"" + noteJsonEscape(out.data) + "\"}"
+    return esc + "]7770;" + wrapped + bel
+}

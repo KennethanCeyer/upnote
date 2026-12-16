@@ -1,0 +1,271 @@
+# upnote: Strict per-cell profiling telemetry (wall, compile, exec, CPU, peak RSS, allocations) and timeline rendering
+
+import model
+import dag
+
+## Per-cell execution profile record capturing timing breakdown and memory footprint.
+class CellProfile {
+    cellId: str
+    kind: str
+    waveIndex: int
+    status: str
+    cacheHit: bool
+    wallUs: int
+    compileUs: int
+    execUs: int
+    cpuUs: int
+    peakRssBytes: int
+    allocCount: int
+
+    ## Construct a CellProfile snapshot from timing and memory measurements.
+    ##
+    ## @param cellId Stable cell identifier.
+    ## @param kind Cell kind ("code", "control", or "markdown").
+    ## @param waveIndex Zero-based DAG execution wave index.
+    ## @param status Cell execution status ("ok", "error", "idle", or "stale").
+    ## @param cacheHit True when outputs were reused from content-hash cache.
+    ## @param wallUs Total wall-clock time in microseconds.
+    ## @param compileUs Native compilation time in microseconds.
+    ## @param execUs Isolated native execution time in microseconds.
+    ## @param cpuUs Measured CPU time in microseconds.
+    ## @param peakRssBytes Peak resident set size in bytes.
+    ## @param allocCount Runtime heap allocation delta during execution.
+    func init(cellId: str, kind: str, waveIndex: int, status: str, cacheHit: bool, wallUs: int, compileUs: int, execUs: int, cpuUs: int, peakRssBytes: int, allocCount: int) {
+        this.cellId = cellId
+        this.kind = kind
+        this.waveIndex = waveIndex
+        this.status = status
+        this.cacheHit = cacheHit
+        this.wallUs = wallUs
+        this.compileUs = compileUs
+        this.execUs = execUs
+        this.cpuUs = cpuUs
+        this.peakRssBytes = peakRssBytes
+        this.allocCount = allocCount
+    }
+}
+
+## Aggregate notebook execution profile across all DAG waves and cells.
+class NotebookProfile {
+    title: str
+    totalWallUs: int
+    sumCellWallUs: int
+    totalCompileUs: int
+    totalExecUs: int
+    totalCpuUs: int
+    peakRssBytes: int
+    totalAllocs: int
+    executedCells: int
+    cachedCells: int
+    failedCells: int
+    waveCount: int
+    parallelSpeedup: float
+    hotspotCellId: str
+    hotspotWallUs: int
+    cells: List<CellProfile>
+
+    ## Construct a NotebookProfile aggregate record.
+    ##
+    ## @param title Notebook title.
+    func init(title: str) {
+        this.title = title
+        this.totalWallUs = 0
+        this.sumCellWallUs = 0
+        this.totalCompileUs = 0
+        this.totalExecUs = 0
+        this.totalCpuUs = 0
+        this.peakRssBytes = 0
+        this.totalAllocs = 0
+        this.executedCells = 0
+        this.cachedCells = 0
+        this.failedCells = 0
+        this.waveCount = 0
+        this.parallelSpeedup = 1.0
+        this.hotspotCellId = ""
+        this.hotspotWallUs = 0
+        this.cells = List<CellProfile>()
+    }
+}
+
+## Format a microsecond duration as a compact human-readable string (us or ms).
+##
+## @param us Duration in microseconds.
+## @return Compact formatted string such as "420us" or "18.4ms".
+func formatDurationUs(us: int) -> str {
+    if us < 1000 {
+        return str(us) + "us"
+    }
+    return formatFloat(float(us) / 1000.0, 2) + "ms"
+}
+
+## Format a byte count as a compact KB or MB string.
+##
+## @param byteCount Memory size in bytes.
+## @return Formatted string such as "0 B", "512 KB", or "3.42 MB".
+func formatMemoryBytes(byteCount: int) -> str {
+    if byteCount <= 0 { return "0 B" }
+    if byteCount < 1024 * 1024 {
+        return formatFloat(float(byteCount) / 1024.0, 1) + " KB"
+    }
+    return formatFloat(float(byteCount) / (1024.0 * 1024.0), 2) + " MB"
+}
+
+## Repeat a UTF-8 glyph string count times for bar rendering.
+##
+## @param glyph String to repeat.
+## @param count Repetition count.
+## @return Repeated string.
+func profRepeat(glyph: str, count: int) -> str {
+    sb = StrBuf()
+    for i in range(count) { sb.append(glyph) }
+    return sb.str()
+}
+
+## Pad a label string with trailing spaces to reach a target width.
+##
+## @param text Input text.
+## @param width Minimum character width.
+## @return Right-padded string.
+func profPadRight(text: str, width: int) -> str {
+    pad = width - len(text)
+    if pad <= 0 { return text }
+    return text + profRepeat(" ", pad)
+}
+
+## Build an aggregate NotebookProfile from an executed Notebook, its DagPlan, and wall-clock runtime.
+##
+## @param nb Executed Notebook containing per-cell profiling counters.
+## @param plan Computed DagPlan for nb.
+## @param totalWallUs End-to-end wall-clock runtime in microseconds (0 uses sum of wave maxima).
+## @return Populated NotebookProfile with speedup, hotspot, and per-cell breakdown.
+func buildNotebookProfile(nb: Notebook, plan: DagPlan, totalWallUs: int) -> NotebookProfile {
+    prof = NotebookProfile(nb.title)
+    prof.waveCount = len(plan.waves)
+
+    waveMaxUs = listFill(max(1, len(plan.waves)), 0)
+    for i in range(len(nb.cells)) {
+        c = nb.cells[i]
+        cp = CellProfile(
+            c.id,
+            c.kind,
+            c.waveIndex,
+            c.status,
+            c.cacheHit,
+            c.wallUs,
+            c.compileUs,
+            c.execUs,
+            c.cpuUs,
+            c.peakRssBytes,
+            c.allocCount
+        )
+        prof.cells.push(cp)
+        if c.kind == "code" || c.kind == "control" {
+            if c.cacheHit {
+                prof.cachedCells += 1
+            } else if c.status == "ok" || c.status == "error" {
+                prof.executedCells += 1
+            }
+            if c.status == "error" {
+                prof.failedCells += 1
+            }
+        }
+        prof.sumCellWallUs += c.wallUs
+        prof.totalCompileUs += c.compileUs
+        prof.totalExecUs += c.execUs
+        prof.totalCpuUs += c.cpuUs
+        prof.totalAllocs += c.allocCount
+        if c.peakRssBytes > prof.peakRssBytes {
+            prof.peakRssBytes = c.peakRssBytes
+        }
+        if c.wallUs > prof.hotspotWallUs {
+            prof.hotspotWallUs = c.wallUs
+            prof.hotspotCellId = c.id
+        }
+        if c.waveIndex >= 0 && c.waveIndex < len(waveMaxUs) && c.wallUs > waveMaxUs[c.waveIndex] {
+            waveMaxUs[c.waveIndex] = c.wallUs
+        }
+    }
+
+    if totalWallUs > 0 {
+        prof.totalWallUs = totalWallUs
+    } else {
+        est = 0
+        for wi in range(len(waveMaxUs)) { est += waveMaxUs[wi] }
+        prof.totalWallUs = est
+    }
+    if prof.totalWallUs > 0 && prof.sumCellWallUs > 0 {
+        prof.parallelSpeedup = float(prof.sumCellWallUs) / float(prof.totalWallUs)
+        if prof.parallelSpeedup < 1.0 { prof.parallelSpeedup = 1.0 }
+    }
+    return prof
+}
+
+## Serialize a NotebookProfile to JSON for CLI --json, REST /api/profile, and HTML/webview profile panels.
+##
+## @param prof NotebookProfile to serialize.
+## @return Valid JSON string.
+func profileToJson(prof: NotebookProfile) -> str {
+    sb = StrBuf()
+    sb.append("{\"title\":\"" + noteJsonEscape(prof.title) + "\",\"totalWallUs\":" + str(prof.totalWallUs) + ",\"sumCellWallUs\":" + str(prof.sumCellWallUs) + ",\"totalCompileUs\":" + str(prof.totalCompileUs) + ",\"totalExecUs\":" + str(prof.totalExecUs) + ",\"totalCpuUs\":" + str(prof.totalCpuUs) + ",\"peakRssBytes\":" + str(prof.peakRssBytes) + ",\"totalAllocs\":" + str(prof.totalAllocs) + ",\"executedCells\":" + str(prof.executedCells) + ",\"cachedCells\":" + str(prof.cachedCells) + ",\"failedCells\":" + str(prof.failedCells) + ",\"waveCount\":" + str(prof.waveCount) + ",\"parallelSpeedup\":" + formatFloat(prof.parallelSpeedup, 2) + ",\"hotspotCellId\":\"" + noteJsonEscape(prof.hotspotCellId) + "\",\"hotspotWallUs\":" + str(prof.hotspotWallUs) + ",\"cells\":[")
+    for i in range(len(prof.cells)) {
+        if i > 0 { sb.append(",") }
+        c = prof.cells[i]
+        sb.append("{\"id\":\"" + noteJsonEscape(c.cellId) + "\",\"kind\":\"" + noteJsonEscape(c.kind) + "\",\"wave\":" + str(c.waveIndex) + ",\"status\":\"" + noteJsonEscape(c.status) + "\",\"cacheHit\":" + str(c.cacheHit) + ",\"wallUs\":" + str(c.wallUs) + ",\"compileUs\":" + str(c.compileUs) + ",\"execUs\":" + str(c.execUs) + ",\"cpuUs\":" + str(c.cpuUs) + ",\"peakRssBytes\":" + str(c.peakRssBytes) + ",\"allocCount\":" + str(c.allocCount) + "}")
+    }
+    sb.append("]}")
+    return sb.str()
+}
+
+## Render a crisp terminal profiling timeline with compile/exec bar segments, wave index, RSS, and speedup metrics.
+##
+## @param prof NotebookProfile to format.
+## @param ansi Enable ANSI escape styling when true, plain text when false.
+## @return Multi-line profiling timeline report.
+func renderProfileTimeline(prof: NotebookProfile, ansi: bool) -> str {
+    sb = StrBuf()
+    hdr = "Profile Timeline: " + prof.title
+    if ansi {
+        sb.append("\u001b[1m" + hdr + "\u001b[0m\n")
+    } else {
+        sb.append(hdr + "\n")
+    }
+    sb.append("  wall=" + formatDurationUs(prof.totalWallUs) + "  compile=" + formatDurationUs(prof.totalCompileUs) + "  exec=" + formatDurationUs(prof.totalExecUs) + "  cpu=" + formatDurationUs(prof.totalCpuUs) + "  speedup=" + formatFloat(prof.parallelSpeedup, 2) + "x\n")
+    sb.append("  peak_rss=" + formatMemoryBytes(prof.peakRssBytes) + "  allocs=" + str(prof.totalAllocs) + "  waves=" + str(prof.waveCount) + "  executed=" + str(prof.executedCells) + "  cached=" + str(prof.cachedCells))
+    if len(prof.hotspotCellId) > 0 {
+        sb.append("  hotspot=" + prof.hotspotCellId + " (" + formatDurationUs(prof.hotspotWallUs) + ")")
+    }
+    sb.append("\n")
+    sb.append("──────────────────────────────────────────────────────────────────────────────\n")
+
+    maxWall = prof.hotspotWallUs
+    if maxWall < 1 { maxWall = 1 }
+    barWidth = 28
+
+    for i in range(len(prof.cells)) {
+        c = prof.cells[i]
+        if c.kind == "markdown" { continue }
+        tag = profPadRight(c.cellId, 6) + " w" + str(c.waveIndex) + " "
+        if c.cacheHit {
+            bar = profRepeat("░", 4) + profRepeat(" ", barWidth - 4)
+            sb.append("  " + tag + "[" + bar + "] CACHED   0us (rss " + formatMemoryBytes(c.peakRssBytes) + ")\n")
+            continue
+        }
+        totalCols = int(float(c.wallUs) / float(maxWall) * float(barWidth))
+        if c.wallUs > 0 && totalCols < 1 { totalCols = 1 }
+        if totalCols > barWidth { totalCols = barWidth }
+        compCols = 0
+        if c.wallUs > 0 {
+            compCols = int(float(c.compileUs) / float(c.wallUs) * float(totalCols))
+        }
+        if c.compileUs > 0 && compCols == 0 && totalCols >= 2 { compCols = 1 }
+        execCols = totalCols - compCols
+        barStr = profRepeat("▓", compCols) + profRepeat("█", execCols) + profRepeat(" ", barWidth - totalCols)
+        if ansi {
+            barStr = "\u001b[36m" + profRepeat("▓", compCols) + "\u001b[32m" + profRepeat("█", execCols) + "\u001b[0m" + profRepeat(" ", barWidth - totalCols)
+        }
+        sb.append("  " + tag + "[" + barStr + "] wall=" + profPadRight(formatDurationUs(c.wallUs), 9) + " cmp=" + profPadRight(formatDurationUs(c.compileUs), 8) + " exe=" + profPadRight(formatDurationUs(c.execUs), 8) + " rss=" + formatMemoryBytes(c.peakRssBytes) + "\n")
+    }
+    sb.append("──────────────────────────────────────────────────────────────────────────────\n")
+    sb.append("  legend: ▓ compile  █ execute  ░ cache hit\n")
+    return sb.str()
+}

@@ -1,0 +1,136 @@
+# upnote: Password and token authentication security layer for HTTP server and console sessions
+
+import crypto
+import time
+
+## Authentication policy protecting an active upnote server or remote console session.
+class AuthConfig {
+    enabled: bool
+    passwordSalt: str
+    passwordHash: str
+    apiToken: str
+    activeSessions: Map<str, bool>
+
+    ## Initialize an AuthConfig (disabled by default when password and token are both empty).
+    ##
+    ## @param password Plaintext password to hash and require (empty disables password auth).
+    ## @param token Static bearer token to accept (empty disables static token auth).
+    func init(password: str, token: str) {
+        this.passwordSalt = "upnote_v2_salt"
+        this.passwordHash = ""
+        this.apiToken = token
+        this.activeSessions = Map<str, bool>()
+        this.enabled = len(password) > 0 || len(token) > 0
+        if len(password) > 0 {
+            this.passwordHash = hashPasswordWithSalt(password, this.passwordSalt)
+        }
+    }
+
+    ## Verify a candidate plaintext password against the stored salted SHA-256 digest.
+    ##
+    ## @param candidate Plaintext password submitted by a user.
+    ## @return True when authentication is disabled or the password matches.
+    func verifyPassword(candidate: str) -> bool {
+        if !this.enabled { return true }
+        if len(this.passwordHash) == 0 { return false }
+        actual = hashPasswordWithSalt(candidate, this.passwordSalt)
+        return constantTimeEqual(actual, this.passwordHash)
+    }
+
+    ## Authenticate a password and issue a signed session cookie token on success.
+    ##
+    ## @param candidate Submitted plaintext password.
+    ## @return Session token string on success, or empty string on failure.
+    func login(candidate: str) -> str {
+        if !this.verifyPassword(candidate) { return "" }
+        seed = this.passwordSalt + ":" + str(time.nowMs()) + ":" + str(len(this.activeSessions))
+        tok = crypto.sha256(seed)
+        this.activeSessions.set(tok, true)
+        return tok
+    }
+
+    ## Revoke an active session token.
+    ##
+    ## @param token Session token to invalidate.
+    func logout(token: str) -> nil {
+        if this.activeSessions.has(token) {
+            this.activeSessions.delete(token)
+        }
+    }
+
+    ## Check whether an incoming bearer token or session cookie is authorized.
+    ##
+    ## @param token Candidate bearer or cookie token string.
+    ## @return True if auth is disabled or the token is valid.
+    func isAuthorized(token: str) -> bool {
+        if !this.enabled { return true }
+        t = token.trim()
+        if len(t) == 0 { return false }
+        if len(this.apiToken) > 0 && constantTimeEqual(t, this.apiToken) { return true }
+        return this.activeSessions.has(t)
+    }
+}
+
+## Compute a salted SHA-256 hex digest for password verification.
+##
+## @param password Plaintext password.
+## @param salt Salt string.
+## @return Lowercase hex SHA-256 digest.
+func hashPasswordWithSalt(password: str, salt: str) -> str {
+    return crypto.sha256(salt + ":" + password)
+}
+
+## Compare two strings in constant time to avoid timing side channels during token verification.
+##
+## @param a First string.
+## @param b Second string.
+## @return True when both strings have identical length and byte content.
+func constantTimeEqual(a: str, b: str) -> bool {
+    if len(a) != len(b) { return false }
+    diff = 0
+    for i in range(len(a)) {
+        if a.byteAt(i) != b.byteAt(i) { diff = diff + 1 }
+    }
+    return diff == 0
+}
+
+## Copy the suffix of s starting at byte offset off using zero-copy readN.
+##
+## @param s Source string.
+## @param off Zero-based starting byte offset.
+## @return Owned suffix string.
+func authTail(s: str, off: int) -> str {
+    if off >= len(s) { return "" }
+    sb = StrBuf()
+    sb.append(s.readN(off, len(s) - off))
+    return sb.str()
+}
+
+## Extract an authentication token from HTTP headers (Authorization Bearer or upnote_session Cookie).
+##
+## @param rawHeaders Raw HTTP header block above the blank line.
+## @return Extracted token string or empty string when absent.
+func extractAuthToken(rawHeaders: str) -> str {
+    lines = rawHeaders.split("\n")
+    for i in range(len(lines)) {
+        ln = lines[i].replace("\r", "").trim()
+        low = ln.toLower()
+        if low.startsWith("authorization: bearer ") {
+            return authTail(ln, 22).trim()
+        }
+        if low.startsWith("x-upnote-token:") {
+            return authTail(ln, 15).trim()
+        }
+        if low.startsWith("cookie:") {
+            cookieStr = authTail(ln, 7)
+            parts = cookieStr.split(";")
+            for p in range(len(parts)) {
+                kv = parts[p].trim()
+                if kv.startsWith("upnote_session=") {
+                    return authTail(kv, 15).trim()
+                }
+            }
+        }
+    }
+    return ""
+}

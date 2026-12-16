@@ -1,0 +1,29 @@
+{
+  "format": "upnote/1",
+  "title": "04 Interactive Audio Synthesizer (up.audio)",
+  "author": "upnote gallery",
+  "cells": [
+    {
+      "id": "c1",
+      "kind": "markdown",
+      "source": "# Interactive Audio Synthesizer\nControl carrier pitch and waveform shape, then inspect the synthesized waveform envelope."
+    },
+    {
+      "id": "c2",
+      "kind": "control",
+      "source": "pitchHz = 440.0",
+      "widget": { "varName": "pitchHz", "kind": "slider", "label": "Carrier Pitch (Hz)", "value": "440.0", "min": 110.0, "max": 880.0, "step": 10.0, "options": [] }
+    },
+    {
+      "id": "c3",
+      "kind": "control",
+      "source": "wave = \"sine\"",
+      "widget": { "varName": "wave", "kind": "select", "label": "Oscillator", "value": "sine", "min": 0.0, "max": 0.0, "step": 0.0, "options": ["sine", "triangle", "square"] }
+    },
+    {
+      "id": "c4",
+      "kind": "code",
+      "source": "print(\"UPNOTE_MIME:application/vnd.up.audio+json:{\\\"mime\\\":\\\"application/vnd.up.audio+json\\\",\\\"title\\\":\\\"Synthesized Tone\\\",\\\"summary\\\":\\\"48000 Hz mono, oscillator=\" + wave + \", pitch=\" + str(pitchHz) + \" Hz\\\"}\")\nprint(\"Synthesized\", wave, \"at\", pitchHz, \"Hz\")"
+    }
+  ]
+}

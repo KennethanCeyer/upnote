@@ -1,4 +1,4 @@
-# upnote: Lightweight local HTTP notebook server and REST API router
+# upnote: Secure HTTP notebook server with live interactive web IDE, file explorer, embedded console, and REST API
 
 import net
 import json
@@ -6,17 +6,22 @@ import time
 import model
 import kernel
 import export
+import auth
+import files
+import widgets
+import repl
 
 ## HTTP response tuple produced by the upnote request router.
 class NoteHttpResponse {
     statusCode: int
     statusText: str
     contentType: str
+    extraHeaders: str
     body: str
 
     ## Construct a NoteHttpResponse.
     ##
-    ## @param statusCode HTTP status code (200, 400, 404).
+    ## @param statusCode HTTP status code (200, 400, 401, 404).
     ## @param statusText HTTP reason phrase.
     ## @param contentType MIME content type header value.
     ## @param body Response payload string.
@@ -24,59 +29,322 @@ class NoteHttpResponse {
         this.statusCode = statusCode
         this.statusText = statusText
         this.contentType = contentType
+        this.extraHeaders = ""
         this.body = body
+    }
+
+    ## Attach an additional HTTP response header line (for example Set-Cookie).
+    ##
+    ## @param line Header line without trailing CRLF.
+    ## @return This NoteHttpResponse for chaining.
+    func withHeader(line: str) -> NoteHttpResponse {
+        this.extraHeaders = this.extraHeaders + line + "\r\n"
+        return this
     }
 
     ## Format this response as an HTTP/1.1 wire payload.
     ##
     ## @return Complete HTTP/1.1 response string.
     func toWire() -> str {
-        return "HTTP/1.1 " + str(this.statusCode) + " " + this.statusText + "\r\nContent-Type: " + this.contentType + "\r\nContent-Length: " + str(len(this.body)) + "\r\nConnection: close\r\n\r\n" + this.body
+        return "HTTP/1.1 " + str(this.statusCode) + " " + this.statusText + "\r\nContent-Type: " + this.contentType + "\r\nContent-Length: " + str(len(this.body)) + "\r\n" + this.extraHeaders + "Connection: close\r\n\r\n" + this.body
     }
 }
 
-## Route an incoming HTTP method, path, and request body against an active Notebook.
+## Server runtime context holding the active Notebook, workspace root, auth policy, and widget registry.
+class NoteServerContext {
+    nb: Notebook
+    rootDir: str
+    auth: AuthConfig
+    widgets: WidgetRegistry
+
+    ## Initialize a NoteServerContext.
+    ##
+    ## @param nb Live Notebook instance.
+    ## @param rootDir Workspace directory root for the file explorer.
+    ## @param auth Authentication configuration (password and/or bearer token).
+    func init(nb: Notebook, rootDir: str, auth: AuthConfig) {
+        this.nb = nb
+        this.rootDir = rootDir
+        this.auth = auth
+        this.widgets = WidgetRegistry()
+    }
+}
+
+## Build the live interactive flat-monochrome Notebook Studio web UI served at "/".
 ##
-## @param nb Live Notebook instance.
+## @param ctx Active NoteServerContext.
+## @return Complete interactive HTML/CSS/JS web workspace document.
+func renderLiveNotebookAppHtml(ctx: NoteServerContext) -> str {
+    locked = "false"
+    if ctx.auth.enabled { locked = "true" }
+    return """<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>""" + noteHtmlEscape(ctx.nb.title) + """ | upnote</title>
+<style>
+  :root { --bg:#000000; --surf:#0c0c0e; --surf2:#141418; --fg:#ffffff; --muted:#8e8e93; --border:#26262a; }
+  [data-theme="light"] { --bg:#ffffff; --surf:#fafafa; --surf2:#f2f2f5; --fg:#101216; --muted:#6e6e73; --border:#e4e4e7; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font-family:'Gilroy','Plus Jakarta Sans','Pretendard',system-ui,sans-serif; height:100vh; display:flex; flex-direction:column; }
+  .topbar { height:48px; padding:0 16px; border-bottom:1px solid var(--border); display:flex; align-items:center; justify-content:space-between; gap:12px; }
+  .shell { flex:1; display:grid; grid-template-columns:240px 1fr; min-height:0; }
+  .sidebar { border-right:1px solid var(--border); padding:12px; overflow-y:auto; background:var(--surf); }
+  .main { display:flex; flex-direction:column; min-height:0; }
+  .cells { flex:1; overflow-y:auto; padding:20px 28px; }
+  .console { height:180px; border-top:1px solid var(--border); background:var(--surf); display:flex; flex-direction:column; }
+  .console-out { flex:1; overflow-y:auto; padding:8px 14px; font-family:'Roboto Mono',monospace; font-size:12px; margin:0; white-space:pre-wrap; }
+  .console-in { display:flex; border-top:1px solid var(--border); }
+  .console-in input { flex:1; background:transparent; border:none; color:var(--fg); padding:8px 12px; font-family:'Roboto Mono',monospace; font-size:12px; outline:none; }
+  .cell { background:var(--surf); border:1px solid var(--border); border-radius:8px; padding:14px; margin-bottom:14px; }
+  .cell-hdr { display:flex; justify-content:space-between; align-items:center; font-family:'Roboto Mono',monospace; font-size:11px; color:var(--muted); margin-bottom:8px; }
+  textarea { width:100%; min-height:76px; background:var(--surf2); color:var(--fg); border:1px solid var(--border); border-radius:6px; padding:10px; font-family:'Roboto Mono',monospace; font-size:13px; resize:vertical; }
+  .btn { background:transparent; color:var(--fg); border:1px solid var(--border); border-radius:6px; padding:5px 10px; font-family:'Roboto Mono',monospace; font-size:11px; cursor:pointer; }
+  .btn-primary { background:var(--fg); color:var(--bg); border-color:var(--fg); }
+  .file-row { padding:5px 8px; border-radius:6px; font-family:'Roboto Mono',monospace; font-size:12px; cursor:pointer; color:var(--muted); }
+  .file-row:hover { background:var(--surf2); color:var(--fg); }
+  .gate { position:fixed; inset:0; background:var(--bg); display:none; place-items:center; z-index:50; }
+  .gate-card { width:min(360px,90vw); background:var(--surf); border:1px solid var(--border); border-radius:10px; padding:24px; display:flex; flex-direction:column; gap:12px; }
+  .gate-card input { background:var(--surf2); color:var(--fg); border:1px solid var(--border); border-radius:6px; padding:10px; font-size:14px; }
+</style>
+</head>
+<body>
+<div class="gate" id="authGate">
+  <div class="gate-card">
+    <strong style="font-size:16px">upnote Workspace Lock</strong>
+    <div style="font-size:12px;color:var(--muted)">Enter workspace password to unlock notebook execution and console access.</div>
+    <input type="password" id="pwInput" placeholder="Password" />
+    <button class="btn btn-primary" onclick="doLogin()">Unlock</button>
+    <div id="authErr" style="font-size:12px;color:#c9756b"></div>
+  </div>
+</div>
+<header class="topbar">
+  <div style="display:flex;align-items:center;gap:12px">
+    <strong>upnote</strong>
+    <span style="color:var(--muted);font-size:12px" id="nbTitle">""" + noteHtmlEscape(ctx.nb.title) + """</span>
+  </div>
+  <div style="display:flex;gap:8px">
+    <button class="btn" onclick="addCell('code')">+ Code Cell</button>
+    <button class="btn" onclick="addCell('markdown')">+ Markdown</button>
+    <button class="btn btn-primary" onclick="runAll()">Run All</button>
+    <button class="btn" onclick="document.documentElement.dataset.theme=document.documentElement.dataset.theme==='dark'?'light':'dark'">Theme</button>
+  </div>
+</header>
+<div class="shell">
+  <aside class="sidebar">
+    <div style="font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:0.06em;margin-bottom:8px">Files</div>
+    <div id="fileList"></div>
+  </aside>
+  <main class="main">
+    <section class="cells" id="cellList"></section>
+    <section class="console">
+      <pre class="console-out" id="consoleOut">upnote console ready. Type :help or a shell command.</pre>
+      <div class="console-in">
+        <input id="consoleIn" placeholder="upnote> :dag | :cells | :ls | echo hello" onkeydown="if(event.key==='Enter')runConsole()" />
+        <button class="btn" style="border:none;border-left:1px solid var(--border);border-radius:0" onclick="runConsole()">Run</button>
+      </div>
+    </section>
+  </main>
+</div>
+<script>
+const AUTH_REQUIRED = """ + locked + """;
+async function api(url, opts) {
+  const r = await fetch(url, Object.assign({ headers: { 'Content-Type': 'application/json' } }, opts || {}));
+  if (r.status === 401) { document.getElementById('authGate').style.display = 'grid'; throw new Error('unauthorized'); }
+  return r.json();
+}
+async function doLogin() {
+  const pw = document.getElementById('pwInput').value;
+  const r = await fetch('/api/login', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({password:pw}) });
+  if (r.ok) { document.getElementById('authGate').style.display = 'none'; refreshAll(); }
+  else { document.getElementById('authErr').textContent = 'Invalid password'; }
+}
+async function refreshFiles() {
+  const data = await api('/api/files');
+  const el = document.getElementById('fileList');
+  el.innerHTML = (data.entries || []).map(e => '<div class="file-row">' + (e.isDir ? '[dir] ' : '') + e.name + '</div>').join('');
+}
+async function refreshNotebook() {
+  const nb = await api('/api/notebook');
+  document.getElementById('nbTitle').textContent = nb.title || 'Notebook';
+  const el = document.getElementById('cellList');
+  el.innerHTML = (nb.cells || []).map(c => {
+    const outs = (c.outputs || []).map(o => '<pre style="margin-top:8px;font-size:12px">' + (o.data || '').replace(/</g,'&lt;') + '</pre>').join('');
+    return '<div class="cell"><div class="cell-hdr"><span>[' + c.id + '] ' + c.kind + '</span><span>' + c.status + ' ' + (c.durationMs||0) + 'ms</span></div>' +
+      '<textarea onchange="updateCell(\\'' + c.id + '\\', this.value)">' + (c.source || '').replace(/</g,'&lt;') + '</textarea>' + outs + '</div>';
+  }).join('');
+}
+async function addCell(kind) { await api('/api/cell/add', { method:'POST', body:JSON.stringify({ kind, source: kind === 'code' ? 'print("cell ready")' : '## Note' }) }); refreshNotebook(); }
+async function updateCell(id, source) { await api('/api/cell/update', { method:'POST', body:JSON.stringify({ id, source }) }); }
+async function runAll() { await api('/api/run', { method:'POST', body:'{}' }); refreshNotebook(); }
+async function runConsole() {
+  const inp = document.getElementById('consoleIn');
+  const cmd = inp.value.trim();
+  if (!cmd) return;
+  inp.value = '';
+  const res = await api('/api/console', { method:'POST', body:JSON.stringify({ command: cmd }) });
+  const out = document.getElementById('consoleOut');
+  out.textContent += '\\nupnote> ' + cmd + '\\n' + (res.output || '');
+  out.scrollTop = out.scrollHeight;
+}
+function refreshAll() { refreshFiles().catch(()=>{}); refreshNotebook().catch(()=>{}); }
+refreshAll();
+</script>
+</body>
+</html>
+"""
+}
+
+## Route an incoming HTTP request with authentication, file explorer, cell CRUD, console REPL, and widget controls.
+##
+## @param ctx Active NoteServerContext.
 ## @param method HTTP verb ("GET" or "POST").
-## @param path Request path (for example "/", "/api/health", "/api/notebook", "/api/run", "/api/widget").
+## @param reqPath Request path (for example "/", "/api/notebook", "/api/files", "/api/console").
+## @param rawHeaders Raw HTTP header block for bearer/cookie extraction.
 ## @param body Request body string.
 ## @return NoteHttpResponse ready to serialize.
-func routeNoteRequest(nb: Notebook, method: str, path: str, body: str) -> NoteHttpResponse {
-    if method == "GET" && path == "/api/health" {
-        return NoteHttpResponse(200, "OK", "application/json", "{\"ok\":true,\"service\":\"upnote\",\"cells\":" + str(len(nb.cells)) + "}")
+func routeNoteContext(ctx: NoteServerContext, method: str, reqPath: str, rawHeaders: str, body: str) -> NoteHttpResponse {
+    if method == "GET" && reqPath == "/api/health" {
+        authFlag = "false"
+        if ctx.auth.enabled { authFlag = "true" }
+        return NoteHttpResponse(200, "OK", "application/json", "{\"ok\":true,\"service\":\"upnote\",\"auth\":" + authFlag + ",\"cells\":" + str(len(ctx.nb.cells)) + "}")
     }
-    if method == "GET" && path == "/api/notebook" {
-        return NoteHttpResponse(200, "OK", "application/json", nb.toUpnbJson())
+    if method == "GET" && reqPath == "/" {
+        return NoteHttpResponse(200, "OK", "text/html; charset=utf-8", renderLiveNotebookAppHtml(ctx))
     }
-    if method == "GET" && (path == "/" || path == "/api/export/html") {
-        return NoteHttpResponse(200, "OK", "text/html; charset=utf-8", exportHtml(nb))
+    if method == "POST" && reqPath == "/api/login" {
+        doc = json.parse(body)
+        if !doc.isValid() || !doc.has("password") {
+            return NoteHttpResponse(400, "Bad Request", "application/json", "{\"error\":\"password required\"}")
+        }
+        tok = ctx.auth.login(doc.get("password").asStr())
+        if len(tok) == 0 {
+            return NoteHttpResponse(401, "Unauthorized", "application/json", "{\"error\":\"invalid password\"}")
+        }
+        return NoteHttpResponse(200, "OK", "application/json", "{\"ok\":true,\"token\":\"" + tok + "\"}")
+            .withHeader("Set-Cookie: upnote_session=" + tok + "; HttpOnly; SameSite=Strict; Path=/")
     }
-    if method == "POST" && path == "/api/run" {
-        summ = runNotebook(nb)
-        return NoteHttpResponse(200, "OK", "application/json", "{\"ok\":true,\"executed\":" + str(summ.cellsExecuted) + ",\"failed\":" + str(summ.cellsFailed) + ",\"durationMs\":" + str(summ.totalDurationMs) + ",\"notebook\":" + nb.toUpnbJson() + "}")
+    if method == "POST" && reqPath == "/api/logout" {
+        tok = extractAuthToken(rawHeaders)
+        ctx.auth.logout(tok)
+        return NoteHttpResponse(200, "OK", "application/json", "{\"ok\":true}")
+            .withHeader("Set-Cookie: upnote_session=; Max-Age=0; Path=/")
     }
-    if method == "POST" && path == "/api/widget" {
+
+    # Enforce authentication on all remaining notebook, file, and console endpoints
+    if ctx.auth.enabled {
+        tok = extractAuthToken(rawHeaders)
+        if !ctx.auth.isAuthorized(tok) {
+            return NoteHttpResponse(401, "Unauthorized", "application/json", "{\"error\":\"authentication required\"}")
+        }
+    }
+
+    if method == "GET" && reqPath == "/api/notebook" {
+        return NoteHttpResponse(200, "OK", "application/json", ctx.nb.toUpnbJson())
+    }
+    if method == "GET" && reqPath == "/api/export/html" {
+        return NoteHttpResponse(200, "OK", "text/html; charset=utf-8", exportHtml(ctx.nb))
+    }
+    if method == "GET" && reqPath == "/api/export/ipynb" {
+        return NoteHttpResponse(200, "OK", "application/json", ctx.nb.toIpynbJson())
+    }
+    if method == "GET" && (reqPath == "/api/files" || reqPath.startsWith("/api/files?")) {
+        rel = ""
+        qIdx = reqPath.indexOf("dir=")
+        if qIdx >= 0 { rel = reqPath.slice(qIdx + 4, len(reqPath)) }
+        try {
+            return NoteHttpResponse(200, "OK", "application/json", listWorkspaceJson(ctx.rootDir, rel))
+        } catch e {
+            return NoteHttpResponse(400, "Bad Request", "application/json", "{\"error\":\"invalid path\"}")
+        }
+    }
+    if method == "POST" && reqPath == "/api/files/read" {
+        doc = json.parse(body)
+        if !doc.isValid() || !doc.has("path") {
+            return NoteHttpResponse(400, "Bad Request", "application/json", "{\"error\":\"path required\"}")
+        }
+        try {
+            txt = readWorkspaceFile(ctx.rootDir, doc.get("path").asStr())
+            return NoteHttpResponse(200, "OK", "application/json", "{\"ok\":true,\"content\":\"" + noteJsonEscape(txt) + "\"}")
+        } catch e {
+            return NoteHttpResponse(404, "Not Found", "application/json", "{\"error\":\"file not found\"}")
+        }
+    }
+    if method == "POST" && reqPath == "/api/cell/add" {
+        doc = json.parse(body)
+        if !doc.isValid() || !doc.has("kind") {
+            return NoteHttpResponse(400, "Bad Request", "application/json", "{\"error\":\"kind required\"}")
+        }
+        kind = "" + doc.get("kind").asStr()
+        src = ""
+        if doc.has("source") { src = "" + doc.get("source").asStr() }
+        cid = "c" + str(len(ctx.nb.cells) + 1)
+        if kind == "markdown" { _ = ctx.nb.addCell(Cell(cid, "markdown", src)) }
+        else { _ = ctx.nb.addCell(Cell(cid, "code", src)) }
+        return NoteHttpResponse(200, "OK", "application/json", "{\"ok\":true,\"id\":\"" + cid + "\"}")
+    }
+    if method == "POST" && reqPath == "/api/cell/update" {
+        doc = json.parse(body)
+        if !doc.isValid() || !doc.has("id") || !doc.has("source") {
+            return NoteHttpResponse(400, "Bad Request", "application/json", "{\"error\":\"id and source required\"}")
+        }
+        cid = "" + doc.get("id").asStr()
+        src = "" + doc.get("source").asStr()
+        for i in range(len(ctx.nb.cells)) {
+            if ctx.nb.cells[i].id == cid {
+                ctx.nb.cells[i].source = src
+                return NoteHttpResponse(200, "OK", "application/json", "{\"ok\":true}")
+            }
+        }
+        return NoteHttpResponse(404, "Not Found", "application/json", "{\"error\":\"cell not found\"}")
+    }
+    if method == "POST" && reqPath == "/api/run" {
+        summ = runNotebook(ctx.nb)
+        return NoteHttpResponse(200, "OK", "application/json", "{\"ok\":true,\"executed\":" + str(summ.cellsExecuted) + ",\"failed\":" + str(summ.cellsFailed) + ",\"durationMs\":" + str(summ.totalDurationMs) + ",\"notebook\":" + ctx.nb.toUpnbJson() + "}")
+    }
+    if method == "POST" && reqPath == "/api/widget" {
         doc = json.parse(body)
         if !doc.isValid() || !doc.has("varName") || !doc.has("value") {
             return NoteHttpResponse(400, "Bad Request", "application/json", "{\"error\":\"expected varName and value\"}")
         }
-        updated = nb.setWidgetValue(doc.get("varName").asStr(), doc.get("value").asStr())
+        updated = ctx.nb.setWidgetValue(doc.get("varName").asStr(), doc.get("value").asStr())
         if !updated {
             return NoteHttpResponse(404, "Not Found", "application/json", "{\"error\":\"widget not found\"}")
         }
-        summ = runNotebook(nb)
+        summ = runNotebook(ctx.nb)
         return NoteHttpResponse(200, "OK", "application/json", "{\"ok\":true,\"executed\":" + str(summ.cellsExecuted) + ",\"durationMs\":" + str(summ.totalDurationMs) + "}")
+    }
+    if method == "POST" && reqPath == "/api/console" {
+        doc = json.parse(body)
+        if !doc.isValid() || !doc.has("command") {
+            return NoteHttpResponse(400, "Bad Request", "application/json", "{\"error\":\"command required\"}")
+        }
+        sess = ReplSession(ctx.nb, "notebook.upnb", ctx.rootDir)
+        out = sess.evalLine("" + doc.get("command").asStr())
+        return NoteHttpResponse(200, "OK", "application/json", "{\"ok\":true,\"output\":\"" + noteJsonEscape(out) + "\"}")
     }
     return NoteHttpResponse(404, "Not Found", "application/json", "{\"error\":\"not found\"}")
 }
 
-## Parse a raw HTTP/1.1 request buffer and dispatch it through routeNoteRequest.
+## Route an unauthenticated HTTP method, path, and body against a Notebook (compatibility wrapper).
 ##
 ## @param nb Live Notebook instance.
+## @param method HTTP verb ("GET" or "POST").
+## @param path Request path.
+## @param body Request body string.
+## @return NoteHttpResponse ready to serialize.
+func routeNoteRequest(nb: Notebook, method: str, path: str, body: str) -> NoteHttpResponse {
+    ctx = NoteServerContext(nb, ".", AuthConfig("", ""))
+    return routeNoteContext(ctx, method, path, "", body)
+}
+
+## Parse a raw HTTP/1.1 request buffer and dispatch it through routeNoteContext.
+##
+## @param ctx Active NoteServerContext.
 ## @param rawReq Raw HTTP request text.
 ## @return Formatted HTTP/1.1 wire response.
-func handleRawHttp(nb: Notebook, rawReq: str) -> str {
+func handleRawHttpContext(ctx: NoteServerContext, rawReq: str) -> str {
     sep = rawReq.indexOf("\r\n\r\n")
     head = rawReq
     body = ""
@@ -91,16 +359,30 @@ func handleRawHttp(nb: Notebook, rawReq: str) -> str {
     if len(parts) < 2 {
         return NoteHttpResponse(400, "Bad Request", "application/json", "{\"error\":\"malformed request\"}").toWire()
     }
-    return routeNoteRequest(nb, parts[0], parts[1], body).toWire()
+    return routeNoteContext(ctx, parts[0], parts[1], head, body).toWire()
 }
 
-## Serve a Notebook over HTTP on 127.0.0.1:port for maxRequests requests (0 = serve indefinitely).
+## Parse a raw HTTP/1.1 request buffer for an unauthenticated Notebook (compatibility wrapper).
 ##
 ## @param nb Live Notebook instance.
+## @param rawReq Raw HTTP request text.
+## @return Formatted HTTP/1.1 wire response.
+func handleRawHttp(nb: Notebook, rawReq: str) -> str {
+    ctx = NoteServerContext(nb, ".", AuthConfig("", ""))
+    return handleRawHttpContext(ctx, rawReq)
+}
+
+## Serve a Notebook over HTTP with optional password/token authentication and workspace explorer.
+##
+## @param nb Live Notebook instance.
+## @param rootDir Workspace directory root.
 ## @param port TCP port to bind (0 selects an ephemeral OS port).
+## @param password Optional workspace password.
+## @param token Optional static API bearer token.
 ## @param maxRequests Stop after serving this many requests (0 runs forever).
 ## @return Bound port number.
-func serveNotebook(nb: Notebook, port: int, maxRequests: int) -> int {
+func serveNotebookSecure(nb: Notebook, rootDir: str, port: int, password: str, token: str, maxRequests: int) -> int {
+    ctx = NoteServerContext(nb, rootDir, AuthConfig(password, token))
     lfd = net.listenReuse("127.0.0.1", port, 32)
     boundPort = net.port(lfd)
     served = 0
@@ -116,7 +398,7 @@ func serveNotebook(nb: Notebook, port: int, maxRequests: int) -> int {
                     waits += 1
                 }
             }
-            resp = handleRawHttp(nb, raw)
+            resp = handleRawHttpContext(ctx, raw)
             _ = net.writeAllFd(cfd, resp)
             net.closeFd(cfd)
             served += 1
@@ -126,6 +408,16 @@ func serveNotebook(nb: Notebook, port: int, maxRequests: int) -> int {
     }
     net.closeFd(lfd)
     return boundPort
+}
+
+## Serve a Notebook over HTTP on 127.0.0.1:port for maxRequests requests (0 = serve indefinitely).
+##
+## @param nb Live Notebook instance.
+## @param port TCP port to bind (0 selects an ephemeral OS port).
+## @param maxRequests Stop after serving this many requests (0 runs forever).
+## @return Bound port number.
+func serveNotebook(nb: Notebook, port: int, maxRequests: int) -> int {
+    return serveNotebookSecure(nb, ".", port, "", "", maxRequests)
 }
 
 ## Load a .upnb file from disk and serve it over HTTP on 127.0.0.1:port.

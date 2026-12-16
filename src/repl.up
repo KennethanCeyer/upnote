@@ -1,0 +1,155 @@
+# upnote: Interactive cell-by-cell console REPL, embedded console command runner, and upterm event loop adapter
+
+import os
+import process
+import model
+import dag
+import kernel
+import files
+import widgets
+import visualizers
+
+## Stateful interactive notebook REPL session supporting cell-by-cell authoring, execution, file browsing, and upterm widget sync.
+class ReplSession {
+    notebook: Notebook
+    filePath: str
+    rootDir: str
+    activeCellIdx: int
+    uptermMode: bool
+
+    ## Initialize a ReplSession bound to a Notebook and workspace directory.
+    ##
+    ## @param nb Active Notebook instance.
+    ## @param filePath Target .upnb path for :save.
+    ## @param rootDir Workspace root for :ls and :open.
+    func init(nb: Notebook, filePath: str, rootDir: str) {
+        this.notebook = nb
+        this.filePath = filePath
+        this.rootDir = rootDir
+        this.activeCellIdx = 0
+        this.uptermMode = os.env("TERM_PROGRAM") == "upterm"
+    }
+
+    ## Execute a single REPL command or inline up code snippet and return formatted output.
+    ##
+    ## @param rawLine User input line (colon command, OSC 7772 upterm event, or up code to append and run).
+    ## @return Formatted response string for console display.
+    func evalLine(rawLine: str) -> str {
+        # Handle bidirectional upterm OSC 7772 widget interaction events
+        ev = parseUptermEventLine(rawLine)
+        if ev.valid && ev.eventType == "widget_change" {
+            if this.notebook.setWidgetValue(ev.targetId, ev.value) {
+                summ = runNotebook(this.notebook)
+                return "widget " + ev.targetId + " = " + ev.value + " -> re-ran " + str(summ.cellsExecuted) + " cells in " + str(summ.totalDurationMs) + "ms"
+            }
+            return "widget not found: " + ev.targetId
+        }
+
+        line = rawLine.trim()
+        if len(line) == 0 { return "" }
+        if line == ":help" || line == ":h" {
+            return "Commands: :cells, :add <code>, :md <text>, :run [cellId], :runall, :widget <var> <val>, :ls [dir], :save, :dag, :sh <cmd>, :quit"
+        }
+        if line == ":cells" {
+            sb = StrBuf()
+            for i in range(len(this.notebook.cells)) {
+                c = this.notebook.cells[i]
+                sb.append("[" + c.id + "] (" + c.kind + ", " + c.status + ", " + str(c.durationMs) + "ms)\n")
+                if c.kind == "code" {
+                    sb.append(highlightUpAnsi(c.source, true) + "\n")
+                } else if c.kind == "control" && c.hasWidget {
+                    sb.append("  widget " + c.widget.varName + " = " + c.widget.value + "\n")
+                } else {
+                    sb.append("  " + c.source + "\n")
+                }
+            }
+            return sb.str()
+        }
+        if line == ":dag" {
+            plan = buildNotebookDag(this.notebook)
+            return "waves=" + str(len(plan.waves)) + " hasCycle=" + str(plan.hasCycle) + " cells=" + str(len(this.notebook.cells))
+        }
+        if line == ":runall" {
+            summ = runNotebook(this.notebook)
+            sb = StrBuf()
+            sb.append("ran " + str(summ.cellsExecuted) + " cells (" + str(summ.cellsFailed) + " failed) in " + str(summ.totalDurationMs) + "ms across " + str(summ.waves) + " waves\n")
+            if this.uptermMode {
+                for i in range(len(this.notebook.cells)) {
+                    c = this.notebook.cells[i]
+                    if c.kind == "control" && c.hasWidget {
+                        sb.append(encodeUptermWidgetOsc(c.id, c.widget) + "\n")
+                    }
+                    for oi in range(len(c.outputs)) {
+                        o = c.outputs[oi]
+                        if o.mime != "text/plain" {
+                            sb.append(encodeUptermOutputOsc(o) + "\n")
+                        }
+                    }
+                }
+            }
+            return sb.str()
+        }
+        if line.startsWith(":add ") {
+            code = line.slice(5, len(line))
+            cid = "c" + str(len(this.notebook.cells) + 1)
+            _ = this.notebook.addCell(Cell(cid, "code", code))
+            summ = runNotebook(this.notebook)
+            return "added " + cid + " and ran " + str(summ.cellsExecuted) + " cells (" + str(summ.totalDurationMs) + "ms)"
+        }
+        if line.startsWith(":md ") {
+            txt = line.slice(4, len(line))
+            cid = "c" + str(len(this.notebook.cells) + 1)
+            _ = this.notebook.addCell(Cell(cid, "markdown", txt))
+            return "added markdown cell " + cid
+        }
+        if line.startsWith(":widget ") {
+            parts = line.slice(8, len(line)).trim().split(" ")
+            if len(parts) < 2 { return "usage: :widget <varName> <value>" }
+            if !this.notebook.setWidgetValue(parts[0], parts[1]) {
+                return "widget not found: " + parts[0]
+            }
+            summ = runNotebook(this.notebook)
+            return "updated " + parts[0] + " = " + parts[1] + " (" + str(summ.totalDurationMs) + "ms)"
+        }
+        if line == ":ls" || line.startsWith(":ls ") {
+            sub = ""
+            if len(line) > 4 { sub = line.slice(4, len(line)).trim() }
+            entries = listWorkspaceEntries(this.rootDir, sub)
+            sb = StrBuf()
+            for i in range(len(entries)) {
+                e = entries[i]
+                tag = "file"
+                if e.isDir { tag = "dir " }
+                sb.append("  [" + tag + "] " + e.relPath + "\n")
+            }
+            return sb.str()
+        }
+        if line == ":save" {
+            writeNotebook(this.filePath, this.notebook)
+            return "saved " + this.filePath
+        }
+        if line.startsWith(":sh ") {
+            cmd = line.slice(4, len(line)).trim()
+            return execEmbeddedConsole(cmd)
+        }
+        # Default: treat non-colon input as a new REPL code cell and evaluate immediately
+        cid = "c" + str(len(this.notebook.cells) + 1)
+        _ = this.notebook.addCell(Cell(cid, "code", line))
+        summ = runNotebook(this.notebook)
+        lastCell = this.notebook.cells[len(this.notebook.cells) - 1]
+        if len(lastCell.outputs) > 0 {
+            return "[" + cid + "] " + lastCell.outputs[0].data
+        }
+        return "[" + cid + "] ok (" + str(summ.totalDurationMs) + "ms)"
+    }
+}
+
+## Execute a short command for the embedded notebook console and capture stdout/stderr safely.
+##
+## @param cmd Shell command string.
+## @return Captured command output.
+func execEmbeddedConsole(cmd: str) -> str {
+    trimmed = cmd.trim()
+    if len(trimmed) == 0 { return "" }
+    return process.capture(trimmed)
+}
