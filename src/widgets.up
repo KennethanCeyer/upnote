@@ -1,7 +1,7 @@
 # upnote: Controllable widget builders, custom widget registration, and upterm OSC 7771/7772 bidirectional protocol
 
 import json
-import model
+import { WidgetSpec, noteJsonEscape } from model
 
 ## Descriptor for a user-registered custom widget template usable in web UI and upterm.
 class CustomWidgetDef {

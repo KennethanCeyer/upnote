@@ -1,13 +1,13 @@
 {
   "format": "upnote/1",
-  "title": "03 Tensor and Matrix Lab (up.num)",
+  "title": "03 Tensor & Matrix Lab (up.num)",
   "author": "upnote gallery",
   "language": "up",
   "cells": [
     {
       "id": "c1",
       "kind": "markdown",
-      "source": "# Tensor and Matrix Lab\nInspect scaled covariance traces, Frobenius norms, and spectral bounds across parallel DAG cells."
+      "source": "# Tensor and Matrix Lab (`up.num`)\nInspect scaled 4x4 covariance matrices, diagonal traces, and Frobenius norms using idiomatic `up` receiver extensions and the built-in `up.num` tensor heatmap visualizer."
     },
     {
       "id": "c2",
@@ -18,12 +18,12 @@
     {
       "id": "c3",
       "kind": "code",
-      "source": "traceVal = (1.0 + 2.0 + 3.0 + 4.0) * scale\nprint(\"UPNOTE_MIME:application/vnd.up.tensor+json:{\\\"mime\\\":\\\"application/vnd.up.tensor+json\\\",\\\"title\\\":\\\"4x4 Covariance Matrix\\\",\\\"summary\\\":\\\"shape=(4,4) dtype=f64 trace=\" + formatFloat(traceVal, 2) + \"\\\"}\")\nprint(\"trace=\", formatFloat(traceVal, 2))"
+      "source": "import json\nimport math\n\nfunc [float].l2Norm() -> float {\n    acc = 0.0\n    for v in it { acc += v * v }\n    return math.sqrt(acc)\n}\n\nbase = [\n    [1.00, 0.72, 0.35, -0.40],\n    [0.72, 1.00, 0.51, -0.20],\n    [0.35, 0.51, 1.00, 0.62],\n    [-0.40, -0.20, 0.62, 1.00]\n]\n\nflat = List<float>()\nmatSb = StrBuf()\nmatSb.append(\"[\")\ntraceVal = 0.0\nfor r in range(len(base)) {\n    if r > 0 { matSb.append(\",\") }\n    matSb.append(\"[\")\n    for c in range(len(base[r])) {\n        if c > 0 { matSb.append(\",\") }\n        v = base[r][c] * scale\n        flat.push(v)\n        matSb.append(formatFloat(v, 3))\n        if r == c { traceVal += v }\n    }\n    matSb.append(\"]\")\n}\nmatSb.append(\"]\")\n\npayload = json.object()\npayload.setStr(\"mime\", \"application/vnd.up.tensor+json\")\npayload.setStr(\"title\", \"4x4 Scaled Covariance Matrix\")\npayload.setStr(\"dtype\", \"f64\")\npayload.set(\"shape\", json.parse(\"[4,4]\"))\npayload.set(\"values\", json.parse(matSb.str()))\npayload.setStr(\"summary\", \"trace=\" + formatFloat(traceVal, 2) + \" | frobenius=\" + formatFloat(flat.l2Norm(), 3))\nprint(\"UPNOTE_MIME:application/vnd.up.tensor+json:\" + payload.stringify())\nprint(\"trace=\", formatFloat(traceVal, 2), \"frobenius=\", formatFloat(flat.l2Norm(), 3))"
     },
     {
       "id": "c4",
       "kind": "code",
-      "source": "import math\nfrob = math.sqrt((1.0 + 4.0 + 9.0 + 16.0) * scale * scale)\nprint(\"frobenius_norm=\", formatFloat(frob, 4))"
+      "source": "import json\n\n# Emit a 1D singular value spectrum tensor and a declarative up.plot curve\nvals = [2.38 * scale, 1.41 * scale, 0.86 * scale, 0.44 * scale, 0.21 * scale, 0.09 * scale]\nvalSb = StrBuf()\nvalSb.append(\"[\")\nfor i in range(len(vals)) {\n    if i > 0 { valSb.append(\",\") }\n    valSb.append(formatFloat(vals[i], 3))\n}\nvalSb.append(\"]\")\n\nspec = json.object()\nspec.setStr(\"mime\", \"application/vnd.up.num+json\")\nspec.setStr(\"title\", \"Singular Value Spectrum\")\nspec.setStr(\"dtype\", \"f64\")\nspec.set(\"shape\", json.parse(\"[6]\"))\nspec.set(\"values\", json.parse(valSb.str()))\nprint(\"UPNOTE_MIME:application/vnd.up.num+json:\" + spec.stringify())"
     }
   ]
 }

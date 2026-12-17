@@ -4,7 +4,7 @@
 </p>
 
 <p align="center">
-  Reactive native notebooks for <a href="https://uplang.dev">up</a> with a live browser studio, parallel DAG wave execution, interactive controls, per-cell profiling, and <a href="https://upterm.uplang.dev">upterm</a> terminal rendering.
+  Reactive native notebooks for <a href="https://uplang.dev">up</a> with a live browser studio, parallel DAG wave execution, interactive controls, rich ecosystem visualizers, third-party extensions, and <a href="https://upterm.uplang.dev">upterm</a> terminal rendering.
 </p>
 
 <p align="center">
@@ -16,13 +16,13 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/studio_ml_dark.png">
-    <source media="(prefers-color-scheme: light)" srcset="./docs/assets/studio_ml_light.png">
-    <img src="./docs/assets/studio_ml_light.png" alt="upnote Browser Studio running Neural Training Monitor" width="880">
+    <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/studio_analytics_dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="./docs/assets/studio_analytics_light.png">
+    <img src="./docs/assets/studio_analytics_light.png" alt="upnote Browser Studio running Regional Revenue Analytics" width="880">
   </picture>
 </p>
 
-`upnote` combines a native `up` reactive kernel with a self-contained browser studio. Start a local server with `upnote serve`, open the studio in your browser, and write Markdown, interactive controls (`slider`, `range`, `select`, `checkbox`, `text`, `button`), and native `up` code cells. Independent cells in the same DAG wave execute in parallel through `UpFlow`, unchanged cells resolve from SHA-256 content caches, and adjusting a widget re-runs only affected downstream cells.
+`upnote` combines a native `up` reactive kernel with a self-contained browser studio. Start a local server with `upnote serve`, open the studio in your browser, manage workspace folders and `.upnb` notebooks in the Explorer, rename notebooks inline, and run code cells with monotonic execution indices (`[1]`, `[2]`, `[*]`) and per-cell latency readouts. Independent cells in the same DAG wave execute in parallel through `UpFlow`, unchanged cells resolve from SHA-256 content caches, and `up.data`, `up.num`, `up.plot`, and third-party extension widgets render natively inline.
 
 ## Install
 
@@ -58,10 +58,10 @@ Run a notebook from your terminal or launch the browser studio on port 8888:
 
 ```bash
 upnote init explore.upnb
-upnote serve examples/06_ml_training.upnb --port 8888
+upnote serve examples/02_data_analytics.upnb --port 8888
 ```
 
-Open `http://127.0.0.1:8888` in your browser. Click any code cell to edit with `UpLight` syntax highlighting, press `Shift+Enter` to run that cell and its downstream dependents, or drag a control slider to re-evaluate charts and tables automatically.
+Open `http://127.0.0.1:8888` in your browser. Click any cell's gutter play button or press `Shift+Enter` to run it and its reactive downstream cells, create folders and notebooks from the Explorer header, or use the top Menu Bar (`File`, `Edit`, `View`, `Run`, `Kernel`, `Extensions`) and icon-only toolbar.
 
 Protect remote or shared sessions with a password or static bearer token:
 
@@ -71,19 +71,31 @@ upnote serve explore.upnb --port 8888 --password "team-secret"
 
 ## Browser Notebook Studio
 
-The studio served by `upnote serve` compiles from `.up` to JavaScript via `uptrans` and ships embedded inside the native binary with self-hosted `Gilroy` typography and `UpLight` syntax highlighting.
+The studio served by `upnote serve` compiles from `.up` to JavaScript via `uptrans` and ships embedded inside the native binary with self-hosted `Gilroy` typography, `UpLight` syntax highlighting, and clear canvas-to-cell contrast in both Light and Dark themes.
 
-### Data Analytics Workflow
+### Tensor and Matrix Lab (`up.num`)
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/studio_analytics_dark.png">
-    <source media="(prefers-color-scheme: light)" srcset="./docs/assets/studio_analytics_light.png">
-    <img src="./docs/assets/studio_analytics_light.png" alt="upnote Browser Studio running Regional Revenue Analytics" width="880">
+    <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/studio_tensor_dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="./docs/assets/studio_tensor_light.png">
+    <img src="./docs/assets/studio_tensor_light.png" alt="upnote Browser Studio running Tensor and Matrix Lab" width="880">
   </picture>
 </p>
 
-In [examples/02_data_analytics.upnb](./examples/02_data_analytics.upnb), cell `c2` and cell `c3` expose a `range` filter and a `checkbox` toggle. Cell `c4` defines type receiver extensions (`func [float].sumAll()`, `func [float].mean()`, `func [float].maxVal()`), and downstream cell `c5` filters regional cohorts into a sortable `up.data` table and an adaptive monochrome revenue chart.
+In [examples/03_tensor_lab.upnb](./examples/03_tensor_lab.upnb), `up.num` payloads (`application/vnd.up.tensor+json` and `application/vnd.up.num+json`) render as interactive monochrome matrix heatmaps and 1D singular value spectra with automatic `min`, `max`, `mean`, and `L2` statistics.
+
+### Neural Training Monitor (`up.ml` and `up.plot`)
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/studio_ml_dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="./docs/assets/studio_ml_light.png">
+    <img src="./docs/assets/studio_ml_light.png" alt="upnote Browser Studio running Neural Training Monitor" width="880">
+  </picture>
+</p>
+
+In [examples/06_ml_training.upnb](./examples/06_ml_training.upnb), reactive learning rate and optimizer controls drive parallel convergence curves and sortable `up.data` epoch tables with one-click SVG and CSV export.
 
 ### Profiling and Parallel DAG Waves
 
@@ -95,7 +107,32 @@ In [examples/02_data_analytics.upnb](./examples/02_data_analytics.upnb), cell `c
   </picture>
 </p>
 
-Switch to the **Profile** or **DAG** tab in the top bar to inspect compile time versus native execution time, peak RSS memory, allocation counts, cache hits, and concurrent wave swimlanes. The sidebar streams kernel events over SSE and provides a read-only workspace file explorer alongside an embedded REPL console at the bottom of the screen.
+Switch to the **Profile** or **DAG** view to inspect compile time versus native execution time, peak RSS memory, allocation counts, cache hits, and concurrent wave swimlanes.
+
+## Third-Party Extensions
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/studio_extensions_dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="./docs/assets/studio_extensions_light.png">
+    <img src="./docs/assets/studio_extensions_light.png" alt="upnote Browser Studio Extensions Manager" width="880">
+  </picture>
+</p>
+
+`upnote` supports third-party extensions discovered automatically from `.upnote/extensions/<id>/extension.json` through the `window.UpNote.extensions` SDK across three extension points:
+
+1. **Syntax Highlighters**: register custom language tokenizers mapped directly to `UpLight` semantic tokens (`registerSyntaxHighlighter`).
+2. **Output Widgets and MIME Renderers**: render any custom `UPNOTE_MIME:<mime>:<payload>` output with priority override (`registerMimeRenderer`).
+3. **UI Contributions**: add entries to the Extensions menu, icon-only toolbar, per-cell action bar, left sidebar panels, and bottom status bar (`registerMenuItem`, `registerToolbarAction`, `registerCellAction`, `registerSidebarPanel`, `registerStatusBarItem`).
+
+Scaffold a working extension in seconds:
+
+```bash
+upnote ext init acme-metrics --name "Acme Metrics Pack"
+upnote ext list
+```
+
+See [docs/EXTENSIONS.md](./docs/EXTENSIONS.md) and the bundled reference extension in [examples/extensions/metrics-pack](./examples/extensions/metrics-pack/index.js) for full API documentation.
 
 ## Example Notebooks
 
@@ -103,7 +140,7 @@ Switch to the **Profile** or **DAG** tab in the top bar to inspect compile time 
 | --- | --- | --- |
 | [01_signal_explorer.upnb](./examples/01_signal_explorer.upnb) | `up.plot` | Damped harmonic curve, receiver statistics, slider and select controls |
 | [02_data_analytics.upnb](./examples/02_data_analytics.upnb) | `up.data` | Regional revenue filtering, receiver aggregations, sortable table and bar chart |
-| [03_tensor_lab.upnb](./examples/03_tensor_lab.upnb) | `up.num` | Parallel trace and Frobenius norm computation with tensor summary card |
+| [03_tensor_lab.upnb](./examples/03_tensor_lab.upnb) | `up.num` | 4x4 covariance matrix heatmap, singular value spectrum, Frobenius norm |
 | [04_audio_synth.upnb](./examples/04_audio_synth.upnb) | `up.audio` | Native RIFF/WAV synthesis, inline audio playback, waveform preview |
 | [05_image_pipeline.upnb](./examples/05_image_pipeline.upnb) | `up.image` | Procedural RGBA8 PNG encoder, palette selector, inline raster preview |
 | [06_ml_training.upnb](./examples/06_ml_training.upnb) | `up.ml` | Learning rate and optimizer controls, convergence curve, epoch metrics table |
@@ -143,6 +180,7 @@ Full raw JSON, methodology, and reproduction commands live in [benchmarks/README
 | --- | --- |
 | Live Website and Playground | [note.uplang.dev](https://note.uplang.dev) |
 | Browser Studio and CLI User Guide | [docs/GUIDE.md](./docs/GUIDE.md) |
+| Third-Party Extension Guide | [docs/EXTENSIONS.md](./docs/EXTENSIONS.md) |
 | Benchmarks and Reproduction | [benchmarks/README.md](./benchmarks/README.md) |
 | API Reference (100% Coverage) | [docs/REFERENCE.md](./docs/REFERENCE.md) |
 

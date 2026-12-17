@@ -1,8 +1,8 @@
-# upnote: Safe workspace file explorer service with path-traversal protection
+# upnote: Safe workspace file explorer service with path-traversal protection and folder/notebook CRUD
 
 import file
 import path
-import model
+import { createStarterNotebook, noteJsonEscape } from model
 
 ## Metadata record for a single file or directory in the notebook workspace explorer.
 class WorkspaceFileEntry {
@@ -46,11 +46,53 @@ func isSafeWorkspaceRelPath(relPath: str) -> bool {
     return true
 }
 
+## Compare two strings lexicographically by byte value (case-insensitive).
+##
+## @param other Comparison string.
+## @return True when this string sorts after other.
+func str.isLexAfter(other: str) -> bool {
+    a = it.toLower()
+    b = other.toLower()
+    n = min(len(a), len(b))
+    for k in range(n) {
+        ab = a.byteAt(k)
+        bb = b.byteAt(k)
+        if ab != bb { return ab > bb }
+    }
+    return len(a) > len(b)
+}
+
+## Sort WorkspaceFileEntry items with directories first, then lexicographically by name.
+##
+## @return Sorted entry list.
+func [WorkspaceFileEntry].sortExplorer() -> List<WorkspaceFileEntry> {
+    out = List<WorkspaceFileEntry>()
+    for i in range(len(it)) { out.push(it[i]) }
+    n = len(out)
+    for i in range(n) {
+        for j in range(i + 1, n) {
+            a = out[i]
+            b = out[j]
+            swap = false
+            if !a.isDir && b.isDir {
+                swap = true
+            } else if a.isDir == b.isDir && a.name.isLexAfter(b.name) {
+                swap = true
+            }
+            if swap {
+                out[i] = b
+                out[j] = a
+            }
+        }
+    }
+    return out
+}
+
 ## List files and directories under rootDir/relDir, ignoring hidden dot-directories.
 ##
 ## @param rootDir Absolute or relative workspace root directory.
 ## @param relDir Relative subdirectory inside rootDir (empty for root).
-## @return Ordered list of WorkspaceFileEntry records.
+## @return Ordered list of WorkspaceFileEntry records (directories first).
 func listWorkspaceEntries(rootDir: str, relDir: str) -> List<WorkspaceFileEntry> {
     if !isSafeWorkspaceRelPath(relDir) {
         throw Error("Unsafe workspace path: " + relDir)
@@ -71,7 +113,7 @@ func listWorkspaceEntries(rootDir: str, relDir: str) -> List<WorkspaceFileEntry>
         if !isD { sz = file.size(full) }
         out.push(WorkspaceFileEntry(nm, rel, isD, sz))
     }
-    return out
+    return out.sortExplorer()
 }
 
 ## Serialize a directory listing as a JSON payload for the web file explorer sidebar.
@@ -105,7 +147,7 @@ func readWorkspaceFile(rootDir: str, relPath: str) -> str {
     return file.readAll(full)
 }
 
-## Write a text file inside rootDir with path-traversal enforcement.
+## Write a text file inside rootDir with path-traversal enforcement, creating parent folders when needed.
 ##
 ## @param rootDir Workspace root directory.
 ## @param relPath Relative path to write.
@@ -115,5 +157,83 @@ func writeWorkspaceFile(rootDir: str, relPath: str, content: str) -> nil {
         throw Error("Invalid workspace file path: " + relPath)
     }
     full = path.join(rootDir, relPath)
+    parent = path.dir(full)
+    if len(parent) > 0 && parent != "." && !file.exists(parent) {
+        _ = file.mkdirAll(parent)
+    }
     _ = file.writeAll(full, content)
+}
+
+## Create a subdirectory inside rootDir with path-traversal enforcement.
+##
+## @param rootDir Workspace root directory.
+## @param relPath Relative folder path to create.
+func createWorkspaceDir(rootDir: str, relPath: str) -> nil {
+    clean = relPath.trim()
+    if !isSafeWorkspaceRelPath(clean) || len(clean) == 0 {
+        throw Error("Invalid workspace directory path: " + relPath)
+    }
+    full = path.join(rootDir, clean)
+    _ = file.mkdirAll(full)
+}
+
+## Create a starter .upnb notebook inside rootDir and return its workspace-relative path.
+##
+## @param rootDir Workspace root directory.
+## @param relPath Desired relative file path (.upnb appended automatically if missing).
+## @param title Human-readable notebook title.
+## @return Normalized workspace-relative path of the created notebook.
+func createWorkspaceNotebook(rootDir: str, relPath: str, title: str) -> str {
+    clean = relPath.trim()
+    if !isSafeWorkspaceRelPath(clean) || len(clean) == 0 {
+        throw Error("Invalid notebook path: " + relPath)
+    }
+    if !clean.toLower().endsWith(".upnb") {
+        clean = clean + ".upnb"
+    }
+    nbTitle = title.trim()
+    if len(nbTitle) == 0 {
+        base = path.base(clean)
+        nbTitle = base.replace(".upnb", "").replace("_", " ")
+    }
+    nb = createStarterNotebook(nbTitle)
+    writeWorkspaceFile(rootDir, clean, nb.toUpnbJson())
+    return clean
+}
+
+## Delete a file or empty directory inside rootDir with path-traversal enforcement.
+##
+## @param rootDir Workspace root directory.
+## @param relPath Relative path to delete.
+## @return True when removal succeeded.
+func deleteWorkspaceEntry(rootDir: str, relPath: str) -> bool {
+    clean = relPath.trim()
+    if !isSafeWorkspaceRelPath(clean) || len(clean) == 0 {
+        throw Error("Invalid workspace path: " + relPath)
+    }
+    full = path.join(rootDir, clean)
+    if !file.exists(full) { return false }
+    return file.remove(full)
+}
+
+## Rename or move a file or directory inside rootDir with path-traversal enforcement.
+##
+## @param rootDir Workspace root directory.
+## @param oldRel Existing workspace-relative path.
+## @param newRel Target workspace-relative path.
+## @return True when rename succeeded.
+func renameWorkspaceEntry(rootDir: str, oldRel: str, newRel: str) -> bool {
+    a = oldRel.trim()
+    b = newRel.trim()
+    if !isSafeWorkspaceRelPath(a) || !isSafeWorkspaceRelPath(b) || len(a) == 0 || len(b) == 0 {
+        throw Error("Invalid rename path")
+    }
+    src = path.join(rootDir, a)
+    dst = path.join(rootDir, b)
+    if !file.exists(src) { return false }
+    parent = path.dir(dst)
+    if len(parent) > 0 && parent != "." && !file.exists(parent) {
+        _ = file.mkdirAll(parent)
+    }
+    return file.rename(src, dst)
 }

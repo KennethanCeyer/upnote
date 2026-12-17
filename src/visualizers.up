@@ -1,7 +1,7 @@
 # upnote: Rich ecosystem visualizers (up.data, up.num, up.audio, up.image, up.ml, up.plot), syntax highlighting, and upterm OSC 7770 bridge
 
 import json
-import model
+import { CellOutput, htmlEscape, isIdentChar, isUpKeyword, noteJsonEscape } from model
 
 ## Escape HTML special characters for visualizer markup.
 ##

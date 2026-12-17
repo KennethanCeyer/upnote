@@ -1,0 +1,15 @@
+{
+  "id": "upnote.example-metrics-pack",
+  "name": "Metrics & Outline Pack",
+  "version": "1.0.0",
+  "description": "Reference third-party extension adding SQL syntax highlighting, KPI metric cards, a Notebook Outline sidebar panel, copy-cell action, and quick insert menu/toolbar hooks.",
+  "author": "upnote community",
+  "entry": "index.js",
+  "style": "style.css",
+  "enabled": true,
+  "contributes": {
+    "languages": ["sql", "promql"],
+    "mimeTypes": ["application/vnd.upnote.metric+json"],
+    "uiSlots": ["menu", "toolbar", "cellAction", "sidebar", "statusBar"]
+  }
+}

@@ -1,13 +1,13 @@
 # upnote API Reference
 
-Complete API reference for `upnote` covering 180 exported symbols across 15 modules.
+Complete API reference for `upnote` covering 202 exported symbols across 16 modules.
 
 ## Modules
 
 | Module | Source | Symbols | Description |
 | --- | --- | ---: | --- |
 | [CLI Entry Point](#main) | `src/main.up` | 1 | Native binary entry point forwarding OS arguments to runCli. |
-| [Notebook Document Model](#model) | `src/model.up` | 39 | Notebook, Cell, CellOutput MIME records, interactive WidgetSpec controls, and .upnb/.ipynb codecs. |
+| [Notebook Document Model](#model) | `src/model.up` | 41 | Notebook, Cell, CellOutput MIME records, interactive WidgetSpec controls, and .upnb/.ipynb codecs. |
 | [Reactive Dependency DAG](#dag) | `src/dag.up` | 17 | Symbol extraction, cycle detection, Kahn parallel wave scheduling, and downstream invalidation. |
 | [Native up Kernel](#kernel) | `src/kernel.up` | 22 | Cell evaluation with widget injection, session prelude accumulation, rich UPNOTE_MIME capture, and timing profiler. |
 | [Execution Profiler & Timeline](#profiler) | `src/profiler.up` | 11 | Per-cell wall, compile, exec, CPU, peak RSS, and allocation telemetry with parallel speedup analysis and Gantt timelines. |
@@ -15,11 +15,12 @@ Complete API reference for `upnote` covering 180 exported symbols across 15 modu
 | [Notebook Exporters](#export) | `src/export.up` | 5 | Standalone Light/Dark HTML with profiling panel, GitHub Markdown, runnable .up scripts, and upterm/terminal rendering. |
 | [Live Webview Assets (uptrans)](#webui_assets) | `src/webui_assets.up` | 4 | Embedded JavaScript and CSS assets compiled from webui/src/app.up via uptrans for self-contained live notebook serving. |
 | [Security & Authentication](#auth) | `src/auth.up` | 10 | Salted SHA-256 password verification, session cookies, and static bearer tokens. |
-| [Workspace File Explorer](#files) | `src/files.up` | 8 | Path-traversal-safe directory listing, file reading, and file persistence for notebook workspaces. |
+| [Workspace File Explorer](#files) | `src/files.up` | 14 | Path-traversal-safe directory listing, folder and notebook creation, renaming, deletion, and file persistence for notebook workspaces. |
+| [Third-Party Extension Host](#extensions) | `src/extensions.up` | 11 | Workspace extension discovery, manifest validation, static asset serving, and CLI scaffolding. |
 | [Controllable & Custom Widgets](#widgets) | `src/widgets.up` | 17 | Widget builders, custom HTML widget registration, and upterm OSC 7771/7772 bidirectional events. |
 | [Ecosystem Visualizers & Syntax Highlighting](#visualizers) | `src/visualizers.up` | 9 | Rich HTML and upterm OSC 7770 visualizers for up.plot, up.data, up.num, up.audio, up.image, and up.ml plus up syntax highlighters. |
 | [Interactive Console REPL](#repl) | `src/repl.up` | 4 | Cell-by-cell console REPL, embedded command execution, and reactive upterm event handling. |
-| [Interactive HTTP Server](#server) | `src/server.up` | 16 | Authenticated local web notebook workspace with file explorer, cell CRUD, embedded console, and REST API. |
+| [Interactive HTTP Server](#server) | `src/server.up` | 19 | Authenticated local web notebook workspace with file explorer, cell CRUD, embedded console, and REST API. |
 | [CLI Commands](#cli) | `src/cli.up` | 3 | Subcommands for init, run, profile, repl, render, export, check, serve, and version. |
 
 <a id="main"></a>
@@ -188,6 +189,7 @@ Individual notebook cell (code, markdown, or interactive control) with per-cell 
 Fields:
 - `id: str`
 - `kind: str`
+- `language: str`
 - `source: str`
 - `execCount: int`
 - `durationMs: int`
@@ -267,6 +269,7 @@ Fields:
 - `title: str`
 - `author: str`
 - `language: str`
+- `execSeq: int`
 - `cells: List<Cell>`
 
 ### `Notebook.init`
@@ -280,6 +283,24 @@ Construct a Notebook document.
 Parameters:
 - `title`: Notebook title.
 - `author`: Author label.
+
+### `Notebook.nextExecCount`
+
+```up
+func Notebook.nextExecCount() -> int
+```
+
+Advance and return the session-wide monotonic cell execution index.
+
+Returns: Next 1-based execution count integer.
+
+### `Notebook.clearOutputs`
+
+```up
+func Notebook.clearOutputs() -> nil
+```
+
+Clear outputs, reset execution counters, and invalidate cache hashes across all cells.
 
 ### `Notebook.addCell`
 
@@ -1736,7 +1757,7 @@ Returns: Extracted token string or empty string when absent.
 <a id="files"></a>
 ## Workspace File Explorer
 
-Path-traversal-safe directory listing, file reading, and file persistence for notebook workspaces.
+Path-traversal-safe directory listing, folder and notebook creation, renaming, deletion, and file persistence for notebook workspaces.
 
 ### `WorkspaceFileEntry`
 
@@ -1789,6 +1810,29 @@ Parameters:
 
 Returns: True when the path stays safely inside the workspace root.
 
+### `str.isLexAfter`
+
+```up
+func str.isLexAfter(other: str) -> bool
+```
+
+Compare two strings lexicographically by byte value (case-insensitive).
+
+Parameters:
+- `other`: Comparison string.
+
+Returns: True when this string sorts after other.
+
+### `[WorkspaceFileEntry].sortExplorer`
+
+```up
+func [WorkspaceFileEntry].sortExplorer() -> List<WorkspaceFileEntry>
+```
+
+Sort WorkspaceFileEntry items with directories first, then lexicographically by name.
+
+Returns: Sorted entry list.
+
 ### `listWorkspaceEntries`
 
 ```up
@@ -1801,7 +1845,7 @@ Parameters:
 - `rootDir`: Absolute or relative workspace root directory.
 - `relDir`: Relative subdirectory inside rootDir (empty for root).
 
-Returns: Ordered list of WorkspaceFileEntry records.
+Returns: Ordered list of WorkspaceFileEntry records (directories first).
 
 ### `listWorkspaceJson`
 
@@ -1837,12 +1881,235 @@ Returns: File contents string.
 func writeWorkspaceFile(rootDir: str, relPath: str, content: str) -> nil
 ```
 
-Write a text file inside rootDir with path-traversal enforcement.
+Write a text file inside rootDir with path-traversal enforcement, creating parent folders when needed.
 
 Parameters:
 - `rootDir`: Workspace root directory.
 - `relPath`: Relative path to write.
 - `content`: UTF-8 file content.
+
+### `createWorkspaceDir`
+
+```up
+func createWorkspaceDir(rootDir: str, relPath: str) -> nil
+```
+
+Create a subdirectory inside rootDir with path-traversal enforcement.
+
+Parameters:
+- `rootDir`: Workspace root directory.
+- `relPath`: Relative folder path to create.
+
+### `createWorkspaceNotebook`
+
+```up
+func createWorkspaceNotebook(rootDir: str, relPath: str, title: str) -> str
+```
+
+Create a starter .upnb notebook inside rootDir and return its workspace-relative path.
+
+Parameters:
+- `rootDir`: Workspace root directory.
+- `relPath`: Desired relative file path (.upnb appended automatically if missing).
+- `title`: Human-readable notebook title.
+
+Returns: Normalized workspace-relative path of the created notebook.
+
+### `deleteWorkspaceEntry`
+
+```up
+func deleteWorkspaceEntry(rootDir: str, relPath: str) -> bool
+```
+
+Delete a file or empty directory inside rootDir with path-traversal enforcement.
+
+Parameters:
+- `rootDir`: Workspace root directory.
+- `relPath`: Relative path to delete.
+
+Returns: True when removal succeeded.
+
+### `renameWorkspaceEntry`
+
+```up
+func renameWorkspaceEntry(rootDir: str, oldRel: str, newRel: str) -> bool
+```
+
+Rename or move a file or directory inside rootDir with path-traversal enforcement.
+
+Parameters:
+- `rootDir`: Workspace root directory.
+- `oldRel`: Existing workspace-relative path.
+- `newRel`: Target workspace-relative path.
+
+Returns: True when rename succeeded.
+
+<a id="extensions"></a>
+## Third-Party Extension Host
+
+Workspace extension discovery, manifest validation, static asset serving, and CLI scaffolding.
+
+### `ExtensionManifest`
+
+```up
+class ExtensionManifest
+```
+
+Parsed extension.json manifest describing a third-party upnote studio extension.
+
+Fields:
+- `id: str`
+- `name: str`
+- `version: str`
+- `description: str`
+- `author: str`
+- `entry: str`
+- `style: str`
+- `source: str`
+- `enabled: bool`
+- `languages: List<str>`
+- `mimeTypes: List<str>`
+- `uiSlots: List<str>`
+
+### `ExtensionManifest.init`
+
+```up
+func ExtensionManifest.init(id: str, name: str, version: str, description: str, author: str, entry: str, style: str, source: str) -> ExtensionManifest
+```
+
+Construct an ExtensionManifest record.
+
+Parameters:
+- `id`: Unique extension identifier (for example "acme.metrics-pack").
+- `name`: Human-readable extension display name.
+- `version`: Semantic version string.
+- `description`: Short summary of extension capabilities.
+- `author`: Author or organization name.
+- `entry`: Relative JavaScript entry file path (for example "index.js").
+- `style`: Optional relative CSS file path (empty when unused).
+- `source`: Discovery scope ("workspace" or "example").
+
+### `ExtensionManifest.toJson`
+
+```up
+func ExtensionManifest.toJson() -> str
+```
+
+Serialize this ExtensionManifest to a JSON object string.
+
+Returns: JSON representation consumed by the studio Extension Host.
+
+### `isSafeExtensionId`
+
+```up
+func isSafeExtensionId(extId: str) -> bool
+```
+
+Check whether an extension identifier segment is safe for filesystem lookup.
+
+Parameters:
+- `extId`: Candidate extension directory or manifest ID.
+
+Returns: True when free of path separators and traversal markers.
+
+### `readJsonStrArray`
+
+```up
+func readJsonStrArray(obj: Json, key: str) -> List<str>
+```
+
+Extract a list of strings from a JSON array field inside an object.
+
+Parameters:
+- `obj`: Parent JSON object.
+- `key`: Field name containing a JSON string array.
+
+Returns: Extracted list of strings (empty when absent).
+
+### `parseExtensionManifest`
+
+```up
+func parseExtensionManifest(rawJson: str, fallbackId: str, source: str) -> ExtensionManifest
+```
+
+Parse an extension.json manifest payload into an ExtensionManifest instance.
+
+Parameters:
+- `rawJson`: Raw UTF-8 JSON content of extension.json.
+- `fallbackId`: Directory name used when manifest omits id.
+- `source`: Discovery source label ("workspace" or "example").
+
+Returns: Parsed ExtensionManifest record.
+
+### `scanExtensionDir`
+
+```up
+func scanExtensionDir(baseDir: str, source: str, seen: Map<str, bool>, acc: List<ExtensionManifest>) -> nil
+```
+
+Scan a single extensions base directory for valid extension.json subdirectories.
+
+Parameters:
+- `baseDir`: Directory containing extension folders.
+- `source`: Source label ("workspace" or "example").
+- `seen`: Deduplication map keyed by extension ID.
+- `acc`: Output list accumulating discovered manifests.
+
+### `discoverWorkspaceExtensions`
+
+```up
+func discoverWorkspaceExtensions(rootDir: str) -> List<ExtensionManifest>
+```
+
+Discover all workspace (.upnote/extensions) and bundled example (examples/extensions) third-party extensions.
+
+Parameters:
+- `rootDir`: Workspace root directory.
+
+Returns: List of ExtensionManifest descriptors.
+
+### `extensionsToJson`
+
+```up
+func extensionsToJson(exts: List<ExtensionManifest>) -> str
+```
+
+Serialize a list of ExtensionManifest records into a JSON API payload.
+
+Parameters:
+- `exts`: Discovered ExtensionManifest list.
+
+Returns: JSON string containing the extensions array.
+
+### `readExtensionAsset`
+
+```up
+func readExtensionAsset(rootDir: str, extId: str, assetRel: str) -> str
+```
+
+Resolve and read a static asset file belonging to a discovered third-party extension.
+
+Parameters:
+- `rootDir`: Workspace root directory.
+- `extId`: Extension identifier or directory name.
+- `assetRel`: Relative asset path inside the extension folder (for example "index.js").
+
+Returns: Asset UTF-8 text content.
+
+### `scaffoldExtension`
+
+```up
+func scaffoldExtension(rootDir: str, extId: str, displayName: str) -> str
+```
+
+Scaffold a complete third-party upnote extension under <rootDir>/.upnote/extensions/<extId>/ demonstrating syntax highlighting, custom MIME output widgets, and UI contributions.
+
+Parameters:
+- `rootDir`: Workspace root directory.
+- `extId`: Safe extension folder and identifier slug.
+- `displayName`: Human-readable extension title.
+
+Returns: Path to the newly created extension directory.
 
 <a id="widgets"></a>
 ## Controllable & Custom Widgets
@@ -2330,10 +2597,11 @@ Returns: Complete HTTP/1.1 response string.
 class NoteServerContext
 ```
 
-Server runtime context holding the active Notebook, workspace root, auth policy, widget registry, and streaming event log.
+Server runtime context holding the active Notebook, active workspace path, workspace root, auth policy, widget registry, and streaming event log.
 
 Fields:
 - `nb: Notebook`
+- `activePath: str`
 - `rootDir: str`
 - `auth: AuthConfig`
 - `widgets: WidgetRegistry`
@@ -2378,6 +2646,32 @@ Parameters:
 
 Returns: JSON array string.
 
+### `decodeSimpleQuery`
+
+```up
+func decodeSimpleQuery(raw: str) -> str
+```
+
+Decode minimal percent-encoded query path characters (%2F, %20) for workspace directory requests.
+
+Parameters:
+- `raw`: Raw query value string.
+
+Returns: Decoded path string.
+
+### `extensionAssetContentType`
+
+```up
+func extensionAssetContentType(assetPath: str) -> str
+```
+
+Resolve HTTP Content-Type for a third-party extension asset file.
+
+Parameters:
+- `assetPath`: Extension-relative file path.
+
+Returns: MIME Content-Type header string.
+
 ### `renderLiveNotebookAppHtml`
 
 ```up
@@ -2397,12 +2691,12 @@ Returns: Complete HTML shell loading Gilroy fonts, UpLight CSS, and /assets/upno
 func routeNoteContext(ctx: NoteServerContext, method: str, reqPath: str, rawHeaders: str, body: str) -> NoteHttpResponse
 ```
 
-Route an incoming HTTP request with authentication, uptrans live webview assets, SSE stream, profiling, DAG, file explorer, cell CRUD, console REPL, and reactive widgets.
+Route an incoming HTTP request with authentication, uptrans live webview assets, SSE stream, profiling, DAG, file explorer CRUD, extensions host, cell CRUD, console REPL, and reactive widgets.
 
 Parameters:
 - `ctx`: Active NoteServerContext.
 - `method`: HTTP verb ("GET" or "POST").
-- `reqPath`: Request path (for example "/", "/assets/upnote-app.js", "/api/notebook", "/api/profile", "/api/events").
+- `reqPath`: Request path (for example "/", "/assets/upnote-app.js", "/api/notebook", "/api/extensions").
 - `rawHeaders`: Raw HTTP header block for bearer/cookie extraction.
 - `body`: Request body string.
 
@@ -2452,6 +2746,25 @@ Parameters:
 
 Returns: Formatted HTTP/1.1 wire response.
 
+### `serveNotebookSession`
+
+```up
+func serveNotebookSession(nb: Notebook, activePath: str, rootDir: str, port: int, password: str, token: str, maxRequests: int) -> int
+```
+
+Serve a Notebook over HTTP with active file path tracking, optional password/token authentication, and workspace explorer.
+
+Parameters:
+- `nb`: Live Notebook instance.
+- `activePath`: Workspace-relative path of the initially opened notebook.
+- `rootDir`: Workspace directory root.
+- `port`: TCP port to bind (0 selects an ephemeral OS port).
+- `password`: Optional workspace password.
+- `token`: Optional static API bearer token.
+- `maxRequests`: Stop after serving this many requests (0 runs forever).
+
+Returns: Bound port number.
+
 ### `serveNotebookSecure`
 
 ```up
@@ -2481,7 +2794,7 @@ Serve a Notebook over HTTP on 127.0.0.1:port for maxRequests requests (0 = serve
 Parameters:
 - `nb`: Live Notebook instance.
 - `port`: TCP port to bind (0 selects an ephemeral OS port).
-- `maxRequests`: Stop after serving this many requests (0 runs forever).
+- `maxRequests`: Stop after serving this many requests (0 = serve indefinitely).
 
 Returns: Bound port number.
 

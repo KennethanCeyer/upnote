@@ -1,7 +1,7 @@
 # upnote: Strict per-cell profiling telemetry (wall, compile, exec, CPU, peak RSS, allocations) and timeline rendering
 
-import model
-import dag
+import { Notebook, noteJsonEscape } from model
+import { DagPlan } from dag
 
 ## Per-cell execution profile record capturing timing breakdown and memory footprint.
 class CellProfile {

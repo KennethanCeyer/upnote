@@ -1,0 +1,380 @@
+# upnote: Third-party extension discovery, manifest validation, asset serving, and CLI scaffolding
+
+import file
+import path
+import json
+import { jsonEscape } from model
+import { isSafeWorkspaceRelPath } from files
+
+## Parsed extension.json manifest describing a third-party upnote studio extension.
+class ExtensionManifest {
+    id: str
+    name: str
+    version: str
+    description: str
+    author: str
+    entry: str
+    style: str
+    source: str
+    enabled: bool
+    languages: List<str>
+    mimeTypes: List<str>
+    uiSlots: List<str>
+
+    ## Construct an ExtensionManifest record.
+    ##
+    ## @param id Unique extension identifier (for example "acme.metrics-pack").
+    ## @param name Human-readable extension display name.
+    ## @param version Semantic version string.
+    ## @param description Short summary of extension capabilities.
+    ## @param author Author or organization name.
+    ## @param entry Relative JavaScript entry file path (for example "index.js").
+    ## @param style Optional relative CSS file path (empty when unused).
+    ## @param source Discovery scope ("workspace" or "example").
+    func init(id: str, name: str, version: str, description: str, author: str, entry: str, style: str, source: str) {
+        this.id = id
+        this.name = name
+        this.version = version
+        this.description = description
+        this.author = author
+        this.entry = entry
+        this.style = style
+        this.source = source
+        this.enabled = true
+        this.languages = List<str>()
+        this.mimeTypes = List<str>()
+        this.uiSlots = List<str>()
+    }
+
+    ## Serialize this ExtensionManifest to a JSON object string.
+    ##
+    ## @return JSON representation consumed by the studio Extension Host.
+    func toJson() -> str {
+        sb = StrBuf()
+        sb.append("{\"id\":\"" + this.id.jsonEscape() + "\",\"name\":\"" + this.name.jsonEscape() + "\",\"version\":\"" + this.version.jsonEscape() + "\",\"description\":\"" + this.description.jsonEscape() + "\",\"author\":\"" + this.author.jsonEscape() + "\",\"entry\":\"" + this.entry.jsonEscape() + "\",\"style\":\"" + this.style.jsonEscape() + "\",\"source\":\"" + this.source.jsonEscape() + "\",\"enabled\":")
+        if this.enabled { sb.append("true") } else { sb.append("false") }
+        sb.append(",\"contributes\":{\"languages\":[")
+        for i in range(len(this.languages)) {
+            if i > 0 { sb.append(",") }
+            sb.append("\"" + this.languages[i].jsonEscape() + "\"")
+        }
+        sb.append("],\"mimeTypes\":[")
+        for i in range(len(this.mimeTypes)) {
+            if i > 0 { sb.append(",") }
+            sb.append("\"" + this.mimeTypes[i].jsonEscape() + "\"")
+        }
+        sb.append("],\"uiSlots\":[")
+        for i in range(len(this.uiSlots)) {
+            if i > 0 { sb.append(",") }
+            sb.append("\"" + this.uiSlots[i].jsonEscape() + "\"")
+        }
+        sb.append("]}}")
+        return sb.str()
+    }
+}
+
+## Check whether an extension identifier segment is safe for filesystem lookup.
+##
+## @param extId Candidate extension directory or manifest ID.
+## @return True when free of path separators and traversal markers.
+func isSafeExtensionId(extId: str) -> bool {
+    if len(extId) == 0 { return false }
+    if extId.contains("/") || extId.contains("\\") || extId.contains("..") || extId.contains(":") {
+        return false
+    }
+    return true
+}
+
+## Extract a list of strings from a JSON array field inside an object.
+##
+## @param obj Parent JSON object.
+## @param key Field name containing a JSON string array.
+## @return Extracted list of strings (empty when absent).
+func readJsonStrArray(obj: Json, key: str) -> List<str> {
+    out = List<str>()
+    if obj.has(key) && obj.get(key).kind() == "array" {
+        arr = obj.get(key)
+        for i in range(arr.len()) {
+            if arr.at(i).kind() == "string" {
+                out.push(arr.at(i).asStr())
+            }
+        }
+    }
+    return out
+}
+
+## Parse an extension.json manifest payload into an ExtensionManifest instance.
+##
+## @param rawJson Raw UTF-8 JSON content of extension.json.
+## @param fallbackId Directory name used when manifest omits id.
+## @param source Discovery source label ("workspace" or "example").
+## @return Parsed ExtensionManifest record.
+func parseExtensionManifest(rawJson: str, fallbackId: str, source: str) -> ExtensionManifest {
+    doc = json.parse(rawJson)
+    if !doc.isValid() || doc.kind() != "object" {
+        throw Error("Invalid extension.json manifest")
+    }
+    eid = fallbackId
+    ename = fallbackId
+    ever = "0.1.0"
+    edesc = ""
+    eauth = ""
+    eentry = "index.js"
+    estyle = ""
+    if doc.has("id") && doc.get("id").kind() == "string" { eid = doc.get("id").asStr() }
+    if doc.has("name") && doc.get("name").kind() == "string" { ename = doc.get("name").asStr() }
+    if doc.has("version") && doc.get("version").kind() == "string" { ever = doc.get("version").asStr() }
+    if doc.has("description") && doc.get("description").kind() == "string" { edesc = doc.get("description").asStr() }
+    if doc.has("author") && doc.get("author").kind() == "string" { eauth = doc.get("author").asStr() }
+    if doc.has("entry") && doc.get("entry").kind() == "string" { eentry = doc.get("entry").asStr() }
+    if doc.has("style") && doc.get("style").kind() == "string" { estyle = doc.get("style").asStr() }
+    m = ExtensionManifest(eid, ename, ever, edesc, eauth, eentry, estyle, source)
+    if doc.has("enabled") && doc.get("enabled").kind() == "bool" {
+        m.enabled = doc.get("enabled").asBool()
+    }
+    if doc.has("contributes") && doc.get("contributes").kind() == "object" {
+        contrib = doc.get("contributes")
+        m.languages = readJsonStrArray(contrib, "languages")
+        m.mimeTypes = readJsonStrArray(contrib, "mimeTypes")
+        m.uiSlots = readJsonStrArray(contrib, "uiSlots")
+    }
+    return m
+}
+
+## Scan a single extensions base directory for valid extension.json subdirectories.
+##
+## @param baseDir Directory containing extension folders.
+## @param source Source label ("workspace" or "example").
+## @param seen Deduplication map keyed by extension ID.
+## @param acc Output list accumulating discovered manifests.
+func scanExtensionDir(baseDir: str, source: str, seen: Map<str, bool>, acc: List<ExtensionManifest>) -> nil {
+    if !file.exists(baseDir) || !file.isDir(baseDir) { return }
+    entries = file.listDir(baseDir)
+    for i in range(len(entries)) {
+        sub = entries[i]
+        if sub.startsWith(".") { continue }
+        extDir = path.join(baseDir, sub)
+        if !file.isDir(extDir) { continue }
+        manPath = path.join(extDir, "extension.json")
+        if !file.exists(manPath) { continue }
+        try {
+            m = parseExtensionManifest(file.readAll(manPath), sub, source)
+            if !seen.has(m.id) {
+                seen.set(m.id, true)
+                acc.push(m)
+            }
+        } catch e {}
+    }
+}
+
+## Discover all workspace (.upnote/extensions) and bundled example (examples/extensions) third-party extensions.
+##
+## @param rootDir Workspace root directory.
+## @return List of ExtensionManifest descriptors.
+func discoverWorkspaceExtensions(rootDir: str) -> List<ExtensionManifest> {
+    out = List<ExtensionManifest>()
+    seen = Map<str, bool>()
+    wsDir = path.join(path.join(rootDir, ".upnote"), "extensions")
+    exDir = path.join(path.join(rootDir, "examples"), "extensions")
+    scanExtensionDir(wsDir, "workspace", seen, out)
+    scanExtensionDir(exDir, "example", seen, out)
+    return out
+}
+
+## Serialize a list of ExtensionManifest records into a JSON API payload.
+##
+## @param exts Discovered ExtensionManifest list.
+## @return JSON string containing the extensions array.
+func extensionsToJson(exts: List<ExtensionManifest>) -> str {
+    sb = StrBuf()
+    sb.append("{\"extensions\":[")
+    for i in range(len(exts)) {
+        if i > 0 { sb.append(",") }
+        sb.append(exts[i].toJson())
+    }
+    sb.append("]}")
+    return sb.str()
+}
+
+## Resolve and read a static asset file belonging to a discovered third-party extension.
+##
+## @param rootDir Workspace root directory.
+## @param extId Extension identifier or directory name.
+## @param assetRel Relative asset path inside the extension folder (for example "index.js").
+## @return Asset UTF-8 text content.
+func readExtensionAsset(rootDir: str, extId: str, assetRel: str) -> str {
+    if !isSafeExtensionId(extId) || !isSafeWorkspaceRelPath(assetRel) || len(assetRel) == 0 {
+        throw Error("Unsafe extension asset path")
+    }
+    roots = [
+        path.join(path.join(rootDir, ".upnote"), "extensions"),
+        path.join(path.join(rootDir, "examples"), "extensions")
+    ]
+    for ri in range(len(roots)) {
+        base = roots[ri]
+        if !file.exists(base) || !file.isDir(base) { continue }
+        # Direct folder match first
+        direct = path.join(path.join(base, extId), assetRel)
+        if file.exists(direct) && !file.isDir(direct) {
+            return file.readAll(direct)
+        }
+        # Match by manifest id when folder name differs from id
+        subs = file.listDir(base)
+        for si in range(len(subs)) {
+            sdir = path.join(base, subs[si])
+            mp = path.join(sdir, "extension.json")
+            if !file.exists(mp) { continue }
+            try {
+                m = parseExtensionManifest(file.readAll(mp), subs[si], "workspace")
+                if m.id == extId {
+                    cand = path.join(sdir, assetRel)
+                    if file.exists(cand) && !file.isDir(cand) {
+                        return file.readAll(cand)
+                    }
+                }
+            } catch e {}
+        }
+    }
+    throw Error("Extension asset not found: " + extId + "/" + assetRel)
+}
+
+## Scaffold a complete third-party upnote extension under <rootDir>/.upnote/extensions/<extId>/ demonstrating syntax highlighting, custom MIME output widgets, and UI contributions.
+##
+## @param rootDir Workspace root directory.
+## @param extId Safe extension folder and identifier slug.
+## @param displayName Human-readable extension title.
+## @return Path to the newly created extension directory.
+func scaffoldExtension(rootDir: str, extId: str, displayName: str) -> str {
+    if !isSafeExtensionId(extId) {
+        throw Error("Invalid extension id: " + extId)
+    }
+    extDir = path.join(path.join(path.join(rootDir, ".upnote"), "extensions"), extId)
+    _ = file.mkdirAll(extDir)
+    title = displayName.trim()
+    if len(title) == 0 { title = extId }
+
+    manifest = """{
+  "id": \"""" + extId.jsonEscape() + """\",
+  "name": \"""" + title.jsonEscape() + """\",
+  "version": "0.1.0",
+  "description": "Custom syntax highlighter, MIME output widget, and UI slot contributions for upnote.",
+  "author": "upnote developer",
+  "entry": "index.js",
+  "style": "style.css",
+  "enabled": true,
+  "contributes": {
+    "languages": ["sql"],
+    "mimeTypes": ["application/vnd.upnote.metric+json"],
+    "uiSlots": ["menu", "toolbar", "cellAction", "sidebar", "statusBar"]
+  }
+}
+"""
+    entryJs = """// Third-party upnote Studio extension scaffolded by `upnote ext init`
+(function () {
+  if (!window.UpNote || !window.UpNote.extensions) return;
+
+  window.UpNote.extensions.register({
+    id: \"""" + extId.jsonEscape() + """\",
+    name: \"""" + title.jsonEscape() + """\",
+    version: "0.1.0",
+    description: "Custom syntax highlighter, MIME output widget, and UI slot contributions.",
+    activate(ctx) {
+      // 1. Register a custom source code syntax highlighter mapped to UpLight semantic tokens
+      ctx.registerSyntaxHighlighter({
+        id: "sql",
+        aliases: ["postgres", "sqlite"],
+        tokenizeLine(line) {
+          const kws = new Set(["SELECT", "FROM", "WHERE", "GROUP", "BY", "ORDER", "LIMIT", "AS", "AND", "OR", "JOIN", "ON", "DESC", "ASC"]);
+          const tokens = [];
+          let i = 0;
+          while (i < line.length) {
+            if (line.slice(i, i + 2) === "--") {
+              tokens.push({ text: line.slice(i), token: "cmt" });
+              break;
+            }
+            const ch = line[i];
+            if (ch === "'" || ch === "\\"") {
+              let j = i + 1;
+              while (j < line.length && line[j] !== ch) j++;
+              tokens.push({ text: line.slice(i, j + 1), token: "str" });
+              i = j + 1;
+              continue;
+            }
+            if (/[0-9]/.test(ch)) {
+              let j = i + 1;
+              while (j < line.length && /[0-9.]/.test(line[j])) j++;
+              tokens.push({ text: line.slice(i, j), token: "num" });
+              i = j;
+              continue;
+            }
+            if (/[A-Za-z_]/.test(ch)) {
+              let j = i + 1;
+              while (j < line.length && /[A-Za-z0-9_]/.test(line[j])) j++;
+              const word = line.slice(i, j);
+              tokens.push({ text: word, token: kws.has(word.toUpperCase()) ? "kw" : (line[j] === "(" ? "fn" : "") });
+              i = j;
+              continue;
+            }
+            tokens.push({ text: ch, token: "" });
+            i++;
+          }
+          return tokens;
+        }
+      });
+
+      // 2. Register a custom output widget renderer for a MIME type
+      ctx.registerMimeRenderer({
+        mime: "application/vnd.upnote.metric+json",
+        priority: 40,
+        render(rawData, host) {
+          const payload = typeof rawData === "string" ? JSON.parse(rawData) : rawData;
+          const items = Array.isArray(payload.metrics) ? payload.metrics : [payload];
+          const cards = items.map((m) =>
+            `<div class="ext-kpi-card"><div class="ext-kpi-lbl">${host.escapeHtml(m.label || "Metric")}</div><div class="ext-kpi-val">${host.escapeHtml(String(m.value ?? "-"))}</div><div class="ext-kpi-delta">${host.escapeHtml(m.delta || "")}</div></div>`
+          ).join("");
+          return `<div class="ext-kpi-grid">${cards}</div>`;
+        }
+      });
+
+      // 3. Register UI contributions (menu, toolbar, cell action, sidebar, status bar)
+      ctx.registerMenuItem({
+        menu: "Extensions",
+        label: "Insert KPI Metric Cell",
+        run() {
+          ctx.addCell("code", 'print("UPNOTE_MIME:application/vnd.upnote.metric+json:{\\"metrics\\":[{\\"label\\":\\"Throughput\\",\\"value\\":\\"48.2k/s\\",\\"delta\\":\\"+12.4%\\"}]}")');
+        }
+      });
+
+      ctx.registerToolbarAction({
+        id: "insert-kpi",
+        icon: "ri-bar-chart-box-line",
+        title: "Insert KPI Metric Cell",
+        run() {
+          ctx.addCell("code", 'print("UPNOTE_MIME:application/vnd.upnote.metric+json:{\\"metrics\\":[{\\"label\\":\\"Latency P99\\",\\"value\\":\\"2.1 ms\\",\\"delta\\":\\"-18%\\"}]}")');
+        }
+      });
+
+      ctx.registerCellAction({
+        id: "copy-src",
+        icon: "ri-file-copy-line",
+        title: "Copy cell source",
+        run(cell) {
+          if (navigator.clipboard) navigator.clipboard.writeText(cell.source || "");
+          ctx.setStatus("Copied " + cell.id + " to clipboard");
+        }
+      });
+    }
+  });
+})();
+"""
+    styleCss = """.ext-kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
+.ext-kpi-card { background: var(--surf); border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; }
+.ext-kpi-lbl { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--subtle); font-weight: 600; }
+.ext-kpi-val { font-family: var(--font-mono); font-size: 20px; font-weight: 700; color: var(--fg); margin-top: 4px; }
+.ext-kpi-delta { font-family: var(--font-mono); font-size: 11px; color: var(--muted); margin-top: 2px; }
+"""
+    _ = file.writeAll(path.join(extDir, "extension.json"), manifest)
+    _ = file.writeAll(path.join(extDir, "index.js"), entryJs)
+    _ = file.writeAll(path.join(extDir, "style.css"), styleCss)
+    return extDir
+}

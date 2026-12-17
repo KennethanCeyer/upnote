@@ -112,10 +112,28 @@ const HIGHLIGHTS = [
 ]
 const HERO_CODE = "upnote init explore.upnb\nupnote run examples/06_ml_training.upnb --render --profile\nupnote export explore.upnb --to ipynb -o explore.ipynb\nupnote serve examples/01_signal_explorer.upnb --port 8888"
 
+const EXT_SDK_CODE = `window.UpNote.extensions.register({
+  id: "acme.metrics-pack",
+  name: "Metrics & Outline Pack",
+  version: "1.0.0",
+  activate(ctx) {
+    // 1. Source code syntax highlighter (UpLight tokens)
+    ctx.registerSyntaxHighlighter({ id: "sql", tokenizeLine(line) { ... } })
+    // 2. Output widget / MIME renderer
+    ctx.registerMimeRenderer({ mime: "application/vnd.upnote.metric+json", render(data, host) { ... } })
+    // 3. UI contributions (menu, toolbar, cell actions, sidebar, status bar)
+    ctx.registerToolbarAction({ id: "kpi", icon: "ri-dashboard-3-line", title: "Insert KPI", run() { ... } })
+    ctx.registerSidebarPanel({ id: "outline", title: "Outline", icon: "ri-list-unordered", render(nb) { ... } })
+  }
+})`
+
 export func getRouteMeta(route) {
     const p = normalizePath(route)
     if p === "/benchmarks" {
         return { path: "/benchmarks", title: "Benchmarks | upnote", description: "Verified GCP n2-standard-8 head-to-head benchmarks comparing upnote against Jupyter and Marimo." }
+    }
+    if p === "/extensions" {
+        return { path: "/extensions", title: "Extensions | upnote", description: "Build third-party upnote extensions for UpLight syntax highlighting, MIME output widgets, and Studio UI slots." }
     }
     if p === "/reference" {
         return { path: "/reference", title: "API Reference | upnote", description: "Complete 100% docstring API reference for upnote." }
@@ -158,6 +176,7 @@ export func App({ initialPath = "/" }) {
 
     const navItems = [
         { label: "Overview", href: "/", active: route === "/" },
+        { label: "Extensions", href: "/extensions", active: route === "/extensions" },
         { label: "Benchmarks", href: "/benchmarks", active: route === "/benchmarks" },
         { label: "Playground", href: "/playground", active: route === "/playground" },
         { label: "Reference", href: "/reference", active: route === "/reference" }
@@ -186,6 +205,33 @@ export func App({ initialPath = "/" }) {
             <main className="site-main">
                 {route === "/benchmarks" ? (
                     <BenchmarksPage theme={theme} />
+                ) : route === "/extensions" ? (
+                    <section className="sec" style={{ borderBottom: "none" }}>
+                        <h1>Third-Party Extensions</h1>
+                        <p className="sec-sub">Extend upnote Studio with custom syntax highlighters (mapped to UpLight tokens), MIME output widgets, and workspace UI contributions via <code>.upnote/extensions/&lt;id&gt;/extension.json</code>.</p>
+                        <div className="card" style={{ padding: "14px", marginBottom: "20px" }}>
+                            <img className="studio-shot" src={`/assets/studio_extensions_${suffix}.png`} alt="upnote Studio Extensions Manager" />
+                        </div>
+                        <div className="grid-2" style={{ marginBottom: "20px" }}>
+                            <div className="card">
+                                <h3>1. Syntax Highlighting</h3>
+                                <p>Register line tokenizers with <code>ctx.registerSyntaxHighlighter</code> emitting UpLight semantic token classes (<code>kw</code>, <code>type</code>, <code>fn</code>, <code>str</code>, <code>num</code>, <code>cmt</code>) for automatic light and dark theme alignment.</p>
+                            </div>
+                            <div className="card">
+                                <h3>2. Output Widgets (MIME)</h3>
+                                <p>Register custom renderers with <code>ctx.registerMimeRenderer</code> for any <code>UPNOTE_MIME:&lt;mime&gt;:&lt;payload&gt;</code> output, with priority override support alongside built-in <code>up.data</code>, <code>up.num</code>, and <code>up.plot</code> visualizers.</p>
+                            </div>
+                            <div className="card">
+                                <h3>3. Workspace UI Slots</h3>
+                                <p>Contribute controls to the Extensions menu, icon-only toolbar, per-cell action bar, left sidebar panels, and bottom status bar using flat monochrome variables and Remix Icons.</p>
+                            </div>
+                            <div className="card">
+                                <h3>4. CLI Scaffolding</h3>
+                                <p>Run <code>upnote ext init acme-metrics --name "Acme Metrics"</code> to generate a ready-to-run manifest, entry script, and stylesheet under <code>.upnote/extensions/</code>.</p>
+                            </div>
+                        </div>
+                        <pre className="code-card"><code>{highlightCode(EXT_SDK_CODE, "js")}</code></pre>
+                    </section>
                 ) : route === "/reference" ? (
                     <section className="sec" style={{ borderBottom: "none" }}>
                         <h1>API Reference</h1>
@@ -223,17 +269,17 @@ export func App({ initialPath = "/" }) {
 
                         <section className="sec">
                             <h2>Browser Notebook Studio</h2>
-                            <p className="sec-sub">Launch <code>upnote serve</code> and open your browser to write idiomatic <code>up</code> cells, tune reactive widgets, and inspect sortable tables, monochrome plots, and per-cell profiling.</p>
+                            <p className="sec-sub">Launch <code>upnote serve</code> and open your browser to manage folders and notebooks, run cells with monotonic execution indices, inspect <code>up.data</code>, <code>up.num</code>, and <code>up.plot</code> outputs, and load third-party extensions.</p>
                             <div className="grid-2">
                                 <div className="card" style={{ padding: "14px" }}>
                                     <img className="studio-shot" src={`/assets/studio_analytics_${suffix}.png`} alt="upnote Browser Studio running Regional Revenue Analytics" />
-                                    <h3 style={{ marginTop: "12px" }}>Data Analytics Notebook</h3>
-                                    <p>Reactive range filters, receiver statistics, sortable tables, and revenue comparison charts.</p>
+                                    <h3 style={{ marginTop: "12px" }}>Data Analytics (up.data &amp; up.plot)</h3>
+                                    <p>Reactive range filters, receiver aggregations, sortable tables with inline magnitude bars, and monochrome revenue charts.</p>
                                 </div>
                                 <div className="card" style={{ padding: "14px" }}>
-                                    <img className="studio-shot" src={`/assets/studio_ml_${suffix}.png`} alt="upnote Browser Studio running Neural Training Monitor" />
-                                    <h3 style={{ marginTop: "12px" }}>Neural Training Monitor</h3>
-                                    <p>Learning rate and optimizer widgets driving live convergence curves and epoch metrics.</p>
+                                    <img className="studio-shot" src={`/assets/studio_tensor_${suffix}.png`} alt="upnote Browser Studio running Tensor and Matrix Lab" />
+                                    <h3 style={{ marginTop: "12px" }}>Tensor and Matrix Lab (up.num)</h3>
+                                    <p>4x4 monochrome covariance matrix heatmaps, 1D singular value spectra, and live L2 norm statistics.</p>
                                 </div>
                             </div>
                         </section>

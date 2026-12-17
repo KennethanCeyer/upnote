@@ -4,11 +4,11 @@ import os
 import json
 import bytes
 import math
-import model
-import dag
-import profiler
-import widgets
-import visualizers
+import { CellOutput, Notebook } from model
+import { buildNotebookDag } from dag
+import { buildNotebookProfile, formatDurationUs, formatMemoryBytes, profPadRight, profRepeat, renderProfileTimeline } from profiler
+import { encodeUptermWidgetOsc } from widgets
+import { encodeUptermOutputOsc, highlightUpAnsi } from visualizers
 
 ## Detect the best inline graphics protocol for the active terminal environment.
 ##

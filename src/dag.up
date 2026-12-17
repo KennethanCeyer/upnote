@@ -1,7 +1,7 @@
 # upnote: Reactive dependency graph analysis, cycle detection, parallel wave planner, and SHA-256 cache fingerprinting
 
 import crypto
-import model
+import { Cell, Notebook, isIdentChar, isIdentStart, jsonEscape, sliceBytes } from model
 
 ## Check whether an ASCII byte can start an identifier.
 ##

@@ -1,13 +1,13 @@
 # upnote: Interactive Light/Dark HTML, Markdown, runnable .up script, and rich upterm/terminal exporters
 
 import os
-import model
+import { Notebook, htmlEscape } from model
 import dag
-import profiler
-import widgets
-import visualizers
-import terminal
-import webui_assets
+import { buildNotebookProfile, formatDurationUs, formatMemoryBytes, renderProfileTimeline } from profiler
+import { WidgetRegistry } from widgets
+import { highlightUpHtml, renderCellOutputHtml } from visualizers
+import { renderRichTerminalNotebook } from terminal
+import { liveFontsCss, liveUpLightCss } from webui_assets
 
 ## Escape HTML special characters for safe DOM injection.
 ##

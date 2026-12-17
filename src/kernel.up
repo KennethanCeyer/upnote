@@ -5,9 +5,9 @@ import path
 import os
 import process
 import time
-import model
-import dag
-import profiler
+import { Cell, CellOutput, Notebook, WidgetSpec, noteJsonEscape } from model
+import { DagPlan, buildNotebookDag, buildSubDagWaves, computeCellFingerprints, dagSubstr, reactiveDownstream, transitiveUpstream } from dag
+import { buildNotebookProfile } from profiler
 
 ## Structured execution lifecycle event emitted by the kernel for SSE streaming and console telemetry.
 class KernelEvent {
@@ -486,7 +486,6 @@ func runNotebookWaves(nb: Notebook, plan: DagPlan, targetWaves: List<List<int>>,
     executed = 0
     cached = 0
     failed = 0
-    runSeq = 0
     evSeq = 0
     events = List<KernelEvent>()
 
@@ -513,7 +512,6 @@ func runNotebookWaves(nb: Notebook, plan: DagPlan, targetWaves: List<List<int>>,
                 continue
             }
             if c.kind == "control" && c.hasWidget {
-                c.execCount = runSeq + 1
                 c.wallUs = 0
                 c.compileUs = 0
                 c.execUs = 0
@@ -523,12 +521,12 @@ func runNotebookWaves(nb: Notebook, plan: DagPlan, targetWaves: List<List<int>>,
                 c.cacheHit = !force && c.contentHash == fps[idx] && len(c.contentHash) > 0
                 c.contentHash = fps[idx]
                 c.outputs = [CellOutput("text/plain", c.widget.label + " = " + c.widget.value)]
-                runSeq += 1
                 if c.cacheHit {
                     cached += 1
                     evSeq += 1
                     events.push(KernelEvent(evSeq, "cell_cached", c.id, wi, 0, "widget unchanged"))
                 } else {
+                    c.execCount = nb.nextExecCount()
                     executed += 1
                     evSeq += 1
                     events.push(KernelEvent(evSeq, "cell_done", c.id, wi, 0, c.widget.varName + " = " + c.widget.value))
@@ -557,7 +555,7 @@ func runNotebookWaves(nb: Notebook, plan: DagPlan, targetWaves: List<List<int>>,
                 binPath = path.join(tmpDir, "upnote_b_" + c.id + "_" + stamp + binExt)
                 outPath = path.join(tmpDir, "upnote_o_" + c.id + "_" + stamp + ".txt")
                 _ = file.writeAll(srcPath, src)
-                runSeq += 1
+                runSeq = nb.nextExecCount()
                 batchIndices.push(idx)
                 batchSrcPaths.push(srcPath)
                 batchBinPaths.push(binPath)

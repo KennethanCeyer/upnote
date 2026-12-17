@@ -2,13 +2,13 @@
 
 import os
 import process
-import model
-import dag
-import profiler
-import kernel
-import files
-import widgets
-import visualizers
+import { Cell, Notebook, writeNotebook } from model
+import { buildNotebookDag } from dag
+import { buildNotebookProfile, renderProfileTimeline } from profiler
+import { runNotebook, runReactiveWidget } from kernel
+import { listWorkspaceEntries } from files
+import { encodeUptermWidgetOsc, parseUptermEventLine } from widgets
+import { encodeUptermOutputOsc, highlightUpAnsi } from visualizers
 
 ## Stateful interactive notebook REPL session supporting cell-by-cell authoring, execution, file browsing, and upterm widget sync.
 class ReplSession {

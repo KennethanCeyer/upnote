@@ -2,14 +2,15 @@
 
 import file
 import os
-import model
-import dag
-import profiler
-import kernel
-import export
-import terminal
-import server
-import repl
+import { createStarterNotebook, parseIpynbJson, readNotebook, writeNotebook } from model
+import { buildNotebookDag, dagSubstr } from dag
+import { buildNotebookProfile, formatDurationUs, formatMemoryBytes, profileToJson, renderProfileTimeline } from profiler
+import { KernelEvent, RunSummary, runNotebook, runNotebookFresh, runReactiveFromCell, runReactiveWidget } from kernel
+import { exportHtml, exportMarkdown, exportUpScript } from export
+import { renderRichTerminalNotebook } from terminal
+import { serveNotebookSession } from server
+import { discoverWorkspaceExtensions, scaffoldExtension } from extensions
+import { ReplSession } from repl
 
 ## Return the current semantic version string of upnote.
 ##
@@ -35,6 +36,8 @@ Usage:
   upnote import <file.ipynb> [-o file.upnb]                     Convert Jupyter .ipynb to native .upnb
   upnote check <file.upnb>                                      Validate schema and reactive DAG
   upnote serve <file.upnb> [--port 8888] [--password p]         Launch uptrans live interactive webview server
+  upnote ext list [--root dir]                                  List discovered third-party studio extensions
+  upnote ext init <id> [--name "Title"] [--root dir]            Scaffold a third-party extension in .upnote/extensions
   upnote version                                                Print version
 """
 }
@@ -257,8 +260,52 @@ func runCli(args: List<str>) -> int {
             }
         }
         print("upnote serving " + args[1] + " at http://127.0.0.1:" + str(port))
-        _ = serveNotebookSecure(nb, rootDir, port, pw, tok, 0)
+        _ = serveNotebookSession(nb, args[1], rootDir, port, pw, tok, 0)
         return 0
+    }
+    if cmd == "ext" {
+        if len(args) < 2 {
+            print("upnote ext: expected subcommand (list | init)")
+            return 1
+        }
+        sub = args[1]
+        rootDir = "."
+        if sub == "list" {
+            i = 2
+            while i < len(args) {
+                if args[i] == "--root" && i + 1 < len(args) { rootDir = args[i + 1]; i += 2 }
+                else { i += 1 }
+            }
+            exts = discoverWorkspaceExtensions(rootDir)
+            if len(exts) == 0 {
+                print("no workspace extensions found under " + rootDir + "/.upnote/extensions")
+                return 0
+            }
+            for ei in range(len(exts)) {
+                ex = exts[ei]
+                print(ex.id + " (" + ex.version + ", " + ex.source + ") - " + ex.name + ": " + ex.description)
+            }
+            return 0
+        }
+        if sub == "init" {
+            if len(args) < 3 {
+                print("upnote ext init: missing extension id")
+                return 1
+            }
+            extId = args[2]
+            extName = extId
+            i = 3
+            while i < len(args) {
+                if args[i] == "--name" && i + 1 < len(args) { extName = args[i + 1]; i += 2 }
+                else if args[i] == "--root" && i + 1 < len(args) { rootDir = args[i + 1]; i += 2 }
+                else { i += 1 }
+            }
+            dir = scaffoldExtension(rootDir, extId, extName)
+            print("scaffolded extension at " + dir)
+            return 0
+        }
+        print("upnote ext: unknown subcommand '" + sub + "'")
+        return 1
     }
     print("upnote: unknown command '" + cmd + "'")
     return 1

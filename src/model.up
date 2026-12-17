@@ -109,6 +109,7 @@ class WidgetSpec {
 class Cell {
     id: str
     kind: str
+    language: str
     source: str
     execCount: int
     durationMs: int
@@ -134,6 +135,7 @@ class Cell {
     func init(id: str, kind: str, source: str) {
         this.id = id
         this.kind = kind
+        this.language = "up"
         this.source = source
         this.execCount = 0
         this.durationMs = 0
@@ -188,6 +190,7 @@ class Notebook {
     title: str
     author: str
     language: str
+    execSeq: int
     cells: List<Cell>
 
     ## Construct a Notebook document.
@@ -198,7 +201,34 @@ class Notebook {
         this.title = title
         this.author = author
         this.language = "up"
+        this.execSeq = 0
         this.cells = List<Cell>()
+    }
+
+    ## Advance and return the session-wide monotonic cell execution index.
+    ##
+    ## @return Next 1-based execution count integer.
+    func nextExecCount() -> int {
+        this.execSeq += 1
+        return this.execSeq
+    }
+
+    ## Clear outputs, reset execution counters, and invalidate cache hashes across all cells.
+    func clearOutputs() -> nil {
+        this.execSeq = 0
+        for i in range(len(this.cells)) {
+            c = this.cells[i]
+            c.outputs = List<CellOutput>()
+            c.execCount = 0
+            c.durationMs = 0
+            c.wallUs = 0
+            c.compileUs = 0
+            c.execUs = 0
+            c.cpuUs = 0
+            c.cacheHit = false
+            c.contentHash = ""
+            c.status = "idle"
+        }
     }
 
     ## Append a cell to the notebook.
@@ -347,11 +377,11 @@ class Notebook {
     ## @return JSON string representing the full notebook document.
     func toUpnbJson() -> str {
         sb = StrBuf()
-        sb.append("{\"format\":\"upnote/1\",\"title\":\"" + noteJsonEscape(this.title) + "\",\"author\":\"" + noteJsonEscape(this.author) + "\",\"language\":\"" + noteJsonEscape(this.language) + "\",\"cells\":[")
+        sb.append("{\"format\":\"upnote/1\",\"title\":\"" + noteJsonEscape(this.title) + "\",\"author\":\"" + noteJsonEscape(this.author) + "\",\"language\":\"" + noteJsonEscape(this.language) + "\",\"execSeq\":" + str(this.execSeq) + ",\"cells\":[")
         for i in range(len(this.cells)) {
             if i > 0 { sb.append(",") }
             c = this.cells[i]
-            sb.append("{\"id\":\"" + noteJsonEscape(c.id) + "\",\"kind\":\"" + noteJsonEscape(c.kind) + "\",\"source\":\"" + noteJsonEscape(c.source) + "\",\"execCount\":" + str(c.execCount) + ",\"durationMs\":" + str(c.durationMs) + ",\"wallUs\":" + str(c.wallUs) + ",\"compileUs\":" + str(c.compileUs) + ",\"execUs\":" + str(c.execUs) + ",\"cpuUs\":" + str(c.cpuUs) + ",\"peakRssBytes\":" + str(c.peakRssBytes) + ",\"allocCount\":" + str(c.allocCount) + ",\"waveIndex\":" + str(c.waveIndex) + ",\"cacheHit\":" + str(c.cacheHit) + ",\"contentHash\":\"" + noteJsonEscape(c.contentHash) + "\",\"status\":\"" + noteJsonEscape(c.status) + "\",\"outputs\":[")
+            sb.append("{\"id\":\"" + noteJsonEscape(c.id) + "\",\"kind\":\"" + noteJsonEscape(c.kind) + "\",\"language\":\"" + noteJsonEscape(c.language) + "\",\"source\":\"" + noteJsonEscape(c.source) + "\",\"execCount\":" + str(c.execCount) + ",\"durationMs\":" + str(c.durationMs) + ",\"wallUs\":" + str(c.wallUs) + ",\"compileUs\":" + str(c.compileUs) + ",\"execUs\":" + str(c.execUs) + ",\"cpuUs\":" + str(c.cpuUs) + ",\"peakRssBytes\":" + str(c.peakRssBytes) + ",\"allocCount\":" + str(c.allocCount) + ",\"waveIndex\":" + str(c.waveIndex) + ",\"cacheHit\":" + str(c.cacheHit) + ",\"contentHash\":\"" + noteJsonEscape(c.contentHash) + "\",\"status\":\"" + noteJsonEscape(c.status) + "\",\"outputs\":[")
             for oi in range(len(c.outputs)) {
                 if oi > 0 { sb.append(",") }
                 o = c.outputs[oi]
@@ -485,6 +515,7 @@ func parseUpnbJson(text: str) -> Notebook {
     if doc.has("author") && doc.get("author").kind() == "string" { author = doc.get("author").asStr() }
     nb = Notebook(title, author)
     if doc.has("language") && doc.get("language").kind() == "string" { nb.language = doc.get("language").asStr() }
+    if doc.has("execSeq") && doc.get("execSeq").kind() == "int" { nb.execSeq = doc.get("execSeq").asInt() }
     if doc.has("cells") && doc.get("cells").kind() == "array" {
         arr = doc.get("cells")
         for i in range(arr.len()) {
@@ -496,7 +527,11 @@ func parseUpnbJson(text: str) -> Notebook {
             if jc.has("kind") && jc.get("kind").kind() == "string" { ckind = jc.get("kind").asStr() }
             if jc.has("source") && jc.get("source").kind() == "string" { csrc = jc.get("source").asStr() }
             cell = Cell(cid, ckind, csrc)
-            if jc.has("execCount") && jc.get("execCount").kind() == "int" { cell.execCount = jc.get("execCount").asInt() }
+            if jc.has("language") && jc.get("language").kind() == "string" { cell.language = jc.get("language").asStr() }
+            if jc.has("execCount") && jc.get("execCount").kind() == "int" {
+                cell.execCount = jc.get("execCount").asInt()
+                if cell.execCount > nb.execSeq { nb.execSeq = cell.execCount }
+            }
             if jc.has("durationMs") && jc.get("durationMs").kind() == "int" { cell.durationMs = jc.get("durationMs").asInt() }
             if jc.has("wallUs") && jc.get("wallUs").kind() == "int" { cell.wallUs = jc.get("wallUs").asInt() }
             if jc.has("compileUs") && jc.get("compileUs").kind() == "int" { cell.compileUs = jc.get("compileUs").asInt() }

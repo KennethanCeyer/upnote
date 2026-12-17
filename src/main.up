@@ -1,7 +1,7 @@
 # upnote: Native CLI executable entry point
 
 import os
-import cli
+import { runCli } from cli
 
 ## Executable main entry point forwarding OS arguments to runCli.
 func main() {

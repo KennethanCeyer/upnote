@@ -78,7 +78,13 @@ const MODULE_META = [
     "id": "files",
     "file": "files.up",
     "title": "Workspace File Explorer",
-    "summary": "Path-traversal-safe directory listing, file reading, and file persistence for notebook workspaces."
+    "summary": "Path-traversal-safe directory listing, folder and notebook creation, renaming, deletion, and file persistence for notebook workspaces."
+  },
+  {
+    "id": "extensions",
+    "file": "extensions.up",
+    "title": "Third-Party Extension Host",
+    "summary": "Workspace extension discovery, manifest validation, static asset serving, and CLI scaffolding."
   },
   {
     "id": "widgets",

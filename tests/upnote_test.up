@@ -4,20 +4,21 @@ import file
 import path
 import net
 import time
-import model
-import dag
-import profiler
-import kernel
-import terminal
-import export
-import webui_assets
-import server
-import cli
-import auth
-import files
-import widgets
-import visualizers
-import repl
+import { Cell, CellOutput, Notebook, WidgetSpec, createStarterNotebook, findIndexById, htmlEscape, isIdentStart, isUpKeyword, jsonEscape, parseIpynbJson, parseUpnbJson, readNotebook, writeNotebook } from model
+import { buildNotebookDag, dagToJson, reactiveDownstream, transitiveUpstream } from dag
+import { buildNotebookProfile, formatMemoryBytes, profileToJson, renderProfileTimeline } from profiler
+import { executeCodeCell, parseRichOutputs, runNotebook, runNotebookFresh, runReactiveFromCell, runReactiveWidget, runSingleCell, widgetDeclLine } from kernel
+import { detectTerminalProtocol, encodeIterm2Osc1337, encodeKittyBase64, encodeSixelWaveform, renderAudioWaveformBars, renderBrailleChart, renderRichTerminalNotebook, renderTerminalAudioOutput, renderTerminalCellOutput, renderTerminalImageOutput, renderTerminalPlotJson, renderTerminalTableJson } from terminal
+import { exportHtml, exportMarkdown, exportUpScript, renderTerminalNotebook } from export
+import { liveFontsCss, liveWebUiCss, liveWebUiJs } from webui_assets
+import { NoteServerContext, handleRawHttp, routeNoteContext, routeNoteRequest, serveNotebookFile } from server
+import { runCli, upnoteHelpText, upnoteVersion } from cli
+import { AuthConfig, extractAuthToken } from auth
+import { createWorkspaceDir, createWorkspaceNotebook, deleteWorkspaceEntry, isSafeWorkspaceRelPath, listWorkspaceEntries, listWorkspaceJson, readWorkspaceFile, renameWorkspaceEntry, writeWorkspaceFile } from files
+import { discoverWorkspaceExtensions, extensionsToJson, isSafeExtensionId, parseExtensionManifest, readExtensionAsset, scaffoldExtension } from extensions
+import { WidgetRegistry, buttonWidget, encodeUptermWidgetOsc, parseUptermEventLine, rangeWidget, selectWidget, sliderWidget, toggleWidget } from widgets
+import { encodeUptermOutputOsc, highlightUpAnsi, highlightUpHtml, renderCellOutputHtml } from visualizers
+import { ReplSession } from repl
 
 test "model: notebook creation, widgets, .upnb roundtrip, and .ipynb export" {
     assertEq(upnoteVersion(), "0.2.0")
@@ -619,4 +620,90 @@ test "terminal protocols (kitty, iterm2, sixel, upterm, unicode), uptrans webvie
         gipy = parseIpynbJson(gnb.toIpynbJson())
         assertEq(len(gipy.cells), len(gnb.cells))
     }
+}
+
+test "studio workspace CRUD, monotonic execution counts, and third-party extensions" {
+    # 1. Monotonic execution indices & clearOutputs
+    nb = createStarterNotebook("Studio Session")
+    s1 = runNotebook(nb)
+    assertEq(s1.cellsFailed, 0)
+    assertEq(nb.cells[1].execCount, 1)
+    assertEq(nb.cells[2].execCount, 2)
+    assertEq(nb.execSeq, 2)
+    s2 = runSingleCell(nb, "c3")
+    assertEq(s2.cellsFailed, 0)
+    assertEq(nb.cells[2].execCount, 3)
+    assertEq(nb.execSeq, 3)
+    nb.clearOutputs()
+    assertEq(nb.execSeq, 0)
+    assertEq(nb.cells[2].execCount, 0)
+    assertEq(len(nb.cells[2].outputs), 0)
+
+    # 2. Safe workspace directory/notebook CRUD via server routes
+    wsRoot = path.join(file.tempDir(), "upnote_ws_crud_" + str(time.nowNs()))
+    _ = file.mkdirAll(wsRoot)
+    ctx = NoteServerContext(nb, wsRoot, AuthConfig("", ""))
+
+    assertEq(routeNoteContext(ctx, "POST", "/api/dirs/create", "", "{\"path\":\"research\"}").statusCode, 200)
+    assertEq(routeNoteContext(ctx, "POST", "/api/dirs/create", "", "{\"path\":\"../escape\"}").statusCode, 400)
+    cr = routeNoteContext(ctx, "POST", "/api/files/create", "", "{\"path\":\"research/exp1\",\"kind\":\"notebook\",\"title\":\"Experiment 1\",\"open\":true}")
+    assertEq(cr.statusCode, 200)
+    assert(cr.body.contains("research/exp1.upnb"))
+    assertEq(ctx.nb.title, "Experiment 1")
+    assertEq(ctx.activePath, "research/exp1.upnb")
+
+    # Meta title update, save, open, session, clear, rename, delete
+    assertEq(routeNoteContext(ctx, "POST", "/api/notebook/meta", "", "{\"title\":\"Experiment 1 Revised\"}").statusCode, 200)
+    assertEq(ctx.nb.title, "Experiment 1 Revised")
+    assertEq(routeNoteContext(ctx, "POST", "/api/notebook/save", "", "{}").statusCode, 200)
+    sessResp = routeNoteContext(ctx, "GET", "/api/session", "", "")
+    assertEq(sessResp.statusCode, 200)
+    assert(sessResp.body.contains("Experiment 1 Revised"))
+    assertEq(routeNoteContext(ctx, "POST", "/api/notebook/open", "", "{\"path\":\"research/exp1.upnb\"}").statusCode, 200)
+    assertEq(routeNoteContext(ctx, "POST", "/api/notebook/clear", "", "{}").statusCode, 200)
+    assertEq(routeNoteContext(ctx, "POST", "/api/files/rename", "", "{\"oldPath\":\"research/exp1.upnb\",\"newPath\":\"research/exp1_renamed.upnb\"}").statusCode, 200)
+    assertEq(ctx.activePath, "research/exp1_renamed.upnb")
+
+    # Directory listing sorts folders first
+    assertEq(routeNoteContext(ctx, "POST", "/api/files/create", "", "{\"path\":\"alpha.txt\",\"kind\":\"file\",\"content\":\"hi\"}").statusCode, 200)
+    entries = listWorkspaceEntries(wsRoot, "")
+    assert(len(entries) >= 2)
+    assert(entries[0].isDir)
+    assertEq(entries[0].name, "research")
+
+    assertEq(routeNoteContext(ctx, "POST", "/api/files/delete", "", "{\"path\":\"alpha.txt\"}").statusCode, 200)
+    assertEq(routeNoteContext(ctx, "POST", "/api/files/delete", "", "{\"path\":\"research/exp1_renamed.upnb\"}").statusCode, 200)
+    assertEq(routeNoteContext(ctx, "POST", "/api/files/delete", "", "{\"path\":\"missing.upnb\"}").statusCode, 404)
+
+    # 3. Third-party extensions discovery, asset serving, traversal blocking, and CLI scaffolding
+    assert(isSafeExtensionId("acme.pack"))
+    assert(!isSafeExtensionId("../bad"))
+    assert(!isSafeExtensionId("a/b"))
+
+    repoExts = discoverWorkspaceExtensions(".")
+    assert(len(repoExts) >= 1)
+    assert(extensionsToJson(repoExts).contains("upnote.example-metrics-pack"))
+    exAsset = readExtensionAsset(".", "upnote.example-metrics-pack", "index.js")
+    assert(exAsset.contains("registerSyntaxHighlighter"))
+    assert(exAsset.contains("registerMimeRenderer"))
+    assert(exAsset.contains("registerToolbarAction"))
+
+    # Scaffold a brand new 3rd-party extension in temp workspace via CLI and serve via HTTP
+    assertEq(runCli(["ext", "init", "acme-sql", "--name", "Acme SQL", "--root", wsRoot]), 0)
+    assertEq(runCli(["ext", "list", "--root", wsRoot]), 0)
+    assertEq(runCli(["ext"]), 1)
+    assertEq(runCli(["ext", "unknown"]), 1)
+
+    extListResp = routeNoteContext(ctx, "GET", "/api/extensions", "", "")
+    assertEq(extListResp.statusCode, 200)
+    assert(extListResp.body.contains("acme-sql"))
+    jsResp = routeNoteContext(ctx, "GET", "/extensions/acme-sql/index.js", "", "")
+    assertEq(jsResp.statusCode, 200)
+    assert(jsResp.contentType.contains("javascript"))
+    assert(jsResp.body.contains("window.UpNote.extensions.register"))
+    cssResp = routeNoteContext(ctx, "GET", "/extensions/acme-sql/style.css", "", "")
+    assertEq(cssResp.statusCode, 200)
+    assert(cssResp.contentType.contains("css"))
+    assertEq(routeNoteContext(ctx, "GET", "/extensions/acme-sql/../secret.txt", "", "").statusCode, 404)
+    assertEq(routeNoteContext(ctx, "GET", "/extensions/missing/index.js", "", "").statusCode, 404)
 }

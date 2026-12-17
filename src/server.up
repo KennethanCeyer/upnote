@@ -1,19 +1,21 @@
-# upnote: Secure HTTP notebook server with uptrans-compiled live webview, SSE streaming, profiling, file explorer, console, and REST API
+# upnote: Secure HTTP notebook server with uptrans-compiled live webview, SSE streaming, profiling, file explorer CRUD, extensions host, console, and REST API
 
 import net
 import json
 import os
 import time
-import model
-import dag
-import profiler
-import kernel
-import export
-import auth
-import files
-import widgets
-import repl
-import webui_assets
+import path
+import { Cell, Notebook, htmlEscape, jsonEscape, noteJsonEscape, parseIpynbJson, parseUpnbJson, parseWidgetJson, readNotebook } from model
+import { buildNotebookDag, dagToJson } from dag
+import { buildNotebookProfile, profileToJson } from profiler
+import { KernelEvent, RunSummary, runNotebook, runNotebookFresh, runReactiveFromCell, runReactiveWidget, runSingleCell } from kernel
+import { exportHtml, exportMarkdown, exportUpScript } from export
+import { AuthConfig, extractAuthToken } from auth
+import { createWorkspaceDir, createWorkspaceNotebook, deleteWorkspaceEntry, isSafeWorkspaceRelPath, listWorkspaceJson, readWorkspaceFile, renameWorkspaceEntry, writeWorkspaceFile } from files
+import { discoverWorkspaceExtensions, extensionsToJson, readExtensionAsset } from extensions
+import { WidgetRegistry, sliderWidget } from widgets
+import { ReplSession } from repl
+import { liveFontsCss, liveWebUiCss, liveWebUiJs } from webui_assets
 
 ## HTTP response tuple produced by the upnote request router.
 class NoteHttpResponse {
@@ -54,9 +56,10 @@ class NoteHttpResponse {
     }
 }
 
-## Server runtime context holding the active Notebook, workspace root, auth policy, widget registry, and streaming event log.
+## Server runtime context holding the active Notebook, active workspace path, workspace root, auth policy, widget registry, and streaming event log.
 class NoteServerContext {
     nb: Notebook
+    activePath: str
     rootDir: str
     auth: AuthConfig
     widgets: WidgetRegistry
@@ -71,6 +74,7 @@ class NoteServerContext {
     ## @param auth Authentication configuration (password and/or bearer token).
     func init(nb: Notebook, rootDir: str, auth: AuthConfig) {
         this.nb = nb
+        this.activePath = ""
         this.rootDir = rootDir
         this.auth = auth
         this.widgets = WidgetRegistry()
@@ -114,13 +118,34 @@ func eventsToJsonArray(evs: List<KernelEvent>) -> str {
     return sb.str()
 }
 
+## Decode minimal percent-encoded query path characters (%2F, %20) for workspace directory requests.
+##
+## @param raw Raw query value string.
+## @return Decoded path string.
+func decodeSimpleQuery(raw: str) -> str {
+    return raw.replace("%2F", "/").replace("%2f", "/").replace("%20", " ")
+}
+
+## Resolve HTTP Content-Type for a third-party extension asset file.
+##
+## @param assetPath Extension-relative file path.
+## @return MIME Content-Type header string.
+func extensionAssetContentType(assetPath: str) -> str {
+    low = assetPath.toLower()
+    if low.endsWith(".js") || low.endsWith(".mjs") { return "application/javascript; charset=utf-8" }
+    if low.endsWith(".css") { return "text/css; charset=utf-8" }
+    if low.endsWith(".json") { return "application/json; charset=utf-8" }
+    if low.endsWith(".svg") { return "image/svg+xml" }
+    return "text/plain; charset=utf-8"
+}
+
 ## Build the HTML shell for the uptrans-compiled live interactive Notebook Studio webview served at "/".
 ##
 ## @param ctx Active NoteServerContext.
 ## @return Complete HTML shell loading Gilroy fonts, UpLight CSS, and /assets/upnote-app.js.
 func renderLiveNotebookAppHtml(ctx: NoteServerContext) -> str {
     return """<!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="light">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
@@ -143,69 +168,192 @@ func renderLiveNotebookAppHtml(ctx: NoteServerContext) -> str {
     <div id="authErr" style="font-size:12px;color:var(--danger)"></div>
   </div>
 </div>
-<header class="topbar">
-  <div class="brand">
-    <span class="brand-mark"><i class="ri-booklet-line"></i> upnote</span>
-    <span class="brand-sep"></span>
-    <span class="nb-title" id="nbTitle">""" + ctx.nb.title.htmlEscape() + """</span>
-    <span class="status-pill" id="statusMsg">Connecting...</span>
-  </div>
-  <div class="toolbar">
-    <div class="tab-group">
-      <button class="tab-btn active" id="tab-cells" onclick="window.upnoteSwitchTab('cells')"><i class="ri-file-code-line"></i> Notebook</button>
-      <button class="tab-btn" id="tab-profile" onclick="window.upnoteSwitchTab('profile')"><i class="ri-pulse-line"></i> Profile</button>
-      <button class="tab-btn" id="tab-dag" onclick="window.upnoteSwitchTab('dag')"><i class="ri-git-branch-line"></i> DAG</button>
+
+<header class="studio-chrome">
+  <div class="menubar-row">
+    <div class="menubar-left">
+      <button type="button" class="icon-btn" title="Toggle Explorer" onclick="window.upnoteToggleSidebar()"><i class="ri-side-bar-line"></i></button>
+      <span class="brand-mark"><i class="ri-booklet-line"></i> upnote</span>
+      <span class="bar-sep"></span>
+      <input id="nbTitleInput" class="nb-title-input" type="text" value=\"""" + ctx.nb.title.htmlEscape() + """\" aria-label="Notebook title" title="Click to rename notebook title" onchange="window.upnoteRenameTitle(this.value)" onkeydown="if(event.key==='Enter'){this.blur()}" />
+      <span class="nb-path-tag" id="nbFilePath">""" + ctx.activePath.htmlEscape() + """</span>
+      <nav class="menubar" id="menuBar" aria-label="Notebook Menu">
+        <div class="menu-wrap">
+          <button type="button" class="menu-trigger" onclick="window.upnoteToggleMenu('file', event)">File</button>
+          <div class="menu-drop" id="menu-file">
+            <button type="button" class="menu-item" onclick="window.upnoteBeginCreate('notebook')"><i class="ri-file-add-line"></i><span>New Notebook</span><kbd>Ctrl+Alt+N</kbd></button>
+            <button type="button" class="menu-item" onclick="window.upnoteBeginCreate('folder')"><i class="ri-folder-add-line"></i><span>New Folder</span></button>
+            <div class="menu-sep"></div>
+            <button type="button" class="menu-item" onclick="window.upnoteSaveNotebook()"><i class="ri-save-3-line"></i><span>Save Notebook</span><kbd>Ctrl+S</kbd></button>
+            <div class="menu-sep"></div>
+            <a class="menu-item" href="/api/export/html" target="_blank"><i class="ri-html5-line"></i><span>Export HTML</span></a>
+            <a class="menu-item" href="/api/export/md" target="_blank"><i class="ri-markdown-line"></i><span>Export Markdown</span></a>
+            <a class="menu-item" href="/api/export/up" target="_blank"><i class="ri-code-line"></i><span>Export .up Script</span></a>
+            <a class="menu-item" href="/api/export/ipynb" target="_blank"><i class="ri-file-transfer-line"></i><span>Export Jupyter .ipynb</span></a>
+          </div>
+        </div>
+        <div class="menu-wrap">
+          <button type="button" class="menu-trigger" onclick="window.upnoteToggleMenu('edit', event)">Edit</button>
+          <div class="menu-drop" id="menu-edit">
+            <button type="button" class="menu-item" onclick="window.upnoteAddCell('code')"><i class="ri-code-s-slash-line"></i><span>Insert Code Cell</span></button>
+            <button type="button" class="menu-item" onclick="window.upnoteAddCell('markdown')"><i class="ri-markdown-line"></i><span>Insert Markdown Cell</span></button>
+            <button type="button" class="menu-item" onclick="window.upnoteAddCell('control')"><i class="ri-equalizer-line"></i><span>Insert Control Cell</span></button>
+            <div class="menu-sep"></div>
+            <button type="button" class="menu-item" onclick="window.upnoteClearOutputs()"><i class="ri-eraser-line"></i><span>Clear All Outputs</span></button>
+          </div>
+        </div>
+        <div class="menu-wrap">
+          <button type="button" class="menu-trigger" onclick="window.upnoteToggleMenu('view', event)">View</button>
+          <div class="menu-drop" id="menu-view">
+            <button type="button" class="menu-item" onclick="window.upnoteSwitchTab('cells')"><i class="ri-layout-row-line"></i><span>Notebook Cells</span></button>
+            <button type="button" class="menu-item" onclick="window.upnoteSwitchTab('profile')"><i class="ri-pulse-line"></i><span>Execution Profiler</span></button>
+            <button type="button" class="menu-item" onclick="window.upnoteSwitchTab('dag')"><i class="ri-git-branch-line"></i><span>Reactive DAG</span></button>
+            <button type="button" class="menu-item" onclick="window.upnoteSwitchTab('extensions')"><i class="ri-puzzle-line"></i><span>Extensions</span></button>
+            <div class="menu-sep"></div>
+            <button type="button" class="menu-item" onclick="window.upnoteToggleSidebar()"><i class="ri-side-bar-line"></i><span>Toggle Sidebar</span></button>
+            <button type="button" class="menu-item" onclick="window.upnoteToggleConsole()"><i class="ri-terminal-box-line"></i><span>Toggle Console</span></button>
+            <button type="button" class="menu-item" onclick="window.upnoteToggleTheme()"><i class="ri-contrast-2-line"></i><span>Switch Light / Dark</span></button>
+          </div>
+        </div>
+        <div class="menu-wrap">
+          <button type="button" class="menu-trigger" onclick="window.upnoteToggleMenu('run', event)">Run</button>
+          <div class="menu-drop" id="menu-run">
+            <button type="button" class="menu-item" onclick="window.upnoteRunSelected()"><i class="ri-play-fill"></i><span>Run Selected Cell</span><kbd>Shift+Enter</kbd></button>
+            <button type="button" class="menu-item" onclick="window.upnoteRunAll(false)"><i class="ri-play-list-2-line"></i><span>Run All Waves</span></button>
+            <button type="button" class="menu-item" onclick="window.upnoteRunAll(true)"><i class="ri-restart-line"></i><span>Re-run All (No Cache)</span></button>
+          </div>
+        </div>
+        <div class="menu-wrap">
+          <button type="button" class="menu-trigger" onclick="window.upnoteToggleMenu('kernel', event)">Kernel</button>
+          <div class="menu-drop" id="menu-kernel">
+            <button type="button" class="menu-item" onclick="window.upnoteClearOutputs()"><i class="ri-eraser-line"></i><span>Reset Execution State</span></button>
+            <button type="button" class="menu-item" onclick="window.upnoteSwitchTab('profile')"><i class="ri-pulse-line"></i><span>Inspect Latency &amp; RSS</span></button>
+            <button type="button" class="menu-item" onclick="window.upnoteSwitchTab('dag')"><i class="ri-git-branch-line"></i><span>Inspect Reactive DAG</span></button>
+          </div>
+        </div>
+        <div class="menu-wrap">
+          <button type="button" class="menu-trigger" onclick="window.upnoteToggleMenu('extensions', event)">Extensions</button>
+          <div class="menu-drop" id="menu-extensions">
+            <button type="button" class="menu-item" onclick="window.upnoteSwitchTab('extensions')"><i class="ri-puzzle-line"></i><span>Manage Extensions</span></button>
+            <button type="button" class="menu-item" onclick="window.upnoteReloadExtensions()"><i class="ri-refresh-line"></i><span>Reload Workspace Extensions</span></button>
+            <div class="menu-sep" id="extMenuSep" style="display:none"></div>
+            <div id="extMenuSlot"></div>
+          </div>
+        </div>
+      </nav>
     </div>
-    <button class="btn" onclick="window.upnoteAddCell('code')"><i class="ri-add-line"></i> Code</button>
-    <button class="btn" onclick="window.upnoteAddCell('markdown')"><i class="ri-add-line"></i> Markdown</button>
-    <button class="btn" onclick="window.upnoteAddCell('control')"><i class="ri-sliders-line"></i> Control</button>
-    <button class="btn btn-primary" onclick="window.upnoteRunAll(false)"><i class="ri-play-fill"></i> Run All</button>
-    <button class="btn" onclick="window.upnoteRunAll(true)" title="Fresh run without cache"><i class="ri-refresh-line"></i></button>
-    <a class="btn" href="/api/export/html" target="_blank"><i class="ri-download-line"></i> HTML</a>
-    <a class="btn" href="/api/export/ipynb" target="_blank">.ipynb</a>
-    <button class="btn" onclick="window.upnoteToggleTheme()" aria-label="Toggle theme"><i id="themeIcon" class="ri-sun-line"></i></button>
+    <div class="menubar-right">
+      <span class="kernel-indicator"><span class="kernel-dot" id="kernelDot"></span><span id="statusMsg">Idle</span></span>
+      <button type="button" class="icon-btn" onclick="window.upnoteToggleTheme()" title="Switch Light / Dark theme" aria-label="Toggle theme"><i id="themeIcon" class="ri-moon-line"></i></button>
+    </div>
+  </div>
+
+  <div class="icon-toolbar" role="toolbar" aria-label="Notebook actions">
+    <div class="tb-group">
+      <button type="button" class="icon-btn" title="Save Notebook (Ctrl+S)" onclick="window.upnoteSaveNotebook()"><i class="ri-save-3-line"></i></button>
+      <span class="tb-sep"></span>
+      <button type="button" class="icon-btn" title="Add Code Cell" onclick="window.upnoteAddCell('code')"><i class="ri-code-s-slash-line"></i></button>
+      <button type="button" class="icon-btn" title="Add Markdown Cell" onclick="window.upnoteAddCell('markdown')"><i class="ri-markdown-line"></i></button>
+      <button type="button" class="icon-btn" title="Add Control Widget Cell" onclick="window.upnoteAddCell('control')"><i class="ri-equalizer-line"></i></button>
+      <span class="tb-sep"></span>
+      <button type="button" class="icon-btn icon-btn-ink" title="Run Selected Cell (Shift+Enter)" onclick="window.upnoteRunSelected()"><i class="ri-play-fill"></i></button>
+      <button type="button" class="icon-btn" title="Run All Cells (DAG Waves)" onclick="window.upnoteRunAll(false)"><i class="ri-play-list-2-line"></i></button>
+      <button type="button" class="icon-btn" title="Fresh Re-run Without Cache" onclick="window.upnoteRunAll(true)"><i class="ri-restart-line"></i></button>
+      <button type="button" class="icon-btn" title="Clear All Outputs" onclick="window.upnoteClearOutputs()"><i class="ri-eraser-line"></i></button>
+      <span class="tb-sep" id="extToolbarSep" style="display:none"></span>
+      <div class="tb-ext-slot" id="extToolbarSlot"></div>
+    </div>
+    <div class="view-tabs" role="tablist">
+      <button type="button" class="view-tab active" id="tab-cells" title="Notebook Cells" onclick="window.upnoteSwitchTab('cells')"><i class="ri-layout-row-line"></i><span>Cells</span></button>
+      <button type="button" class="view-tab" id="tab-profile" title="Execution Profiler" onclick="window.upnoteSwitchTab('profile')"><i class="ri-pulse-line"></i><span>Profile</span></button>
+      <button type="button" class="view-tab" id="tab-dag" title="Reactive DAG" onclick="window.upnoteSwitchTab('dag')"><i class="ri-git-branch-line"></i><span>DAG</span></button>
+      <button type="button" class="view-tab" id="tab-extensions" title="Extensions" onclick="window.upnoteSwitchTab('extensions')"><i class="ri-puzzle-line"></i><span>Extensions</span></button>
+    </div>
   </div>
 </header>
-<div class="shell">
-  <aside class="sidebar">
-    <div>
-      <div class="side-hdr"><i class="ri-folder-line"></i> Workspace</div>
-      <div id="fileList"></div>
+
+<div class="shell" id="studioShell">
+  <aside class="sidebar" id="studioSidebar">
+    <div class="side-section">
+      <div class="side-hdr">
+        <span class="side-title"><i class="ri-folder-3-line"></i> Explorer</span>
+        <div class="side-actions">
+          <button type="button" class="icon-btn-sm" title="New Notebook (.upnb)" onclick="window.upnoteBeginCreate('notebook')"><i class="ri-file-add-line"></i></button>
+          <button type="button" class="icon-btn-sm" title="New Folder" onclick="window.upnoteBeginCreate('folder')"><i class="ri-folder-add-line"></i></button>
+          <button type="button" class="icon-btn-sm" title="Refresh Workspace" onclick="window.upnoteRefreshExplorer()"><i class="ri-refresh-line"></i></button>
+        </div>
+      </div>
+      <div class="explorer-target" id="explorerTarget" style="display:none"></div>
+      <div class="explorer-create" id="explorerCreateBar" style="display:none">
+        <div class="explorer-create-label" id="explorerCreateLabel">New Notebook</div>
+        <div class="explorer-create-row">
+          <input type="text" id="explorerCreateInput" placeholder="analysis.upnb" onkeydown="window.upnoteCreateKey(event)" />
+          <button type="button" class="icon-btn-sm" title="Create" onclick="window.upnoteCommitCreate()"><i class="ri-check-line"></i></button>
+          <button type="button" class="icon-btn-sm" title="Cancel" onclick="window.upnoteCancelCreate()"><i class="ri-close-line"></i></button>
+        </div>
+      </div>
+      <div class="file-tree" id="fileList"></div>
     </div>
-    <div>
-      <div class="side-hdr"><i class="ri-pulse-line"></i> Kernel Stream</div>
+
+    <div id="extSidebarPanels"></div>
+
+    <div class="side-section side-stream">
+      <div class="side-hdr">
+        <span class="side-title"><i class="ri-pulse-line"></i> Kernel Stream</span>
+      </div>
       <div class="stream-feed" id="streamFeed"></div>
     </div>
   </aside>
+
   <main class="main">
     <div class="workspace-scroll">
       <div class="notebook-container">
         <section id="cellList"></section>
         <section id="profilePanel" style="display:none"></section>
         <section id="dagPanel" style="display:none"></section>
+        <section id="extensionsPanel" style="display:none"></section>
       </div>
     </div>
-    <section class="console">
-      <div class="console-hdr"><span><i class="ri-terminal-box-line"></i> Console</span><span>Shift+Enter runs cell</span></div>
+    <section class="console" id="consolePane">
+      <div class="console-hdr">
+        <span><i class="ri-terminal-box-line"></i> Console</span>
+        <div class="console-hdr-right">
+          <span class="console-hint">Shift+Enter runs cell</span>
+          <button type="button" class="icon-btn-sm" title="Hide Console" onclick="window.upnoteToggleConsole()"><i class="ri-subtract-line"></i></button>
+        </div>
+      </div>
       <pre class="console-out" id="consoleOut">upnote kernel ready. Try :dag, :profile, :cells, :ls, or enter up expressions.</pre>
       <div class="console-in">
         <input id="consoleIn" placeholder="upnote> :dag | :profile | :cells | :widget var val | :ls" onkeydown="if(event.key==='Enter')window.upnoteRunConsole()" />
-        <button class="btn" style="border:none;border-left:1px solid var(--border);border-radius:0" onclick="window.upnoteRunConsole()">Run</button>
+        <button type="button" class="icon-btn" title="Run command" onclick="window.upnoteRunConsole()"><i class="ri-corner-down-left-line"></i></button>
       </div>
     </section>
   </main>
 </div>
+
+<footer class="statusbar">
+  <div class="sb-left">
+    <span id="sbKernel">up 0.3 kernel</span>
+    <span class="sb-sep"></span>
+    <span id="sbStats">0 cells</span>
+  </div>
+  <div class="sb-right">
+    <span id="extStatusBar" class="sb-ext"></span>
+    <button type="button" class="sb-btn" onclick="window.upnoteToggleConsole()"><i class="ri-terminal-box-line"></i> Console</button>
+  </div>
+</footer>
+
 <script src="/assets/upnote-app.js"></script>
 </body>
 </html>
 """
 }
 
-## Route an incoming HTTP request with authentication, uptrans live webview assets, SSE stream, profiling, DAG, file explorer, cell CRUD, console REPL, and reactive widgets.
+## Route an incoming HTTP request with authentication, uptrans live webview assets, SSE stream, profiling, DAG, file explorer CRUD, extensions host, cell CRUD, console REPL, and reactive widgets.
 ##
 ## @param ctx Active NoteServerContext.
 ## @param method HTTP verb ("GET" or "POST").
-## @param reqPath Request path (for example "/", "/assets/upnote-app.js", "/api/notebook", "/api/profile", "/api/events").
+## @param reqPath Request path (for example "/", "/assets/upnote-app.js", "/api/notebook", "/api/extensions").
 ## @param rawHeaders Raw HTTP header block for bearer/cookie extraction.
 ## @param body Request body string.
 ## @return NoteHttpResponse ready to serialize.
@@ -249,7 +397,7 @@ func routeNoteContext(ctx: NoteServerContext, method: str, reqPath: str, rawHead
             .withHeader("Set-Cookie: upnote_session=; Max-Age=0; Path=/")
     }
 
-    # Enforce authentication on all remaining notebook, profiling, file, and console endpoints
+    # Enforce authentication on all remaining notebook, profiling, file, extension, and console endpoints
     if ctx.auth.enabled {
         tok = extractAuthToken(rawHeaders)
         if !ctx.auth.isAuthorized(tok) {
@@ -257,8 +405,95 @@ func routeNoteContext(ctx: NoteServerContext, method: str, reqPath: str, rawHead
         }
     }
 
+    if method == "GET" && reqPath == "/api/session" {
+        return NoteHttpResponse(200, "OK", "application/json", "{\"activePath\":\"" + ctx.activePath.jsonEscape() + "\",\"title\":\"" + ctx.nb.title.jsonEscape() + "\",\"execSeq\":" + str(ctx.nb.execSeq) + ",\"cpus\":" + str(os.cpuCount()) + ",\"rssBytes\":" + str(os.rssBytes()) + "}")
+    }
     if method == "GET" && reqPath == "/api/notebook" {
         return NoteHttpResponse(200, "OK", "application/json", ctx.nb.toUpnbJson())
+    }
+    if method == "POST" && reqPath == "/api/notebook/meta" {
+        doc = json.parse(body)
+        if !doc.isValid() {
+            return NoteHttpResponse(400, "Bad Request", "application/json", "{\"error\":\"invalid payload\"}")
+        }
+        if doc.has("title") && doc.get("title").kind() == "string" {
+            t = doc.get("title").asStr().trim()
+            if len(t) > 0 { ctx.nb.title = t }
+        }
+        if doc.has("author") && doc.get("author").kind() == "string" {
+            ctx.nb.author = doc.get("author").asStr()
+        }
+        if len(ctx.activePath) > 0 && isSafeWorkspaceRelPath(ctx.activePath) {
+            try { writeWorkspaceFile(ctx.rootDir, ctx.activePath, ctx.nb.toUpnbJson()) } catch e {}
+        }
+        return NoteHttpResponse(200, "OK", "application/json", "{\"ok\":true,\"title\":\"" + ctx.nb.title.jsonEscape() + "\",\"activePath\":\"" + ctx.activePath.jsonEscape() + "\"}")
+    }
+    if method == "POST" && reqPath == "/api/notebook/save" {
+        target = ctx.activePath
+        if len(body.trim()) > 0 {
+            doc = json.parse(body)
+            if doc.isValid() && doc.has("path") && doc.get("path").kind() == "string" {
+                p = doc.get("path").asStr().trim()
+                if len(p) > 0 { target = p }
+            }
+        }
+        if len(target) == 0 {
+            target = "notebook.upnb"
+        }
+        try {
+            writeWorkspaceFile(ctx.rootDir, target, ctx.nb.toUpnbJson())
+            ctx.activePath = target
+            return NoteHttpResponse(200, "OK", "application/json", "{\"ok\":true,\"path\":\"" + target.jsonEscape() + "\"}")
+        } catch e {
+            return NoteHttpResponse(400, "Bad Request", "application/json", "{\"error\":\"failed to save notebook\"}")
+        }
+    }
+    if method == "POST" && reqPath == "/api/notebook/open" {
+        doc = json.parse(body)
+        if !doc.isValid() || !doc.has("path") {
+            return NoteHttpResponse(400, "Bad Request", "application/json", "{\"error\":\"path required\"}")
+        }
+        rel = doc.get("path").asStr().trim()
+        try {
+            raw = readWorkspaceFile(ctx.rootDir, rel)
+            if rel.toLower().endsWith(".ipynb") {
+                ctx.nb = parseIpynbJson(raw)
+            } else {
+                ctx.nb = parseUpnbJson(raw)
+            }
+            ctx.activePath = rel
+            ctx.lastWallUs = 0
+            return NoteHttpResponse(200, "OK", "application/json", "{\"ok\":true,\"path\":\"" + rel.jsonEscape() + "\",\"title\":\"" + ctx.nb.title.jsonEscape() + "\",\"cells\":" + str(len(ctx.nb.cells)) + "}")
+        } catch e {
+            return NoteHttpResponse(400, "Bad Request", "application/json", "{\"error\":\"failed to open notebook\"}")
+        }
+    }
+    if method == "POST" && reqPath == "/api/notebook/clear" {
+        ctx.nb.clearOutputs()
+        ctx.lastWallUs = 0
+        return NoteHttpResponse(200, "OK", "application/json", "{\"ok\":true}")
+    }
+    if method == "GET" && reqPath == "/api/extensions" {
+        exts = discoverWorkspaceExtensions(ctx.rootDir)
+        return NoteHttpResponse(200, "OK", "application/json", extensionsToJson(exts))
+    }
+    if method == "GET" && reqPath.startsWith("/extensions/") {
+        rest = reqPath.slice(12, len(reqPath))
+        qPos = rest.indexOf("?")
+        if qPos >= 0 { rest = rest.slice(0, qPos) }
+        slash = rest.indexOf("/")
+        if slash <= 0 || slash + 1 >= len(rest) {
+            return NoteHttpResponse(400, "Bad Request", "application/json", "{\"error\":\"invalid extension asset path\"}")
+        }
+        extId = rest.slice(0, slash)
+        assetRel = rest.slice(slash + 1, len(rest))
+        try {
+            content = readExtensionAsset(ctx.rootDir, extId, assetRel)
+            return NoteHttpResponse(200, "OK", extensionAssetContentType(assetRel), content)
+                .withHeader("Cache-Control: no-cache")
+        } catch e {
+            return NoteHttpResponse(404, "Not Found", "application/json", "{\"error\":\"extension asset not found\"}")
+        }
     }
     if method == "GET" && reqPath == "/api/dag" {
         plan = buildNotebookDag(ctx.nb)
@@ -314,7 +549,7 @@ func routeNoteContext(ctx: NoteServerContext, method: str, reqPath: str, rawHead
     if method == "GET" && (reqPath == "/api/files" || reqPath.startsWith("/api/files?")) {
         rel = ""
         qIdx = reqPath.indexOf("dir=")
-        if qIdx >= 0 { rel = reqPath.slice(qIdx + 4, len(reqPath)) }
+        if qIdx >= 0 { rel = decodeSimpleQuery(reqPath.slice(qIdx + 4, len(reqPath))) }
         try {
             return NoteHttpResponse(200, "OK", "application/json", listWorkspaceJson(ctx.rootDir, rel))
         } catch e {
@@ -333,6 +568,84 @@ func routeNoteContext(ctx: NoteServerContext, method: str, reqPath: str, rawHead
             return NoteHttpResponse(404, "Not Found", "application/json", "{\"error\":\"file not found\"}")
         }
     }
+    if method == "POST" && reqPath == "/api/files/create" {
+        doc = json.parse(body)
+        if !doc.isValid() || !doc.has("path") {
+            return NoteHttpResponse(400, "Bad Request", "application/json", "{\"error\":\"path required\"}")
+        }
+        rel = doc.get("path").asStr().trim()
+        kind = "notebook"
+        if doc.has("kind") && doc.get("kind").kind() == "string" { kind = doc.get("kind").asStr() }
+        title = ""
+        if doc.has("title") && doc.get("title").kind() == "string" { title = doc.get("title").asStr() }
+        openNow = false
+        if doc.has("open") && doc.get("open").kind() == "bool" { openNow = doc.get("open").asBool() }
+        try {
+            createdPath = rel
+            if kind == "notebook" {
+                createdPath = createWorkspaceNotebook(ctx.rootDir, rel, title)
+                if openNow {
+                    ctx.nb = parseUpnbJson(readWorkspaceFile(ctx.rootDir, createdPath))
+                    ctx.activePath = createdPath
+                    ctx.lastWallUs = 0
+                }
+            } else {
+                content = ""
+                if doc.has("content") && doc.get("content").kind() == "string" { content = doc.get("content").asStr() }
+                writeWorkspaceFile(ctx.rootDir, rel, content)
+            }
+            return NoteHttpResponse(200, "OK", "application/json", "{\"ok\":true,\"path\":\"" + createdPath.jsonEscape() + "\"}")
+        } catch e {
+            return NoteHttpResponse(400, "Bad Request", "application/json", "{\"error\":\"failed to create file\"}")
+        }
+    }
+    if method == "POST" && reqPath == "/api/dirs/create" {
+        doc = json.parse(body)
+        if !doc.isValid() || !doc.has("path") {
+            return NoteHttpResponse(400, "Bad Request", "application/json", "{\"error\":\"path required\"}")
+        }
+        rel = doc.get("path").asStr().trim()
+        try {
+            createWorkspaceDir(ctx.rootDir, rel)
+            return NoteHttpResponse(200, "OK", "application/json", "{\"ok\":true,\"path\":\"" + rel.jsonEscape() + "\"}")
+        } catch e {
+            return NoteHttpResponse(400, "Bad Request", "application/json", "{\"error\":\"failed to create directory\"}")
+        }
+    }
+    if method == "POST" && reqPath == "/api/files/delete" {
+        doc = json.parse(body)
+        if !doc.isValid() || !doc.has("path") {
+            return NoteHttpResponse(400, "Bad Request", "application/json", "{\"error\":\"path required\"}")
+        }
+        rel = doc.get("path").asStr().trim()
+        try {
+            ok = deleteWorkspaceEntry(ctx.rootDir, rel)
+            if ok {
+                return NoteHttpResponse(200, "OK", "application/json", "{\"ok\":true}")
+            }
+            return NoteHttpResponse(404, "Not Found", "application/json", "{\"error\":\"entry not found\"}")
+        } catch e {
+            return NoteHttpResponse(400, "Bad Request", "application/json", "{\"error\":\"failed to delete entry\"}")
+        }
+    }
+    if method == "POST" && reqPath == "/api/files/rename" {
+        doc = json.parse(body)
+        if !doc.isValid() || !doc.has("oldPath") || !doc.has("newPath") {
+            return NoteHttpResponse(400, "Bad Request", "application/json", "{\"error\":\"oldPath and newPath required\"}")
+        }
+        oldP = doc.get("oldPath").asStr().trim()
+        newP = doc.get("newPath").asStr().trim()
+        try {
+            ok = renameWorkspaceEntry(ctx.rootDir, oldP, newP)
+            if ok {
+                if ctx.activePath == oldP { ctx.activePath = newP }
+                return NoteHttpResponse(200, "OK", "application/json", "{\"ok\":true,\"path\":\"" + newP.jsonEscape() + "\"}")
+            }
+            return NoteHttpResponse(404, "Not Found", "application/json", "{\"error\":\"entry not found\"}")
+        } catch e {
+            return NoteHttpResponse(400, "Bad Request", "application/json", "{\"error\":\"failed to rename entry\"}")
+        }
+    }
     if method == "POST" && reqPath == "/api/cell/add" {
         doc = json.parse(body)
         if !doc.isValid() || !doc.has("kind") {
@@ -343,6 +656,9 @@ func routeNoteContext(ctx: NoteServerContext, method: str, reqPath: str, rawHead
         if doc.has("source") { src = "" + doc.get("source").asStr() }
         cid = ctx.nb.nextCellId()
         cell = Cell(cid, "code", src)
+        if doc.has("language") && doc.get("language").kind() == "string" {
+            cell.language = doc.get("language").asStr()
+        }
         if kind == "markdown" {
             cell = Cell(cid, "markdown", src)
         } else if kind == "control" {
@@ -367,7 +683,12 @@ func routeNoteContext(ctx: NoteServerContext, method: str, reqPath: str, rawHead
         }
         cid = "" + doc.get("id").asStr()
         src = "" + doc.get("source").asStr()
-        if ctx.nb.updateCellSource(cid, src) {
+        idx = ctx.nb.findCell(cid)
+        if idx >= 0 {
+            _ = ctx.nb.updateCellSource(cid, src)
+            if doc.has("language") && doc.get("language").kind() == "string" {
+                ctx.nb.cells[idx].language = doc.get("language").asStr()
+            }
             return NoteHttpResponse(200, "OK", "application/json", "{\"ok\":true}")
         }
         return NoteHttpResponse(404, "Not Found", "application/json", "{\"error\":\"cell not found\"}")
@@ -405,8 +726,12 @@ func routeNoteContext(ctx: NoteServerContext, method: str, reqPath: str, rawHead
         if doc.has("reactive") && doc.get("reactive").kind() == "bool" {
             isReactive = doc.get("reactive").asBool()
         }
-        summ = runSingleCell(ctx.nb, cid)
-        if isReactive { summ = runReactiveFromCell(ctx.nb, cid) }
+        summ = RunSummary(0, 0, 0, 0, 0, 0, 1.0, 0, List<KernelEvent>())
+        if isReactive {
+            summ = runReactiveFromCell(ctx.nb, cid)
+        } else {
+            summ = runSingleCell(ctx.nb, cid)
+        }
         ctx.lastWallUs = summ.totalWallUs
         ctx.recordEvents(summ.events)
         return NoteHttpResponse(200, "OK", "application/json", "{\"ok\":true,\"executed\":" + str(summ.cellsExecuted) + ",\"cached\":" + str(summ.cellsCached) + ",\"failed\":" + str(summ.cellsFailed) + ",\"wallUs\":" + str(summ.totalWallUs) + ",\"durationMs\":" + str(summ.totalDurationMs) + ",\"events\":" + eventsToJsonArray(summ.events) + "}")
@@ -419,8 +744,12 @@ func routeNoteContext(ctx: NoteServerContext, method: str, reqPath: str, rawHead
                 force = doc.get("force").asBool()
             }
         }
-        summ = runNotebook(ctx.nb)
-        if force { summ = runNotebookFresh(ctx.nb) }
+        summ = RunSummary(0, 0, 0, 0, 0, 0, 1.0, 0, List<KernelEvent>())
+        if force {
+            summ = runNotebookFresh(ctx.nb)
+        } else {
+            summ = runNotebook(ctx.nb)
+        }
         ctx.lastWallUs = summ.totalWallUs
         ctx.recordEvents(summ.events)
         return NoteHttpResponse(200, "OK", "application/json", "{\"ok\":true,\"executed\":" + str(summ.cellsExecuted) + ",\"cached\":" + str(summ.cellsCached) + ",\"failed\":" + str(summ.cellsFailed) + ",\"wallUs\":" + str(summ.totalWallUs) + ",\"durationMs\":" + str(summ.totalDurationMs) + ",\"speedup\":" + formatFloat(summ.parallelSpeedup, 2) + ",\"peakRssBytes\":" + str(summ.peakRssBytes) + ",\"events\":" + eventsToJsonArray(summ.events) + ",\"notebook\":" + ctx.nb.toUpnbJson() + "}")
@@ -445,7 +774,9 @@ func routeNoteContext(ctx: NoteServerContext, method: str, reqPath: str, rawHead
         if !doc.isValid() || !doc.has("command") {
             return NoteHttpResponse(400, "Bad Request", "application/json", "{\"error\":\"command required\"}")
         }
-        sess = ReplSession(ctx.nb, "notebook.upnb", ctx.rootDir)
+        nbFile = ctx.activePath
+        if len(nbFile) == 0 { nbFile = "notebook.upnb" }
+        sess = ReplSession(ctx.nb, nbFile, ctx.rootDir)
         out = sess.evalLine("" + doc.get("command").asStr())
         return NoteHttpResponse(200, "OK", "application/json", "{\"ok\":true,\"output\":\"" + noteJsonEscape(out) + "\"}")
     }
@@ -497,17 +828,19 @@ func handleRawHttp(nb: Notebook, rawReq: str) -> str {
     return handleRawHttpContext(ctx, rawReq)
 }
 
-## Serve a Notebook over HTTP with optional password/token authentication and workspace explorer.
+## Serve a Notebook over HTTP with active file path tracking, optional password/token authentication, and workspace explorer.
 ##
 ## @param nb Live Notebook instance.
+## @param activePath Workspace-relative path of the initially opened notebook.
 ## @param rootDir Workspace directory root.
 ## @param port TCP port to bind (0 selects an ephemeral OS port).
 ## @param password Optional workspace password.
 ## @param token Optional static API bearer token.
 ## @param maxRequests Stop after serving this many requests (0 runs forever).
 ## @return Bound port number.
-func serveNotebookSecure(nb: Notebook, rootDir: str, port: int, password: str, token: str, maxRequests: int) -> int {
+func serveNotebookSession(nb: Notebook, activePath: str, rootDir: str, port: int, password: str, token: str, maxRequests: int) -> int {
     ctx = NoteServerContext(nb, rootDir, AuthConfig(password, token))
+    ctx.activePath = activePath
     lfd = net.listenReuse("127.0.0.1", port, 32)
     boundPort = net.port(lfd)
     served = 0
@@ -535,11 +868,24 @@ func serveNotebookSecure(nb: Notebook, rootDir: str, port: int, password: str, t
     return boundPort
 }
 
+## Serve a Notebook over HTTP with optional password/token authentication and workspace explorer.
+##
+## @param nb Live Notebook instance.
+## @param rootDir Workspace directory root.
+## @param port TCP port to bind (0 selects an ephemeral OS port).
+## @param password Optional workspace password.
+## @param token Optional static API bearer token.
+## @param maxRequests Stop after serving this many requests (0 runs forever).
+## @return Bound port number.
+func serveNotebookSecure(nb: Notebook, rootDir: str, port: int, password: str, token: str, maxRequests: int) -> int {
+    return serveNotebookSession(nb, "", rootDir, port, password, token, maxRequests)
+}
+
 ## Serve a Notebook over HTTP on 127.0.0.1:port for maxRequests requests (0 = serve indefinitely).
 ##
 ## @param nb Live Notebook instance.
 ## @param port TCP port to bind (0 selects an ephemeral OS port).
-## @param maxRequests Stop after serving this many requests (0 runs forever).
+## @param maxRequests Stop after serving this many requests (0 = serve indefinitely).
 ## @return Bound port number.
 func serveNotebook(nb: Notebook, port: int, maxRequests: int) -> int {
     return serveNotebookSecure(nb, ".", port, "", "", maxRequests)
@@ -553,5 +899,5 @@ func serveNotebook(nb: Notebook, port: int, maxRequests: int) -> int {
 ## @return Bound port number.
 func serveNotebookFile(path: str, port: int, maxRequests: int) -> int {
     nb = readNotebook(path)
-    return serveNotebook(nb, port, maxRequests)
+    return serveNotebookSession(nb, path, ".", port, "", "", maxRequests)
 }
