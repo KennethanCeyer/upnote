@@ -163,7 +163,7 @@ func renderLiveNotebookAppHtml(ctx: NoteServerContext) -> str {
   <div class="gate-card">
     <strong style="font-size:17px">upnote Workspace Lock</strong>
     <div style="font-size:13px;color:var(--muted)">Enter workspace password to unlock notebook execution and console access.</div>
-    <input type="password" id="pwInput" placeholder="Password" onkeydown="if(event.key==='Enter')window.upnoteDoLogin()" />
+    <input type="password" id="pwInput" placeholder="Password" onkeydown="if(!event.isComposing&&event.keyCode!==229&&event.key==='Enter')window.upnoteDoLogin()" />
     <button class="btn btn-primary" onclick="window.upnoteDoLogin()">Unlock</button>
     <div id="authErr" style="font-size:12px;color:var(--danger)"></div>
   </div>
@@ -175,7 +175,7 @@ func renderLiveNotebookAppHtml(ctx: NoteServerContext) -> str {
       <button type="button" class="icon-btn" title="Toggle Explorer" onclick="window.upnoteToggleSidebar()"><i class="ri-side-bar-line"></i></button>
       <span class="brand-mark"><i class="ri-booklet-line"></i> upnote</span>
       <span class="bar-sep"></span>
-      <input id="nbTitleInput" class="nb-title-input" type="text" value=\"""" + ctx.nb.title.htmlEscape() + """\" aria-label="Notebook title" title="Click to rename notebook title" onchange="window.upnoteRenameTitle(this.value)" onkeydown="if(event.key==='Enter'){this.blur()}" />
+      <input id="nbTitleInput" class="nb-title-input" type="text" value=\"""" + ctx.nb.title.htmlEscape() + """\" aria-label="Notebook title" title="Click to rename notebook title" onchange="window.upnoteRenameTitle(this.value)" onkeydown="if(!event.isComposing&&event.keyCode!==229&&event.key==='Enter'){this.blur()}" />
       <span class="nb-path-tag" id="nbFilePath">""" + ctx.activePath.htmlEscape() + """</span>
       <nav class="menubar" id="menuBar" aria-label="Notebook Menu">
         <div class="menu-wrap">
@@ -324,7 +324,7 @@ func renderLiveNotebookAppHtml(ctx: NoteServerContext) -> str {
       </div>
       <pre class="console-out" id="consoleOut">upnote kernel ready. Try :dag, :profile, :cells, :ls, or enter up expressions.</pre>
       <div class="console-in">
-        <input id="consoleIn" placeholder="upnote> :dag | :profile | :cells | :widget var val | :ls" onkeydown="if(event.key==='Enter')window.upnoteRunConsole()" />
+        <input id="consoleIn" placeholder="upnote> :dag | :profile | :cells | :widget var val | :ls" onkeydown="if(!event.isComposing&&event.keyCode!==229&&event.key==='Enter')window.upnoteRunConsole()" />
         <button type="button" class="icon-btn" title="Run command" onclick="window.upnoteRunConsole()"><i class="ri-corner-down-left-line"></i></button>
       </div>
     </section>

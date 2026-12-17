@@ -1346,6 +1346,9 @@ window.upnoteCancelCreate = () => {
   }
 };
 window.upnoteCreateKey = (ev) => {
+  if ((ev.isComposing || (ev.keyCode === 229))) {
+    return;
+  }
   if ((ev.key === "Enter")) {
     ev.preventDefault();
     window.upnoteCommitCreate();
@@ -1566,6 +1569,9 @@ window.upnoteInsertBelow = async (idx) => {
   (await refreshAll());
 };
 window.upnoteEditorKey = (ev, id, el) => {
+  if ((ev.isComposing || (ev.keyCode === 229))) {
+    return;
+  }
   if (((ev.key === "Enter") && ((ev.shiftKey || ev.ctrlKey) || ev.metaKey))) {
     ev.preventDefault();
     (delete editingCells[id]);
@@ -1732,6 +1738,9 @@ document.addEventListener("click", () => {
   closeAllMenus();
 });
 document.addEventListener("keydown", (ev) => {
+  if ((ev.isComposing || (ev.keyCode === 229))) {
+    return;
+  }
   if (((ev.ctrlKey || ev.metaKey) && (ev.key.toLowerCase() === "s"))) {
     ev.preventDefault();
     window.upnoteSaveNotebook();
