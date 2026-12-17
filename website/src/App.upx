@@ -2,13 +2,17 @@ import { useEffect, useState, useMemo } from 'react'
 import {
     SiteHeader,
     SiteFooter,
+    DocsLayout,
+    HeadingAnchor,
     ScrollToTop,
     highlightCode,
     normalizePath,
+    scrollToCurrentHash,
     resolveInitialTheme,
     applyTheme,
     toggleThemeValue
 } from 'wrapup'
+import { DOC_CHAPTERS, DOC_GROUPS, findDocChapter } from './data/docs.upx'
 import { REFERENCE_ITEMS, REFERENCE_MODULES, REFERENCE_STATS } from './data/reference.upx'
 import { BrandMark } from './components/BrandMark.upx'
 import { InteractiveWorkspace } from './components/InteractiveWorkspace.upx'
@@ -129,6 +133,11 @@ const EXT_SDK_CODE = `window.UpNote.extensions.register({
 
 export func getRouteMeta(route) {
     const p = normalizePath(route)
+    if p === "/docs" || p.startsWith("/docs/") {
+        const slug = p === "/docs" ? "quick-start" : p.slice(6)
+        const ch = findDocChapter(slug)
+        return { path: p, title: ch.title + " | upnote Docs", description: ch.description }
+    }
     if p === "/benchmarks" {
         return { path: "/benchmarks", title: "Benchmarks | upnote", description: "Verified GCP n2-standard-8 head-to-head benchmarks comparing upnote against Jupyter and Marimo." }
     }
@@ -174,12 +183,18 @@ export func App({ initialPath = "/" }) {
         try { localStorage.setItem("upnote-theme", next) } catch (e) {}
     }
 
+    useEffect(() => {
+        if route === "/reference" {
+            setTimeout(() => { scrollToCurrentHash(88) }, 40)
+        }
+    }, [route])
+
     const navItems = [
-        { label: "Overview", href: "/", active: route === "/" },
-        { label: "Extensions", href: "/extensions", active: route === "/extensions" },
-        { label: "Benchmarks", href: "/benchmarks", active: route === "/benchmarks" },
-        { label: "Playground", href: "/playground", active: route === "/playground" },
-        { label: "Reference", href: "/reference", active: route === "/reference" }
+        { label: "Docs", href: "/docs", isDocs: true },
+        { label: "Extensions", href: "/extensions" },
+        { label: "Benchmarks", href: "/benchmarks" },
+        { label: "Playground", href: "/playground" },
+        { label: "Reference", href: "/reference" }
     ]
 
     const filteredRefs = useMemo(() => {
@@ -189,21 +204,35 @@ export func App({ initialPath = "/" }) {
     }, [query])
 
     const suffix = theme === "light" ? "light" : "dark"
+    const isDocsRoute = route === "/docs" || route.startsWith("/docs/")
+    const docSlug = route === "/docs" ? "quick-start" : (route.startsWith("/docs/") ? route.slice(6) : "quick-start")
 
     return (
         <div>
             <SiteHeader
-                brand="upnote"
-                brandHref="/"
-                brandMark={<BrandMark />}
+                brand={{ name: "upnote", href: "/", logoNode: <BrandMark /> }}
                 navItems={navItems}
-                onNavigate={navigate}
+                docsChapters={DOC_CHAPTERS}
+                docsGroups={DOC_GROUPS}
+                defaultDocSlug="quick-start"
+                route={route}
+                navigate={navigate}
                 theme={theme}
-                onToggleTheme={onToggleTheme}
-                githubHref="https://github.com/KennethanCeyer/upnote"
+                toggleTheme={onToggleTheme}
+                repoUrl="https://github.com/KennethanCeyer/upnote"
+                repoTitle="GitHub: KennethanCeyer/upnote"
             />
             <main className="site-main">
-                {route === "/benchmarks" ? (
+                {isDocsRoute ? (
+                    <DocsLayout
+                        chapters={DOC_CHAPTERS}
+                        groups={DOC_GROUPS}
+                        activeSlug={docSlug}
+                        navigate={navigate}
+                        theme={theme}
+                        editUrl="https://github.com/KennethanCeyer/upnote/edit/main/website/src/data/docs.upx"
+                    />
+                ) : route === "/benchmarks" ? (
                     <BenchmarksPage theme={theme} />
                 ) : route === "/extensions" ? (
                     <section className="sec" style={{ borderBottom: "none" }}>
@@ -239,6 +268,9 @@ export func App({ initialPath = "/" }) {
                         <input className="search-input" type="search" placeholder="Filter symbols..." value={query} onChange={(e) => setQuery(e.target.value)} />
                         {filteredRefs.map((sym) => (
                             <div className="ref-item" key={sym.id}>
+                                <HeadingAnchor id={sym.id} as="h3" title={sym.name} className="ref-sig-heading">
+                                    <code>{sym.name}</code>
+                                </HeadingAnchor>
                                 <div className="ref-sig">{highlightCode(sym.signature, "up")}</div>
                                 <p className="ref-desc">{sym.summary} <span style={{ opacity: 0.65 }}>({sym.file}:{sym.line})</span></p>
                             </div>
@@ -317,10 +349,18 @@ export func App({ initialPath = "/" }) {
                 )}
             </main>
             <SiteFooter
-                brand="upnote"
-                license="Apache-2.0"
-                githubHref="https://github.com/KennethanCeyer/upnote"
-                ecosystem={ECOSYSTEM}
+                brandName="upnote"
+                metaText="Apache-2.0. Reactive notebooks for up."
+                links={[
+                    { label: "Docs", href: "/docs" },
+                    { label: "Extensions", href: "/extensions" },
+                    { label: "Benchmarks", href: "/benchmarks" },
+                    { label: "Playground", href: "/playground" },
+                    { label: "Reference", href: "/reference" },
+                    { label: "GitHub", href: "https://github.com/KennethanCeyer/upnote", external: true }
+                ]}
+                ecosystemCurrent="upnote"
+                navigate={navigate}
             />
             <ScrollToTop />
         </div>

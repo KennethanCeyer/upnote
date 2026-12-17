@@ -1,0 +1,133 @@
+// Structured documentation chapters for note.uplang.dev (upnote).
+
+export const DOC_GROUPS = [
+    "Getting Started",
+    "Notebooks & Execution",
+    "Studio & Ecosystem"
+]
+
+export const DOC_CHAPTERS = [
+    {
+        slug: "quick-start",
+        group: "Getting Started",
+        title: "Quick Start",
+        subtitle: "Install upnote and run your first reactive .upnb notebook",
+        description: "Install the native `upnote` binary, initialize a `.upnb` reactive notebook, and run or serve it locally.",
+        sections: [
+            {
+                id: "install",
+                heading: "Installation",
+                body: "Install the standalone native `upnote` binary on Linux, macOS, or Windows.",
+                codeTitle: "shell",
+                codeLang: "bash",
+                code: `curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/upnote/main/install.sh | sh
+upnote --version`
+            },
+            {
+                id: "first-notebook",
+                heading: "Create and Run a Notebook",
+                body: "Scaffold a reactive `.upnb` notebook, run cells with `--render --profile`, or launch the interactive browser Studio.",
+                codeTitle: "shell",
+                codeLang: "bash",
+                code: `upnote init explore.upnb
+upnote run explore.upnb --render --profile
+upnote serve explore.upnb --port 8888`
+            }
+        ]
+    },
+    {
+        slug: "reactive-dag",
+        group: "Notebooks & Execution",
+        title: "Reactive DAG Scheduling",
+        subtitle: "Symbol dependency graphs, parallel waves, and SHA-256 caching",
+        description: "Understand how `upnote` analyzes cell dependencies, schedules independent waves concurrently via `upflow`, and skips unchanged cells with SHA-256 content hashes.",
+        sections: [
+            {
+                id: "dag-execution",
+                heading: "Dependency Graph & Wave Execution",
+                body: "`upnote` parses each cell's defined and referenced symbols into a directed acyclic graph (DAG). Cells in the same topological wave execute in parallel across `upflow` worker threads."
+            },
+            {
+                id: "content-caching",
+                heading: "SHA-256 Cell Caching",
+                body: "Unchanged cells with identical upstream inputs reuse cached outputs and profiling snapshots automatically, making iterative exploration instantaneous."
+            }
+        ]
+    },
+    {
+        slug: "profiling",
+        group: "Notebooks & Execution",
+        title: "Per-Cell Profiling",
+        subtitle: "Compile time, execution latency, CPU time, peak RSS, and allocations",
+        description: "Inspect per-cell execution timelines and memory budgets across CLI summaries, HTML reports, and Browser Studio.",
+        sections: [
+            {
+                id: "profile-metrics",
+                heading: "Captured Telemetry",
+                body: "Pass `--profile` to `upnote run` to capture compile latency, isolated cell execution time, CPU time, peak RSS, and heap allocation counts per cell.",
+                codeTitle: "shell",
+                codeLang: "bash",
+                code: `upnote run examples/06_ml_training.upnb --render --profile`
+            }
+        ]
+    },
+    {
+        slug: "browser-studio",
+        group: "Studio & Ecosystem",
+        title: "Browser Studio",
+        subtitle: "Interactive uptrans webview with widgets, tables, charts, and SSE",
+        description: "Serve a self-contained browser workspace compiled with `uptrans` featuring inline cell editing, 6 interactive controls, sortable tables, SVG charts, and SSE output streaming.",
+        sections: [
+            {
+                id: "serve-studio",
+                heading: "Launching upnote serve",
+                body: "Run `upnote serve` to open the live browser workspace with folder browsing, monotonic cell execution indices, and rich `up.data`, `up.num`, and `up.plot` renderers.",
+                codeTitle: "shell",
+                codeLang: "bash",
+                code: `upnote serve examples/01_signal_explorer.upnb --port 8888`
+            }
+        ]
+    },
+    {
+        slug: "visualizers-export",
+        group: "Studio & Ecosystem",
+        title: "Terminal Visualizers & .ipynb Export",
+        subtitle: "upterm OSC / Kitty / Sixel rendering and Jupyter .ipynb sync",
+        description: "Render plots, tables, images, and audio waveforms inline in terminal emulators and convert bidirectionally with Jupyter `.ipynb`.",
+        sections: [
+            {
+                id: "ipynb-sync",
+                heading: "Bidirectional .ipynb Conversion",
+                body: "Export any `.upnb` notebook to standalone HTML or Jupyter `.ipynb` format for seamless sharing.",
+                codeTitle: "shell",
+                codeLang: "bash",
+                code: `upnote export explore.upnb --to ipynb -o explore.ipynb
+upnote export explore.upnb --to html -o explore.html`
+            }
+        ]
+    },
+    {
+        slug: "extensions-sdk",
+        group: "Studio & Ecosystem",
+        title: "Extensions SDK",
+        subtitle: "Custom UpLight highlighters, MIME renderers, and Studio UI slots",
+        description: "Author third-party `upnote` extensions under `.upnote/extensions/<id>/extension.json`.",
+        sections: [
+            {
+                id: "scaffold-ext",
+                heading: "Scaffolding an Extension",
+                body: "Use `upnote ext init` to scaffold a ready-to-run manifest, entry script, and flat monochrome stylesheet.",
+                codeTitle: "shell",
+                codeLang: "bash",
+                code: `upnote ext init acme-metrics --name "Acme Metrics"`
+            }
+        ]
+    }
+]
+
+export func findDocChapter(slug) {
+    for (let i = 0; i < DOC_CHAPTERS.length; i = i + 1) {
+        if DOC_CHAPTERS[i].slug === slug { return DOC_CHAPTERS[i] }
+    }
+    return DOC_CHAPTERS[0]
+}
