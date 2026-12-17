@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 554" width="840" height="554" role="img" aria-label="upnote vs Jupyter and Marimo Benchmark Comparison">
 <rect width="840" height="554" rx="10" fill="#000000" stroke="#26262a" stroke-width="1" />
-<text x="28" y="34" fill="#ffffff" font-family="'Plus Jakarta Sans', -apple-system, sans-serif" font-size="17" font-weight="700">upnote vs Jupyter &amp; Marimo — Reactive Notebook Benchmarks</text>
+<text x="28" y="34" fill="#ffffff" font-family="'Gilroy', -apple-system, sans-serif" font-size="17" font-weight="700">upnote vs Jupyter &amp; Marimo — Reactive Notebook Benchmarks</text>
 <text x="28" y="54" fill="#8e8e93" font-family="'Roboto Mono', ui-monospace, monospace" font-size="11">Isolated GCP n2-standard-8 (Intel Ice Lake, 8 vCPU) · Run #49959477225 · Median latency (ms, lower is faster)</text>
 <rect x="28" y="68" width="10" height="10" rx="2" fill="#38bdf8" /><text x="43" y="77" fill="#8e8e93" font-family="'Roboto Mono', monospace" font-size="10">upnote (-O3)</text>
 <rect x="136" y="68" width="10" height="10" rx="2" fill="#34d399" /><text x="151" y="77" fill="#8e8e93" font-family="'Roboto Mono', monospace" font-size="10">upnote (cached)</text>
@@ -64,5 +64,5 @@
 <text x="502.1" y="451.0" fill="#8e8e93" font-family="'Roboto Mono', monospace" font-size="10">1,104 ms</text>
 <rect x="188" y="457.0" width="455.2" height="14" rx="2" fill="#a78bfa" />
 <text x="649.2" y="469.0" fill="#8e8e93" font-family="'Roboto Mono', monospace" font-size="10">1,632 ms</text>
-<text x="453.0" y="544" text-anchor="middle" fill="#8e8e93" font-family="'Plus Jakarta Sans', sans-serif" font-size="11">Median Wall Latency (ms) — Warmup + Median of ≥5 Verified Runs</text>
+<text x="453.0" y="544" text-anchor="middle" fill="#8e8e93" font-family="'Gilroy', sans-serif" font-size="11">Median Wall Latency (ms) — Warmup + Median of ≥5 Verified Runs</text>
 </svg>

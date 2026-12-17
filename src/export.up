@@ -29,7 +29,7 @@ func exportHtml(nb: Notebook) -> str {
   :root { --bg: #000000; --card: #0c0c0e; --fg: #ffffff; --muted: #8e8e93; --border: #26262a; --code: #111114; --kw: #93b4d8; --fn: #c4b5fd; --str: #7ec49c; --num: #d9b578; --com: #6e6e73; }
   [data-theme="light"] { --bg: #ffffff; --card: #fafafa; --fg: #101216; --muted: #6e6e73; --border: #e4e4e7; --code: #f4f4f5; --kw: #2f5b8f; --fn: #5b4b99; --str: #2d7353; --num: #9a6c27; --com: #8e8e93; }
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--fg); font-family: 'Gilroy', 'Plus Jakarta Sans', 'Pretendard', system-ui, sans-serif; line-height: 1.6; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font-family: 'Gilroy', 'Pretendard', system-ui, sans-serif; line-height: 1.6; }
   .wrap { max-width: 960px; margin: 0 auto; padding: 32px 20px 64px; }
   header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border); padding-bottom: 16px; margin-bottom: 24px; }
   .cell { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 16px; margin-bottom: 14px; }

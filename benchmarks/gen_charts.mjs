@@ -117,7 +117,7 @@ function buildSvg(data, theme) {
   const out = [];
   out.push(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="img" aria-label="upnote vs Jupyter and Marimo Benchmark Comparison">`);
   out.push(`<rect width="${width}" height="${height}" rx="10" fill="${bg}" stroke="${border}" stroke-width="1" />`);
-  out.push(`<text x="28" y="34" fill="${fg}" font-family="'Plus Jakarta Sans', -apple-system, sans-serif" font-size="17" font-weight="700">upnote vs Jupyter &amp; Marimo — Reactive Notebook Benchmarks</text>`);
+  out.push(`<text x="28" y="34" fill="${fg}" font-family="'Gilroy', -apple-system, sans-serif" font-size="17" font-weight="700">upnote vs Jupyter &amp; Marimo — Reactive Notebook Benchmarks</text>`);
   out.push(`<text x="28" y="54" fill="${muted}" font-family="'Roboto Mono', ui-monospace, monospace" font-size="11">${esc(subtitle)}</text>`);
 
   // Legend
@@ -153,7 +153,7 @@ function buildSvg(data, theme) {
     });
   });
 
-  out.push(`<text x="${(x0 + plotW / 2).toFixed(1)}" y="${height - 10}" text-anchor="middle" fill="${muted}" font-family="'Plus Jakarta Sans', sans-serif" font-size="11">Median Wall Latency (ms) — Warmup + Median of ≥5 Verified Runs</text>`);
+  out.push(`<text x="${(x0 + plotW / 2).toFixed(1)}" y="${height - 10}" text-anchor="middle" fill="${muted}" font-family="'Gilroy', sans-serif" font-size="11">Median Wall Latency (ms) — Warmup + Median of ≥5 Verified Runs</text>`);
   out.push(`</svg>`);
   return out.join("\n") + "\n";
 }
