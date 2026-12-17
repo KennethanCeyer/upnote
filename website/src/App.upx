@@ -222,8 +222,25 @@ export func App({ initialPath = "/" }) {
                         </section>
 
                         <section className="sec">
+                            <h2>Browser Notebook Studio</h2>
+                            <p className="sec-sub">Launch <code>upnote serve</code> and open your browser to write idiomatic <code>up</code> cells, tune reactive widgets, and inspect sortable tables, monochrome plots, and per-cell profiling.</p>
+                            <div className="grid-2">
+                                <div className="card" style={{ padding: "14px" }}>
+                                    <img className="studio-shot" src={`/assets/studio_analytics_${suffix}.png`} alt="upnote Browser Studio running Regional Revenue Analytics" />
+                                    <h3 style={{ marginTop: "12px" }}>Data Analytics Notebook</h3>
+                                    <p>Reactive range filters, receiver statistics, sortable tables, and revenue comparison charts.</p>
+                                </div>
+                                <div className="card" style={{ padding: "14px" }}>
+                                    <img className="studio-shot" src={`/assets/studio_ml_${suffix}.png`} alt="upnote Browser Studio running Neural Training Monitor" />
+                                    <h3 style={{ marginTop: "12px" }}>Neural Training Monitor</h3>
+                                    <p>Learning rate and optimizer widgets driving live convergence curves and epoch metrics.</p>
+                                </div>
+                            </div>
+                        </section>
+
+                        <section className="sec">
                             <h2>Capabilities</h2>
-                            <p className="sec-sub">Compiled natively with LLVM 18, verified with 0-byte memory leak checks and 100% docstring coverage.</p>
+                            <p className="sec-sub">Compiled natively with LLVM 18, verified with 0 byte memory leak checks and 100% docstring coverage.</p>
                             <div className="grid-2">
                                 {HIGHLIGHTS.map((h) => (
                                     <div className="card" key={h.title}>

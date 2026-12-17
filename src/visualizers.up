@@ -8,7 +8,7 @@ import model
 ## @param s Raw text.
 ## @return HTML-escaped string.
 func visEscapeHtml(s: str) -> str {
-    return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+    return s.htmlEscape()
 }
 
 ## Check whether an identifier is a reserved keyword in up.
@@ -16,7 +16,7 @@ func visEscapeHtml(s: str) -> str {
 ## @param tok Identifier token.
 ## @return True when keyword.
 func isUpKeyword(tok: str) -> bool {
-    return tok == "func" || tok == "class" || tok == "import" || tok == "return" || tok == "if" || tok == "else" || tok == "for" || tok == "while" || tok == "in" || tok == "const" || tok == "let" || tok == "true" || tok == "false" || tok == "try" || tok == "catch" || tok == "throw" || tok == "up" || tok == "down" || tok == "test"
+    return tok.isUpKeyword()
 }
 
 ## Check whether a byte belongs to an ASCII identifier.
@@ -24,7 +24,22 @@ func isUpKeyword(tok: str) -> bool {
 ## @param b ASCII byte code.
 ## @return True when letter, digit, or underscore.
 func visIsIdent(b: int) -> bool {
-    return (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || (b >= 48 && b <= 57) || b == 95
+    return b.isIdentChar()
+}
+
+## Highlight this up source code string into UpLight semantic HTML spans.
+##
+## @return Highlighted HTML inner markup.
+func str.highlightUpHtml() -> str {
+    return highlightUpHtml(it)
+}
+
+## Highlight this up source code string with ANSI color codes for terminal rendering.
+##
+## @param ansi Enable ANSI escape sequences when true.
+## @return Highlighted terminal string.
+func str.highlightUpAnsi(ansi: bool) -> str {
+    return highlightUpAnsi(it, ansi)
 }
 
 ## Highlight up source code into semantic HTML spans for web notebook cells.

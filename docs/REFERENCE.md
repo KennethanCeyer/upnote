@@ -1,23 +1,23 @@
 # upnote API Reference
 
-Complete API reference for `upnote` covering 161 exported symbols across 15 modules.
+Complete API reference for `upnote` covering 180 exported symbols across 15 modules.
 
 ## Modules
 
 | Module | Source | Symbols | Description |
 | --- | --- | ---: | --- |
 | [CLI Entry Point](#main) | `src/main.up` | 1 | Native binary entry point forwarding OS arguments to runCli. |
-| [Notebook Document Model](#model) | `src/model.up` | 30 | Notebook, Cell, CellOutput MIME records, interactive WidgetSpec controls, and .upnb/.ipynb codecs. |
-| [Reactive Dependency DAG](#dag) | `src/dag.up` | 14 | Symbol extraction, cycle detection, Kahn parallel wave scheduling, and downstream invalidation. |
+| [Notebook Document Model](#model) | `src/model.up` | 39 | Notebook, Cell, CellOutput MIME records, interactive WidgetSpec controls, and .upnb/.ipynb codecs. |
+| [Reactive Dependency DAG](#dag) | `src/dag.up` | 17 | Symbol extraction, cycle detection, Kahn parallel wave scheduling, and downstream invalidation. |
 | [Native up Kernel](#kernel) | `src/kernel.up` | 22 | Cell evaluation with widget injection, session prelude accumulation, rich UPNOTE_MIME capture, and timing profiler. |
 | [Execution Profiler & Timeline](#profiler) | `src/profiler.up` | 11 | Per-cell wall, compile, exec, CPU, peak RSS, and allocation telemetry with parallel speedup analysis and Gantt timelines. |
 | [Terminal & upterm Visualizers](#terminal) | `src/terminal.up` | 14 | Inline Kitty, iTerm2/OSC 1337, Sixel, upterm OSC 7770/7771, Unicode Braille charts, audio waveforms, and box-drawing tables. |
-| [Notebook Exporters](#export) | `src/export.up` | 2 | Standalone Light/Dark HTML with profiling panel, GitHub Markdown, runnable .up scripts, and upterm/terminal rendering. |
-| [Live Webview Assets (uptrans)](#webui_assets) | `src/webui_assets.up` | 2 | Embedded JavaScript and CSS assets compiled from webui/src/app.up via uptrans for self-contained live notebook serving. |
+| [Notebook Exporters](#export) | `src/export.up` | 5 | Standalone Light/Dark HTML with profiling panel, GitHub Markdown, runnable .up scripts, and upterm/terminal rendering. |
+| [Live Webview Assets (uptrans)](#webui_assets) | `src/webui_assets.up` | 4 | Embedded JavaScript and CSS assets compiled from webui/src/app.up via uptrans for self-contained live notebook serving. |
 | [Security & Authentication](#auth) | `src/auth.up` | 10 | Salted SHA-256 password verification, session cookies, and static bearer tokens. |
 | [Workspace File Explorer](#files) | `src/files.up` | 8 | Path-traversal-safe directory listing, file reading, and file persistence for notebook workspaces. |
 | [Controllable & Custom Widgets](#widgets) | `src/widgets.up` | 17 | Widget builders, custom HTML widget registration, and upterm OSC 7771/7772 bidirectional events. |
-| [Ecosystem Visualizers & Syntax Highlighting](#visualizers) | `src/visualizers.up` | 7 | Rich HTML and upterm OSC 7770 visualizers for up.plot, up.data, up.num, up.audio, up.image, and up.ml plus up syntax highlighters. |
+| [Ecosystem Visualizers & Syntax Highlighting](#visualizers) | `src/visualizers.up` | 9 | Rich HTML and upterm OSC 7770 visualizers for up.plot, up.data, up.num, up.audio, up.image, and up.ml plus up syntax highlighters. |
 | [Interactive Console REPL](#repl) | `src/repl.up` | 4 | Cell-by-cell console REPL, embedded command execution, and reactive upterm event handling. |
 | [Interactive HTTP Server](#server) | `src/server.up` | 16 | Authenticated local web notebook workspace with file explorer, cell CRUD, embedded console, and REST API. |
 | [CLI Commands](#cli) | `src/cli.up` | 3 | Subcommands for init, run, profile, repl, render, export, check, serve, and version. |
@@ -39,6 +39,70 @@ Executable main entry point forwarding OS arguments to runCli.
 ## Notebook Document Model
 
 Notebook, Cell, CellOutput MIME records, interactive WidgetSpec controls, and .upnb/.ipynb codecs.
+
+### `str.jsonEscape`
+
+```up
+func str.jsonEscape() -> str
+```
+
+Escape this string for safe JSON serialization via a type receiver extension.
+
+Returns: JSON-escaped inner text.
+
+### `str.htmlEscape`
+
+```up
+func str.htmlEscape() -> str
+```
+
+Escape HTML special characters for safe DOM injection via a type receiver extension.
+
+Returns: HTML-escaped text.
+
+### `str.sliceBytes`
+
+```up
+func str.sliceBytes(off: int, n: int) -> str
+```
+
+Extract an owned byte slice from this string using zero-copy readN.
+
+Parameters:
+- `off`: Start byte offset.
+- `n`: Byte count.
+
+Returns: Owned substring.
+
+### `int.isIdentStart`
+
+```up
+func int.isIdentStart() -> bool
+```
+
+Check whether this ASCII byte can start an up identifier.
+
+Returns: True for [A-Za-z_].
+
+### `int.isIdentChar`
+
+```up
+func int.isIdentChar() -> bool
+```
+
+Check whether this ASCII byte can continue an up identifier.
+
+Returns: True for [A-Za-z0-9_].
+
+### `str.isUpKeyword`
+
+```up
+func str.isUpKeyword() -> bool
+```
+
+Check whether this identifier token is a reserved up language keyword.
+
+Returns: True when reserved keyword.
 
 ### `noteJsonEscape`
 
@@ -432,6 +496,39 @@ Parameters:
 - `path`: Destination .upnb file path.
 - `nb`: Notebook to save.
 
+### `Cell.isExecutable`
+
+```up
+func Cell.isExecutable() -> bool
+```
+
+Check whether this Cell executes native up code.
+
+Returns: True when cell kind is "code".
+
+### `Cell.isReactiveControl`
+
+```up
+func Cell.isReactiveControl() -> bool
+```
+
+Check whether this Cell exposes a reactive widget control.
+
+Returns: True when cell is a bound widget control.
+
+### `[Cell].findIndexById`
+
+```up
+func [Cell].findIndexById(id: str) -> int
+```
+
+Find the index of a Cell matching the given identifier within a Cell list.
+
+Parameters:
+- `id`: Target cell identifier.
+
+Returns: Zero-based index or -1 when absent.
+
 ### `createStarterNotebook`
 
 ```up
@@ -497,13 +594,23 @@ Returns: Owned substring.
 func dagExtractDeclAfter(line: str, prefix: str) -> str
 ```
 
-Extract the first identifier following a keyword prefix (for example "func ", "class ", "struct ", "enum ", "const ").
+Extract the declared symbol name following a keyword prefix, supporting type receiver extensions such as "func [float].mean()".
 
 Parameters:
 - `line`: Trimmed source line.
 - `prefix`: Keyword prefix including trailing space.
 
-Returns: Declared identifier name, or empty string if absent.
+Returns: Declared identifier or receiver method name, or empty string if absent.
+
+### `Cell.definedSymbols`
+
+```up
+func Cell.definedSymbols() -> List<str>
+```
+
+Extract top-level assigned variable, function, type, and widget names defined by this Cell.
+
+Returns: List of defined symbol names.
 
 ### `extractCellDefs`
 
@@ -629,6 +736,29 @@ Parameters:
 - `plan`: Precomputed DagPlan for nb.
 
 Returns: List of hex SHA-256 fingerprint strings indexed by cell position.
+
+### `Notebook.planDag`
+
+```up
+func Notebook.planDag() -> DagPlan
+```
+
+Build the reactive dependency graph and parallel wave plan directly on this Notebook.
+
+Returns: DagPlan containing topological order, parallel waves, dependencies, and cycle status.
+
+### `DagPlan.toJsonFor`
+
+```up
+func DagPlan.toJsonFor(nb: Notebook) -> str
+```
+
+Serialize this DagPlan for a Notebook as JSON.
+
+Parameters:
+- `nb`: Input Notebook.
+
+Returns: JSON string describing waves, edges, definitions, and cycle status.
 
 ### `dagToJson`
 
@@ -1378,13 +1508,43 @@ Parameters:
 
 Returns: HTML-escaped string.
 
+### `Notebook.toHtml`
+
+```up
+func Notebook.toHtml() -> str
+```
+
+Export this Notebook to a standalone Light/Dark HTML report with UpLight syntax colors and Gilroy typography.
+
+Returns: Complete HTML document string.
+
+### `Notebook.toMarkdown`
+
+```up
+func Notebook.toMarkdown() -> str
+```
+
+Export this Notebook to GitHub-Flavored Markdown.
+
+Returns: Markdown document string.
+
+### `Notebook.toUpScript`
+
+```up
+func Notebook.toUpScript() -> str
+```
+
+Export this Notebook to a standalone runnable .up script.
+
+Returns: Runnable .up source string.
+
 ### `exportHtml`
 
 ```up
 func exportHtml(nb: Notebook) -> str
 ```
 
-Export a Notebook to a clean standalone Light/Dark HTML report with syntax highlighting and rich ecosystem visualizers.
+Export a Notebook to a clean standalone Light/Dark HTML report with UpLight syntax highlighting and rich ecosystem visualizers.
 
 Parameters:
 - `nb`: Notebook to export.
@@ -1412,9 +1572,29 @@ Returns: Compiled JavaScript string served at /assets/upnote-app.js.
 func liveWebUiCss() -> str
 ```
 
-Return the Light/Dark stylesheet for the live interactive notebook webview.
+Return the flat monochrome stylesheet bundled with @kennethanceyer/uplight CSS variables.
 
 Returns: CSS string served at /assets/upnote-app.css.
+
+### `liveUpLightCss`
+
+```up
+func liveUpLightCss() -> str
+```
+
+Return the imported @kennethanceyer/uplight CSS custom properties for standalone exports.
+
+Returns: UpLight CSS variable definitions.
+
+### `liveFontsCss`
+
+```up
+func liveFontsCss() -> str
+```
+
+Return self-hosted Gilroy @font-face CSS definitions for offline webview and HTML exports.
+
+Returns: Embedded Gilroy @font-face stylesheet.
 
 <a id="auth"></a>
 ## Security & Authentication
@@ -1952,6 +2132,29 @@ Parameters:
 
 Returns: True when letter, digit, or underscore.
 
+### `str.highlightUpHtml`
+
+```up
+func str.highlightUpHtml() -> str
+```
+
+Highlight this up source code string into UpLight semantic HTML spans.
+
+Returns: Highlighted HTML inner markup.
+
+### `str.highlightUpAnsi`
+
+```up
+func str.highlightUpAnsi(ansi: bool) -> str
+```
+
+Highlight this up source code string with ANSI color codes for terminal rendering.
+
+Parameters:
+- `ansi`: Enable ANSI escape sequences when true.
+
+Returns: Highlighted terminal string.
+
 ### `highlightUpHtml`
 
 ```up
@@ -2186,7 +2389,7 @@ Build the HTML shell for the uptrans-compiled live interactive Notebook Studio w
 Parameters:
 - `ctx`: Active NoteServerContext.
 
-Returns: Complete HTML shell loading /assets/upnote-app.js and /assets/upnote-app.css.
+Returns: Complete HTML shell loading Gilroy fonts, UpLight CSS, and /assets/upnote-app.js.
 
 ### `routeNoteContext`
 

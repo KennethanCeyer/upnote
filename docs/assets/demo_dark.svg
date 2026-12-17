@@ -1,169 +1,478 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 685 385" width="685" height="385" role="img" aria-label="upnote reactive workflow">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 769 323" width="769" height="323" role="img" aria-label="upnote">
 <style>
 text { font-family: Roboto Mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 14px; white-space: pre; }
 .b { font-weight: 600; } .d { opacity: 0.58; } .i { font-style: italic; } .u { text-decoration: underline; }
 .fr { opacity: 0; }
-@keyframes k0 { 0%, 8.510% { opacity: 1; } 8.511%, 100% { opacity: 0; } }
-#f0 { animation: k0 4.700s linear infinite; }
-@keyframes k1 { 0%, 8.510% { opacity: 0; } 8.511%, 17.020% { opacity: 1; } 17.021%, 100% { opacity: 0; } }
-#f1 { animation: k1 4.700s linear infinite; }
-@keyframes k2 { 0%, 17.020% { opacity: 0; } 17.021%, 29.786% { opacity: 1; } 29.787%, 100% { opacity: 0; } }
-#f2 { animation: k2 4.700s linear infinite; }
-@keyframes k3 { 0%, 29.786% { opacity: 0; } 29.787%, 38.297% { opacity: 1; } 38.298%, 100% { opacity: 0; } }
-#f3 { animation: k3 4.700s linear infinite; }
-@keyframes k4 { 0%, 38.297% { opacity: 0; } 38.298%, 44.680% { opacity: 1; } 44.681%, 100% { opacity: 0; } }
-#f4 { animation: k4 4.700s linear infinite; }
-@keyframes k5 { 0%, 44.680% { opacity: 0; } 44.681%, 45.744% { opacity: 1; } 45.745%, 100% { opacity: 0; } }
-#f5 { animation: k5 4.700s linear infinite; }
-@keyframes k6 { 0%, 45.744% { opacity: 0; } 45.745%, 46.808% { opacity: 1; } 46.809%, 100% { opacity: 0; } }
-#f6 { animation: k6 4.700s linear infinite; }
-@keyframes k7 { 0%, 46.808% { opacity: 0; } 46.809%, 47.871% { opacity: 1; } 47.872%, 100% { opacity: 0; } }
-#f7 { animation: k7 4.700s linear infinite; }
-@keyframes k8 { 0%, 47.871% { opacity: 0; } 47.872%, 48.935% { opacity: 1; } 48.936%, 100% { opacity: 0; } }
-#f8 { animation: k8 4.700s linear infinite; }
-@keyframes k9 { 0%, 48.935% { opacity: 0; } 48.936%, 49.999% { opacity: 1; } 50.000%, 100% { opacity: 0; } }
-#f9 { animation: k9 4.700s linear infinite; }
-@keyframes k10 { 0%, 49.999% { opacity: 0; } 50.000%, 55.318% { opacity: 1; } 55.319%, 100% { opacity: 0; } }
-#f10 { animation: k10 4.700s linear infinite; }
-@keyframes k11 { 0%, 55.318% { opacity: 0; } 55.319%, 61.701% { opacity: 1; } 61.702%, 100% { opacity: 0; } }
-#f11 { animation: k11 4.700s linear infinite; }
-@keyframes k12 { 0%, 61.701% { opacity: 0; } 61.702%, 100% { opacity: 1; } }
-#f12 { animation: k12 4.700s linear infinite; }
+@keyframes k0 { 0%, 3.040% { opacity: 1; } 3.041%, 100% { opacity: 0; } }
+#f0 { animation: k0 7.234s linear infinite; }
+@keyframes k1 { 0%, 3.040% { opacity: 0; } 3.041%, 3.925% { opacity: 1; } 3.926%, 100% { opacity: 0; } }
+#f1 { animation: k1 7.234s linear infinite; }
+@keyframes k2 { 0%, 3.925% { opacity: 0; } 3.926%, 4.810% { opacity: 1; } 4.811%, 100% { opacity: 0; } }
+#f2 { animation: k2 7.234s linear infinite; }
+@keyframes k3 { 0%, 4.810% { opacity: 0; } 4.811%, 5.694% { opacity: 1; } 5.695%, 100% { opacity: 0; } }
+#f3 { animation: k3 7.234s linear infinite; }
+@keyframes k4 { 0%, 5.694% { opacity: 0; } 5.695%, 6.579% { opacity: 1; } 6.580%, 100% { opacity: 0; } }
+#f4 { animation: k4 7.234s linear infinite; }
+@keyframes k5 { 0%, 6.579% { opacity: 0; } 6.580%, 7.464% { opacity: 1; } 7.465%, 100% { opacity: 0; } }
+#f5 { animation: k5 7.234s linear infinite; }
+@keyframes k6 { 0%, 7.464% { opacity: 0; } 7.465%, 8.348% { opacity: 1; } 8.349%, 100% { opacity: 0; } }
+#f6 { animation: k6 7.234s linear infinite; }
+@keyframes k7 { 0%, 8.348% { opacity: 0; } 8.349%, 9.233% { opacity: 1; } 9.234%, 100% { opacity: 0; } }
+#f7 { animation: k7 7.234s linear infinite; }
+@keyframes k8 { 0%, 9.233% { opacity: 0; } 9.234%, 10.118% { opacity: 1; } 10.119%, 100% { opacity: 0; } }
+#f8 { animation: k8 7.234s linear infinite; }
+@keyframes k9 { 0%, 10.118% { opacity: 0; } 10.119%, 11.003% { opacity: 1; } 11.004%, 100% { opacity: 0; } }
+#f9 { animation: k9 7.234s linear infinite; }
+@keyframes k10 { 0%, 11.003% { opacity: 0; } 11.004%, 11.887% { opacity: 1; } 11.888%, 100% { opacity: 0; } }
+#f10 { animation: k10 7.234s linear infinite; }
+@keyframes k11 { 0%, 11.887% { opacity: 0; } 11.888%, 12.772% { opacity: 1; } 12.773%, 100% { opacity: 0; } }
+#f11 { animation: k11 7.234s linear infinite; }
+@keyframes k12 { 0%, 12.772% { opacity: 0; } 12.773%, 13.657% { opacity: 1; } 13.658%, 100% { opacity: 0; } }
+#f12 { animation: k12 7.234s linear infinite; }
+@keyframes k13 { 0%, 13.657% { opacity: 0; } 13.658%, 14.541% { opacity: 1; } 14.542%, 100% { opacity: 0; } }
+#f13 { animation: k13 7.234s linear infinite; }
+@keyframes k14 { 0%, 14.541% { opacity: 0; } 14.542%, 15.426% { opacity: 1; } 15.427%, 100% { opacity: 0; } }
+#f14 { animation: k14 7.234s linear infinite; }
+@keyframes k15 { 0%, 15.426% { opacity: 0; } 15.427%, 16.311% { opacity: 1; } 16.312%, 100% { opacity: 0; } }
+#f15 { animation: k15 7.234s linear infinite; }
+@keyframes k16 { 0%, 16.311% { opacity: 0; } 16.312%, 17.196% { opacity: 1; } 17.197%, 100% { opacity: 0; } }
+#f16 { animation: k16 7.234s linear infinite; }
+@keyframes k17 { 0%, 17.196% { opacity: 0; } 17.197%, 18.080% { opacity: 1; } 18.081%, 100% { opacity: 0; } }
+#f17 { animation: k17 7.234s linear infinite; }
+@keyframes k18 { 0%, 18.080% { opacity: 0; } 18.081%, 18.965% { opacity: 1; } 18.966%, 100% { opacity: 0; } }
+#f18 { animation: k18 7.234s linear infinite; }
+@keyframes k19 { 0%, 18.965% { opacity: 0; } 18.966%, 19.850% { opacity: 1; } 19.851%, 100% { opacity: 0; } }
+#f19 { animation: k19 7.234s linear infinite; }
+@keyframes k20 { 0%, 19.850% { opacity: 0; } 19.851%, 20.734% { opacity: 1; } 20.735%, 100% { opacity: 0; } }
+#f20 { animation: k20 7.234s linear infinite; }
+@keyframes k21 { 0%, 20.734% { opacity: 0; } 20.735%, 21.619% { opacity: 1; } 21.620%, 100% { opacity: 0; } }
+#f21 { animation: k21 7.234s linear infinite; }
+@keyframes k22 { 0%, 21.619% { opacity: 0; } 21.620%, 22.504% { opacity: 1; } 22.505%, 100% { opacity: 0; } }
+#f22 { animation: k22 7.234s linear infinite; }
+@keyframes k23 { 0%, 22.504% { opacity: 0; } 22.505%, 23.389% { opacity: 1; } 23.390%, 100% { opacity: 0; } }
+#f23 { animation: k23 7.234s linear infinite; }
+@keyframes k24 { 0%, 23.389% { opacity: 0; } 23.390%, 24.273% { opacity: 1; } 24.274%, 100% { opacity: 0; } }
+#f24 { animation: k24 7.234s linear infinite; }
+@keyframes k25 { 0%, 24.273% { opacity: 0; } 24.274%, 28.586% { opacity: 1; } 28.587%, 100% { opacity: 0; } }
+#f25 { animation: k25 7.234s linear infinite; }
+@keyframes k26 { 0%, 28.586% { opacity: 0; } 28.587%, 30.522% { opacity: 1; } 30.523%, 100% { opacity: 0; } }
+#f26 { animation: k26 7.234s linear infinite; }
+@keyframes k27 { 0%, 30.522% { opacity: 0; } 30.523%, 37.433% { opacity: 1; } 37.434%, 100% { opacity: 0; } }
+#f27 { animation: k27 7.234s linear infinite; }
+@keyframes k28 { 0%, 37.433% { opacity: 0; } 37.434%, 40.889% { opacity: 1; } 40.890%, 100% { opacity: 0; } }
+#f28 { animation: k28 7.234s linear infinite; }
+@keyframes k29 { 0%, 40.889% { opacity: 0; } 40.890%, 43.930% { opacity: 1; } 43.931%, 100% { opacity: 0; } }
+#f29 { animation: k29 7.234s linear infinite; }
+@keyframes k30 { 0%, 43.930% { opacity: 0; } 43.931%, 44.815% { opacity: 1; } 44.816%, 100% { opacity: 0; } }
+#f30 { animation: k30 7.234s linear infinite; }
+@keyframes k31 { 0%, 44.815% { opacity: 0; } 44.816%, 45.700% { opacity: 1; } 45.701%, 100% { opacity: 0; } }
+#f31 { animation: k31 7.234s linear infinite; }
+@keyframes k32 { 0%, 45.700% { opacity: 0; } 45.701%, 46.585% { opacity: 1; } 46.586%, 100% { opacity: 0; } }
+#f32 { animation: k32 7.234s linear infinite; }
+@keyframes k33 { 0%, 46.585% { opacity: 0; } 46.586%, 47.469% { opacity: 1; } 47.470%, 100% { opacity: 0; } }
+#f33 { animation: k33 7.234s linear infinite; }
+@keyframes k34 { 0%, 47.469% { opacity: 0; } 47.470%, 48.354% { opacity: 1; } 48.355%, 100% { opacity: 0; } }
+#f34 { animation: k34 7.234s linear infinite; }
+@keyframes k35 { 0%, 48.354% { opacity: 0; } 48.355%, 49.239% { opacity: 1; } 49.240%, 100% { opacity: 0; } }
+#f35 { animation: k35 7.234s linear infinite; }
+@keyframes k36 { 0%, 49.239% { opacity: 0; } 49.240%, 50.123% { opacity: 1; } 50.124%, 100% { opacity: 0; } }
+#f36 { animation: k36 7.234s linear infinite; }
+@keyframes k37 { 0%, 50.123% { opacity: 0; } 50.124%, 51.008% { opacity: 1; } 51.009%, 100% { opacity: 0; } }
+#f37 { animation: k37 7.234s linear infinite; }
+@keyframes k38 { 0%, 51.008% { opacity: 0; } 51.009%, 51.893% { opacity: 1; } 51.894%, 100% { opacity: 0; } }
+#f38 { animation: k38 7.234s linear infinite; }
+@keyframes k39 { 0%, 51.893% { opacity: 0; } 51.894%, 52.778% { opacity: 1; } 52.779%, 100% { opacity: 0; } }
+#f39 { animation: k39 7.234s linear infinite; }
+@keyframes k40 { 0%, 52.778% { opacity: 0; } 52.779%, 53.662% { opacity: 1; } 53.663%, 100% { opacity: 0; } }
+#f40 { animation: k40 7.234s linear infinite; }
+@keyframes k41 { 0%, 53.662% { opacity: 0; } 53.663%, 54.547% { opacity: 1; } 54.548%, 100% { opacity: 0; } }
+#f41 { animation: k41 7.234s linear infinite; }
+@keyframes k42 { 0%, 54.547% { opacity: 0; } 54.548%, 55.432% { opacity: 1; } 55.433%, 100% { opacity: 0; } }
+#f42 { animation: k42 7.234s linear infinite; }
+@keyframes k43 { 0%, 55.432% { opacity: 0; } 55.433%, 56.316% { opacity: 1; } 56.317%, 100% { opacity: 0; } }
+#f43 { animation: k43 7.234s linear infinite; }
+@keyframes k44 { 0%, 56.316% { opacity: 0; } 56.317%, 57.201% { opacity: 1; } 57.202%, 100% { opacity: 0; } }
+#f44 { animation: k44 7.234s linear infinite; }
+@keyframes k45 { 0%, 57.201% { opacity: 0; } 57.202%, 58.086% { opacity: 1; } 58.087%, 100% { opacity: 0; } }
+#f45 { animation: k45 7.234s linear infinite; }
+@keyframes k46 { 0%, 58.086% { opacity: 0; } 58.087%, 58.971% { opacity: 1; } 58.972%, 100% { opacity: 0; } }
+#f46 { animation: k46 7.234s linear infinite; }
+@keyframes k47 { 0%, 58.971% { opacity: 0; } 58.972%, 59.855% { opacity: 1; } 59.856%, 100% { opacity: 0; } }
+#f47 { animation: k47 7.234s linear infinite; }
+@keyframes k48 { 0%, 59.855% { opacity: 0; } 59.856%, 60.740% { opacity: 1; } 60.741%, 100% { opacity: 0; } }
+#f48 { animation: k48 7.234s linear infinite; }
+@keyframes k49 { 0%, 60.740% { opacity: 0; } 60.741%, 61.625% { opacity: 1; } 61.626%, 100% { opacity: 0; } }
+#f49 { animation: k49 7.234s linear infinite; }
+@keyframes k50 { 0%, 61.625% { opacity: 0; } 61.626%, 62.509% { opacity: 1; } 62.510%, 100% { opacity: 0; } }
+#f50 { animation: k50 7.234s linear infinite; }
+@keyframes k51 { 0%, 62.509% { opacity: 0; } 62.510%, 63.394% { opacity: 1; } 63.395%, 100% { opacity: 0; } }
+#f51 { animation: k51 7.234s linear infinite; }
+@keyframes k52 { 0%, 63.394% { opacity: 0; } 63.395%, 64.279% { opacity: 1; } 64.280%, 100% { opacity: 0; } }
+#f52 { animation: k52 7.234s linear infinite; }
+@keyframes k53 { 0%, 64.279% { opacity: 0; } 64.280%, 65.164% { opacity: 1; } 65.165%, 100% { opacity: 0; } }
+#f53 { animation: k53 7.234s linear infinite; }
+@keyframes k54 { 0%, 65.164% { opacity: 0; } 65.165%, 66.048% { opacity: 1; } 66.049%, 100% { opacity: 0; } }
+#f54 { animation: k54 7.234s linear infinite; }
+@keyframes k55 { 0%, 66.048% { opacity: 0; } 66.049%, 66.933% { opacity: 1; } 66.934%, 100% { opacity: 0; } }
+#f55 { animation: k55 7.234s linear infinite; }
+@keyframes k56 { 0%, 66.933% { opacity: 0; } 66.934%, 71.246% { opacity: 1; } 71.247%, 100% { opacity: 0; } }
+#f56 { animation: k56 7.234s linear infinite; }
+@keyframes k57 { 0%, 71.246% { opacity: 0; } 71.247%, 73.181% { opacity: 1; } 73.182%, 100% { opacity: 0; } }
+#f57 { animation: k57 7.234s linear infinite; }
+@keyframes k58 { 0%, 73.181% { opacity: 0; } 73.182%, 75.117% { opacity: 1; } 75.118%, 100% { opacity: 0; } }
+#f58 { animation: k58 7.234s linear infinite; }
+@keyframes k59 { 0%, 75.117% { opacity: 0; } 75.118%, 100% { opacity: 1; } }
+#f59 { animation: k59 7.234s linear infinite; }
 </style>
-<rect x="0.5" y="0.5" width="684" height="384" rx="10" fill="#000000" stroke="#262626" stroke-width="1"/>
-<path d="M 1 10.5 Q 1 1 10.5 1 L 674 1 Q 684 1 684 10.5 L 684 38 L 1 38 Z" fill="#111111"/>
-<line x1="1" y1="38" x2="684" y2="38" stroke="#262626" stroke-width="1"/>
-<circle cx="20" cy="19" r="4.5" fill="#ffffff" opacity="0.22"/>
-<circle cx="35" cy="19" r="4.5" fill="#ffffff" opacity="0.22"/>
-<circle cx="50" cy="19" r="4.5" fill="#ffffff" opacity="0.22"/>
-<text x="342" y="23" text-anchor="middle" fill="#ffffff" opacity="0.62" font-size="12">upnote reactive workflow</text>
+<rect x="0.5" y="0.5" width="768" height="322" rx="10" fill="#0A0C10" stroke="#1C2028" stroke-width="1"/>
+<path d="M 1 10.5 Q 1 1 10.5 1 L 758 1 Q 768 1 768 10.5 L 768 38 L 1 38 Z" fill="#101217"/>
+<line x1="1" y1="38" x2="768" y2="38" stroke="#1C2028" stroke-width="1"/>
+<circle cx="20" cy="19" r="4.5" fill="#F2F5FA" opacity="0.22"/>
+<circle cx="35" cy="19" r="4.5" fill="#F2F5FA" opacity="0.22"/>
+<circle cx="50" cy="19" r="4.5" fill="#F2F5FA" opacity="0.22"/>
+<text x="384" y="23" text-anchor="middle" fill="#F2F5FA" opacity="0.62" font-size="12">upnote</text>
 <g id="f0" class="fr">
-<text x="22.0" y="70.0" fill="#ffffff">$ upnote init explore.upnb</text>
-<rect x="22.0" y="78.7" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#7FE5F2">$</text>
+<rect x="38.9" y="58.0" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
 </g>
 <g id="f1" class="fr">
-<text x="22.0" y="70.0" fill="#ffffff">$ upnote init explore.upnb</text>
-<text x="22.0" y="90.7" fill="#ffffff">created explore.upnb</text>
-<rect x="22.0" y="120.2" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#7FE5F2">$</text><text x="30.4" y="70.0" fill="#F2F5FA"> up</text>
+<rect x="55.7" y="58.0" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
 </g>
 <g id="f2" class="fr">
-<text x="22.0" y="70.0" fill="#ffffff">$ upnote init explore.upnb</text>
-<text x="22.0" y="90.7" fill="#ffffff">created explore.upnb</text>
-<text x="22.0" y="132.2" fill="#ffffff">$ upnote run explore.upnb --save</text>
-<rect x="22.0" y="140.9" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#7FE5F2">$</text><text x="30.4" y="70.0" fill="#F2F5FA"> upno</text>
+<rect x="72.6" y="58.0" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
 </g>
 <g id="f3" class="fr">
-<text x="22.0" y="70.0" fill="#ffffff">$ upnote init explore.upnb</text>
-<text x="22.0" y="90.7" fill="#ffffff">created explore.upnb</text>
-<text x="22.0" y="132.2" fill="#ffffff">$ upnote run explore.upnb --save</text>
-<text x="22.0" y="152.9" fill="#ffffff">ran 2 cells (0 failed) in 49ms across 2 waves</text>
-<rect x="22.0" y="182.3" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#7FE5F2">$</text><text x="30.4" y="70.0" fill="#F2F5FA"> upnote</text>
+<rect x="89.4" y="58.0" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
 </g>
 <g id="f4" class="fr">
-<text x="22.0" y="70.0" fill="#ffffff">$ upnote init explore.upnb</text>
-<text x="22.0" y="90.7" fill="#ffffff">created explore.upnb</text>
-<text x="22.0" y="132.2" fill="#ffffff">$ upnote run explore.upnb --save</text>
-<text x="22.0" y="152.9" fill="#ffffff">ran 2 cells (0 failed) in 49ms across 2 waves</text>
-<text x="22.0" y="194.3" fill="#ffffff">$ upnote render explore.upnb --no-color</text>
-<rect x="22.0" y="203.0" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#7FE5F2">$</text><text x="30.4" y="70.0" fill="#F2F5FA"> upnote r</text>
+<rect x="106.3" y="58.0" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
 </g>
 <g id="f5" class="fr">
-<text x="22.0" y="70.0" fill="#ffffff">$ upnote init explore.upnb</text>
-<text x="22.0" y="90.7" fill="#ffffff">created explore.upnb</text>
-<text x="22.0" y="132.2" fill="#ffffff">$ upnote run explore.upnb --save</text>
-<text x="22.0" y="152.9" fill="#ffffff">ran 2 cells (0 failed) in 49ms across 2 waves</text>
-<text x="22.0" y="194.3" fill="#ffffff">$ upnote render explore.upnb --no-color</text>
-<text x="22.0" y="215.0" fill="#ffffff">Quickstart Notebook (3 cells)</text>
-<rect x="22.0" y="223.8" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#7FE5F2">$</text><text x="30.4" y="70.0" fill="#F2F5FA"> upnote run</text>
+<rect x="123.1" y="58.0" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
 </g>
 <g id="f6" class="fr">
-<text x="22.0" y="70.0" fill="#ffffff">$ upnote init explore.upnb</text>
-<text x="22.0" y="90.7" fill="#ffffff">created explore.upnb</text>
-<text x="22.0" y="132.2" fill="#ffffff">$ upnote run explore.upnb --save</text>
-<text x="22.0" y="152.9" fill="#ffffff">ran 2 cells (0 failed) in 49ms across 2 waves</text>
-<text x="22.0" y="194.3" fill="#ffffff">$ upnote render explore.upnb --no-color</text>
-<text x="22.0" y="215.0" fill="#ffffff">Quickstart Notebook (3 cells)</text>
-<text x="22.0" y="235.8" fill="#ffffff">──────────────────────────────────────────────</text>
-<rect x="22.0" y="244.5" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#7FE5F2">$</text><text x="30.4" y="70.0" fill="#F2F5FA"> upnote run e</text>
+<rect x="140.0" y="58.0" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
 </g>
 <g id="f7" class="fr">
-<text x="22.0" y="70.0" fill="#ffffff">$ upnote init explore.upnb</text>
-<text x="22.0" y="90.7" fill="#ffffff">created explore.upnb</text>
-<text x="22.0" y="132.2" fill="#ffffff">$ upnote run explore.upnb --save</text>
-<text x="22.0" y="152.9" fill="#ffffff">ran 2 cells (0 failed) in 49ms across 2 waves</text>
-<text x="22.0" y="194.3" fill="#ffffff">$ upnote render explore.upnb --no-color</text>
-<text x="22.0" y="215.0" fill="#ffffff">Quickstart Notebook (3 cells)</text>
-<text x="22.0" y="235.8" fill="#ffffff">──────────────────────────────────────────────</text>
-<text x="22.0" y="256.5" fill="#ffffff">[c2:control] status=ok (0ms)</text>
-<rect x="22.0" y="265.2" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#7FE5F2">$</text><text x="30.4" y="70.0" fill="#F2F5FA"> upnote run exa</text>
+<rect x="156.8" y="58.0" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
 </g>
 <g id="f8" class="fr">
-<text x="22.0" y="70.0" fill="#ffffff">$ upnote init explore.upnb</text>
-<text x="22.0" y="90.7" fill="#ffffff">created explore.upnb</text>
-<text x="22.0" y="132.2" fill="#ffffff">$ upnote run explore.upnb --save</text>
-<text x="22.0" y="152.9" fill="#ffffff">ran 2 cells (0 failed) in 49ms across 2 waves</text>
-<text x="22.0" y="194.3" fill="#ffffff">$ upnote render explore.upnb --no-color</text>
-<text x="22.0" y="215.0" fill="#ffffff">Quickstart Notebook (3 cells)</text>
-<text x="22.0" y="235.8" fill="#ffffff">──────────────────────────────────────────────</text>
-<text x="22.0" y="256.5" fill="#ffffff">[c2:control] status=ok (0ms)</text>
-<text x="22.0" y="277.2" fill="#ffffff">  control Frequency (Hz) (freq = 3.0)</text>
-<rect x="22.0" y="285.9" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#7FE5F2">$</text><text x="30.4" y="70.0" fill="#F2F5FA"> upnote run examp</text>
+<rect x="173.7" y="58.0" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
 </g>
 <g id="f9" class="fr">
-<text x="22.0" y="70.0" fill="#ffffff">$ upnote init explore.upnb</text>
-<text x="22.0" y="90.7" fill="#ffffff">created explore.upnb</text>
-<text x="22.0" y="132.2" fill="#ffffff">$ upnote run explore.upnb --save</text>
-<text x="22.0" y="152.9" fill="#ffffff">ran 2 cells (0 failed) in 49ms across 2 waves</text>
-<text x="22.0" y="194.3" fill="#ffffff">$ upnote render explore.upnb --no-color</text>
-<text x="22.0" y="215.0" fill="#ffffff">Quickstart Notebook (3 cells)</text>
-<text x="22.0" y="235.8" fill="#ffffff">──────────────────────────────────────────────</text>
-<text x="22.0" y="256.5" fill="#ffffff">[c2:control] status=ok (0ms)</text>
-<text x="22.0" y="277.2" fill="#ffffff">  control Frequency (Hz) (freq = 3.0)</text>
-<text x="22.0" y="297.9" fill="#ffffff">[c3:code] status=ok (49ms)</text>
-<rect x="22.0" y="306.6" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#7FE5F2">$</text><text x="30.4" y="70.0" fill="#F2F5FA"> upnote run example</text>
+<rect x="190.6" y="58.0" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
 </g>
 <g id="f10" class="fr">
-<text x="22.0" y="70.0" fill="#ffffff">$ upnote init explore.upnb</text>
-<text x="22.0" y="90.7" fill="#ffffff">created explore.upnb</text>
-<text x="22.0" y="132.2" fill="#ffffff">$ upnote run explore.upnb --save</text>
-<text x="22.0" y="152.9" fill="#ffffff">ran 2 cells (0 failed) in 49ms across 2 waves</text>
-<text x="22.0" y="194.3" fill="#ffffff">$ upnote render explore.upnb --no-color</text>
-<text x="22.0" y="215.0" fill="#ffffff">Quickstart Notebook (3 cells)</text>
-<text x="22.0" y="235.8" fill="#ffffff">──────────────────────────────────────────────</text>
-<text x="22.0" y="256.5" fill="#ffffff">[c2:control] status=ok (0ms)</text>
-<text x="22.0" y="277.2" fill="#ffffff">  control Frequency (Hz) (freq = 3.0)</text>
-<text x="22.0" y="297.9" fill="#ffffff">[c3:code] status=ok (49ms)</text>
-<text x="22.0" y="318.6" fill="#ffffff">  =&gt; frequency= 3 peak= 7.5</text>
-<rect x="22.0" y="327.4" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#7FE5F2">$</text><text x="30.4" y="70.0" fill="#F2F5FA"> upnote run examples/</text>
+<rect x="207.4" y="58.0" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
 </g>
 <g id="f11" class="fr">
-<text x="22.0" y="70.0" fill="#ffffff">$ upnote init explore.upnb</text>
-<text x="22.0" y="90.7" fill="#ffffff">created explore.upnb</text>
-<text x="22.0" y="132.2" fill="#ffffff">$ upnote run explore.upnb --save</text>
-<text x="22.0" y="152.9" fill="#ffffff">ran 2 cells (0 failed) in 49ms across 2 waves</text>
-<text x="22.0" y="194.3" fill="#ffffff">$ upnote render explore.upnb --no-color</text>
-<text x="22.0" y="215.0" fill="#ffffff">Quickstart Notebook (3 cells)</text>
-<text x="22.0" y="235.8" fill="#ffffff">──────────────────────────────────────────────</text>
-<text x="22.0" y="256.5" fill="#ffffff">[c2:control] status=ok (0ms)</text>
-<text x="22.0" y="277.2" fill="#ffffff">  control Frequency (Hz) (freq = 3.0)</text>
-<text x="22.0" y="297.9" fill="#ffffff">[c3:code] status=ok (49ms)</text>
-<text x="22.0" y="318.6" fill="#ffffff">  =&gt; frequency= 3 peak= 7.5</text>
-<text x="22.0" y="339.4" fill="#ffffff">$ upnote export explore.upnb --to html -o explore.html</text>
-<rect x="22.0" y="348.1" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#7FE5F2">$</text><text x="30.4" y="70.0" fill="#F2F5FA"> upnote run examples/06</text>
+<rect x="224.3" y="58.0" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
 </g>
 <g id="f12" class="fr">
-<text x="22.0" y="70.0" fill="#ffffff">created explore.upnb</text>
-<text x="22.0" y="111.4" fill="#ffffff">$ upnote run explore.upnb --save</text>
-<text x="22.0" y="132.2" fill="#ffffff">ran 2 cells (0 failed) in 49ms across 2 waves</text>
-<text x="22.0" y="173.6" fill="#ffffff">$ upnote render explore.upnb --no-color</text>
-<text x="22.0" y="194.3" fill="#ffffff">Quickstart Notebook (3 cells)</text>
-<text x="22.0" y="215.0" fill="#ffffff">──────────────────────────────────────────────</text>
-<text x="22.0" y="235.8" fill="#ffffff">[c2:control] status=ok (0ms)</text>
-<text x="22.0" y="256.5" fill="#ffffff">  control Frequency (Hz) (freq = 3.0)</text>
-<text x="22.0" y="277.2" fill="#ffffff">[c3:code] status=ok (49ms)</text>
-<text x="22.0" y="297.9" fill="#ffffff">  =&gt; frequency= 3 peak= 7.5</text>
-<text x="22.0" y="318.6" fill="#ffffff">$ upnote export explore.upnb --to html -o explore.html</text>
-<text x="22.0" y="339.4" fill="#ffffff">exported explore.html (html)</text>
-<rect x="22.0" y="348.1" width="8.4" height="16.7" fill="#ffffff" opacity="0.78"/>
+<text x="22.0" y="70.0" fill="#7FE5F2">$</text><text x="30.4" y="70.0" fill="#F2F5FA"> upnote run examples/06_m</text>
+<rect x="241.1" y="58.0" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
+</g>
+<g id="f13" class="fr">
+<text x="22.0" y="70.0" fill="#7FE5F2">$</text><text x="30.4" y="70.0" fill="#F2F5FA"> upnote run examples/06_ml_</text>
+<rect x="258.0" y="58.0" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
+</g>
+<g id="f14" class="fr">
+<text x="22.0" y="70.0" fill="#7FE5F2">$</text><text x="30.4" y="70.0" fill="#F2F5FA"> upnote run examples/06_ml_tr</text>
+<rect x="274.8" y="58.0" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
+</g>
+<g id="f15" class="fr">
+<text x="22.0" y="70.0" fill="#7FE5F2">$</text><text x="30.4" y="70.0" fill="#F2F5FA"> upnote run examples/06_ml_trai</text>
+<rect x="291.7" y="58.0" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
+</g>
+<g id="f16" class="fr">
+<text x="22.0" y="70.0" fill="#7FE5F2">$</text><text x="30.4" y="70.0" fill="#F2F5FA"> upnote run examples/06_ml_traini</text>
+<rect x="308.6" y="58.0" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
+</g>
+<g id="f17" class="fr">
+<text x="22.0" y="70.0" fill="#7FE5F2">$</text><text x="30.4" y="70.0" fill="#F2F5FA"> upnote run examples/06_ml_training</text>
+<rect x="325.4" y="58.0" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
+</g>
+<g id="f18" class="fr">
+<text x="22.0" y="70.0" fill="#7FE5F2">$</text><text x="30.4" y="70.0" fill="#F2F5FA"> upnote run examples/06_ml_training.u</text>
+<rect x="342.3" y="58.0" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
+</g>
+<g id="f19" class="fr">
+<text x="22.0" y="70.0" fill="#7FE5F2">$</text><text x="30.4" y="70.0" fill="#F2F5FA"> upnote run examples/06_ml_training.upn</text>
+<rect x="359.1" y="58.0" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
+</g>
+<g id="f20" class="fr">
+<text x="22.0" y="70.0" fill="#7FE5F2">$</text><text x="30.4" y="70.0" fill="#F2F5FA"> upnote run examples/06_ml_training.upnb</text>
+<rect x="376.0" y="58.0" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
+</g>
+<g id="f21" class="fr">
+<text x="22.0" y="70.0" fill="#7FE5F2">$</text><text x="30.4" y="70.0" fill="#F2F5FA"> upnote run examples/06_ml_training.upnb --</text>
+<rect x="392.8" y="58.0" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
+</g>
+<g id="f22" class="fr">
+<text x="22.0" y="70.0" fill="#7FE5F2">$</text><text x="30.4" y="70.0" fill="#F2F5FA"> upnote run examples/06_ml_training.upnb --pr</text>
+<rect x="409.7" y="58.0" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
+</g>
+<g id="f23" class="fr">
+<text x="22.0" y="70.0" fill="#7FE5F2">$</text><text x="30.4" y="70.0" fill="#F2F5FA"> upnote run examples/06_ml_training.upnb --prof</text>
+<rect x="426.5" y="58.0" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
+</g>
+<g id="f24" class="fr">
+<text x="22.0" y="70.0" fill="#7FE5F2">$</text><text x="30.4" y="70.0" fill="#F2F5FA"> upnote run examples/06_ml_training.upnb --profil</text>
+<rect x="443.4" y="58.0" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
+</g>
+<g id="f25" class="fr">
+<text x="22.0" y="70.0" fill="#7FE5F2">$</text><text x="30.4" y="70.0" fill="#F2F5FA"> upnote run examples/06_ml_training.upnb --profile</text>
+<rect x="22.0" y="78.7" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
+</g>
+<g id="f26" class="fr">
+<text x="22.0" y="70.0" fill="#7FE5F2">$</text><text x="30.4" y="70.0" fill="#F2F5FA"> upnote run examples/06_ml_training.upnb --profile</text>
+<text x="22.0" y="90.7" fill="#A6E89F">ok</text><text x="38.9" y="90.7" fill="#F2F5FA">   ran 4 cells (0 cached, 0 failed) in </text><text x="367.5" y="90.7" fill="#7FE5F2">298.10ms</text><text x="435.0" y="90.7" fill="#F2F5FA"> across 2 waves (1.63x speedup)</text>
+<rect x="22.0" y="99.4" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
+</g>
+<g id="f27" class="fr">
+<text x="22.0" y="70.0" fill="#7FE5F2">$</text><text x="30.4" y="70.0" fill="#F2F5FA"> upnote run examples/06_ml_training.upnb --profile</text>
+<text x="22.0" y="90.7" fill="#A6E89F">ok</text><text x="38.9" y="90.7" fill="#F2F5FA">   ran 4 cells (0 cached, 0 failed) in </text><text x="367.5" y="90.7" fill="#7FE5F2">298.10ms</text><text x="435.0" y="90.7" fill="#F2F5FA"> across 2 waves (1.63x speedup)</text>
+<text x="22.0" y="111.4" fill="#768092">     peak_rss=2.19 MB  hotspot=c4 (291.97ms)  final_loss=0.3144  val_acc=86.80%</text>
+<rect x="22.0" y="120.2" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
+</g>
+<g id="f28" class="fr">
+<text x="22.0" y="70.0" fill="#7FE5F2">$</text><text x="30.4" y="70.0" fill="#F2F5FA"> upnote run examples/06_ml_training.upnb --profile</text>
+<text x="22.0" y="90.7" fill="#A6E89F">ok</text><text x="38.9" y="90.7" fill="#F2F5FA">   ran 4 cells (0 cached, 0 failed) in </text><text x="367.5" y="90.7" fill="#7FE5F2">298.10ms</text><text x="435.0" y="90.7" fill="#F2F5FA"> across 2 waves (1.63x speedup)</text>
+<text x="22.0" y="111.4" fill="#768092">     peak_rss=2.19 MB  hotspot=c4 (291.97ms)  final_loss=0.3144  val_acc=86.80%</text>
+<rect x="22.0" y="140.9" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
+</g>
+<g id="f29" class="fr">
+<text x="22.0" y="70.0" fill="#7FE5F2">$</text><text x="30.4" y="70.0" fill="#F2F5FA"> upnote run examples/06_ml_training.upnb --profile</text>
+<text x="22.0" y="90.7" fill="#A6E89F">ok</text><text x="38.9" y="90.7" fill="#F2F5FA">   ran 4 cells (0 cached, 0 failed) in </text><text x="367.5" y="90.7" fill="#7FE5F2">298.10ms</text><text x="435.0" y="90.7" fill="#F2F5FA"> across 2 waves (1.63x speedup)</text>
+<text x="22.0" y="111.4" fill="#768092">     peak_rss=2.19 MB  hotspot=c4 (291.97ms)  final_loss=0.3144  val_acc=86.80%</text>
+<text x="22.0" y="152.9" fill="#7FE5F2">$</text>
+<rect x="38.9" y="140.9" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
+</g>
+<g id="f30" class="fr">
+<text x="22.0" y="70.0" fill="#7FE5F2">$</text><text x="30.4" y="70.0" fill="#F2F5FA"> upnote run examples/06_ml_training.upnb --profile</text>
+<text x="22.0" y="90.7" fill="#A6E89F">ok</text><text x="38.9" y="90.7" fill="#F2F5FA">   ran 4 cells (0 cached, 0 failed) in </text><text x="367.5" y="90.7" fill="#7FE5F2">298.10ms</text><text x="435.0" y="90.7" fill="#F2F5FA"> across 2 waves (1.63x speedup)</text>
+<text x="22.0" y="111.4" fill="#768092">     peak_rss=2.19 MB  hotspot=c4 (291.97ms)  final_loss=0.3144  val_acc=86.80%</text>
+<text x="22.0" y="152.9" fill="#7FE5F2">$</text><text x="30.4" y="152.9" fill="#F2F5FA"> up</text>
+<rect x="55.7" y="140.9" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
+</g>
+<g id="f31" class="fr">
+<text x="22.0" y="70.0" fill="#7FE5F2">$</text><text x="30.4" y="70.0" fill="#F2F5FA"> upnote run examples/06_ml_training.upnb --profile</text>
+<text x="22.0" y="90.7" fill="#A6E89F">ok</text><text x="38.9" y="90.7" fill="#F2F5FA">   ran 4 cells (0 cached, 0 failed) in </text><text x="367.5" y="90.7" fill="#7FE5F2">298.10ms</text><text x="435.0" y="90.7" fill="#F2F5FA"> across 2 waves (1.63x speedup)</text>
+<text x="22.0" y="111.4" fill="#768092">     peak_rss=2.19 MB  hotspot=c4 (291.97ms)  final_loss=0.3144  val_acc=86.80%</text>
+<text x="22.0" y="152.9" fill="#7FE5F2">$</text><text x="30.4" y="152.9" fill="#F2F5FA"> upno</text>
+<rect x="72.6" y="140.9" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
+</g>
+<g id="f32" class="fr">
+<text x="22.0" y="70.0" fill="#7FE5F2">$</text><text x="30.4" y="70.0" fill="#F2F5FA"> upnote run examples/06_ml_training.upnb --profile</text>
+<text x="22.0" y="90.7" fill="#A6E89F">ok</text><text x="38.9" y="90.7" fill="#F2F5FA">   ran 4 cells (0 cached, 0 failed) in </text><text x="367.5" y="90.7" fill="#7FE5F2">298.10ms</text><text x="435.0" y="90.7" fill="#F2F5FA"> across 2 waves (1.63x speedup)</text>
+<text x="22.0" y="111.4" fill="#768092">     peak_rss=2.19 MB  hotspot=c4 (291.97ms)  final_loss=0.3144  val_acc=86.80%</text>
+<text x="22.0" y="152.9" fill="#7FE5F2">$</text><text x="30.4" y="152.9" fill="#F2F5FA"> upnote</text>
+<rect x="89.4" y="140.9" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
+</g>
+<g id="f33" class="fr">
+<text x="22.0" y="70.0" fill="#7FE5F2">$</text><text x="30.4" y="70.0" fill="#F2F5FA"> upnote run examples/06_ml_training.upnb --profile</text>
+<text x="22.0" y="90.7" fill="#A6E89F">ok</text><text x="38.9" y="90.7" fill="#F2F5FA">   ran 4 cells (0 cached, 0 failed) in </text><text x="367.5" y="90.7" fill="#7FE5F2">298.10ms</text><text x="435.0" y="90.7" fill="#F2F5FA"> across 2 waves (1.63x speedup)</text>
+<text x="22.0" y="111.4" fill="#768092">     peak_rss=2.19 MB  hotspot=c4 (291.97ms)  final_loss=0.3144  val_acc=86.80%</text>
+<text x="22.0" y="152.9" fill="#7FE5F2">$</text><text x="30.4" y="152.9" fill="#F2F5FA"> upnote s</text>
+<rect x="106.3" y="140.9" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
+</g>
+<g id="f34" class="fr">
+<text x="22.0" y="70.0" fill="#7FE5F2">$</text><text x="30.4" y="70.0" fill="#F2F5FA"> upnote run examples/06_ml_training.upnb --profile</text>
+<text x="22.0" y="90.7" fill="#A6E89F">ok</text><text x="38.9" y="90.7" fill="#F2F5FA">   ran 4 cells (0 cached, 0 failed) in </text><text x="367.5" y="90.7" fill="#7FE5F2">298.10ms</text><text x="435.0" y="90.7" fill="#F2F5FA"> across 2 waves (1.63x speedup)</text>
+<text x="22.0" y="111.4" fill="#768092">     peak_rss=2.19 MB  hotspot=c4 (291.97ms)  final_loss=0.3144  val_acc=86.80%</text>
+<text x="22.0" y="152.9" fill="#7FE5F2">$</text><text x="30.4" y="152.9" fill="#F2F5FA"> upnote ser</text>
+<rect x="123.1" y="140.9" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
+</g>
+<g id="f35" class="fr">
+<text x="22.0" y="70.0" fill="#7FE5F2">$</text><text x="30.4" y="70.0" fill="#F2F5FA"> upnote run examples/06_ml_training.upnb --profile</text>
+<text x="22.0" y="90.7" fill="#A6E89F">ok</text><text x="38.9" y="90.7" fill="#F2F5FA">   ran 4 cells (0 cached, 0 failed) in </text><text x="367.5" y="90.7" fill="#7FE5F2">298.10ms</text><text x="435.0" y="90.7" fill="#F2F5FA"> across 2 waves (1.63x speedup)</text>
+<text x="22.0" y="111.4" fill="#768092">     peak_rss=2.19 MB  hotspot=c4 (291.97ms)  final_loss=0.3144  val_acc=86.80%</text>
+<text x="22.0" y="152.9" fill="#7FE5F2">$</text><text x="30.4" y="152.9" fill="#F2F5FA"> upnote serve</text>
+<rect x="140.0" y="140.9" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
+</g>
+<g id="f36" class="fr">
+<text x="22.0" y="70.0" fill="#7FE5F2">$</text><text x="30.4" y="70.0" fill="#F2F5FA"> upnote run examples/06_ml_training.upnb --profile</text>
+<text x="22.0" y="90.7" fill="#A6E89F">ok</text><text x="38.9" y="90.7" fill="#F2F5FA">   ran 4 cells (0 cached, 0 failed) in </text><text x="367.5" y="90.7" fill="#7FE5F2">298.10ms</text><text x="435.0" y="90.7" fill="#F2F5FA"> across 2 waves (1.63x speedup)</text>
+<text x="22.0" y="111.4" fill="#768092">     peak_rss=2.19 MB  hotspot=c4 (291.97ms)  final_loss=0.3144  val_acc=86.80%</text>
+<text x="22.0" y="152.9" fill="#7FE5F2">$</text><text x="30.4" y="152.9" fill="#F2F5FA"> upnote serve e</text>
+<rect x="156.8" y="140.9" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
+</g>
+<g id="f37" class="fr">
+<text x="22.0" y="70.0" fill="#7FE5F2">$</text><text x="30.4" y="70.0" fill="#F2F5FA"> upnote run examples/06_ml_training.upnb --profile</text>
+<text x="22.0" y="90.7" fill="#A6E89F">ok</text><text x="38.9" y="90.7" fill="#F2F5FA">   ran 4 cells (0 cached, 0 failed) in </text><text x="367.5" y="90.7" fill="#7FE5F2">298.10ms</text><text x="435.0" y="90.7" fill="#F2F5FA"> across 2 waves (1.63x speedup)</text>
+<text x="22.0" y="111.4" fill="#768092">     peak_rss=2.19 MB  hotspot=c4 (291.97ms)  final_loss=0.3144  val_acc=86.80%</text>
+<text x="22.0" y="152.9" fill="#7FE5F2">$</text><text x="30.4" y="152.9" fill="#F2F5FA"> upnote serve exa</text>
+<rect x="173.7" y="140.9" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
+</g>
+<g id="f38" class="fr">
+<text x="22.0" y="70.0" fill="#7FE5F2">$</text><text x="30.4" y="70.0" fill="#F2F5FA"> upnote run examples/06_ml_training.upnb --profile</text>
+<text x="22.0" y="90.7" fill="#A6E89F">ok</text><text x="38.9" y="90.7" fill="#F2F5FA">   ran 4 cells (0 cached, 0 failed) in </text><text x="367.5" y="90.7" fill="#7FE5F2">298.10ms</text><text x="435.0" y="90.7" fill="#F2F5FA"> across 2 waves (1.63x speedup)</text>
+<text x="22.0" y="111.4" fill="#768092">     peak_rss=2.19 MB  hotspot=c4 (291.97ms)  final_loss=0.3144  val_acc=86.80%</text>
+<text x="22.0" y="152.9" fill="#7FE5F2">$</text><text x="30.4" y="152.9" fill="#F2F5FA"> upnote serve examp</text>
+<rect x="190.6" y="140.9" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
+</g>
+<g id="f39" class="fr">
+<text x="22.0" y="70.0" fill="#7FE5F2">$</text><text x="30.4" y="70.0" fill="#F2F5FA"> upnote run examples/06_ml_training.upnb --profile</text>
+<text x="22.0" y="90.7" fill="#A6E89F">ok</text><text x="38.9" y="90.7" fill="#F2F5FA">   ran 4 cells (0 cached, 0 failed) in </text><text x="367.5" y="90.7" fill="#7FE5F2">298.10ms</text><text x="435.0" y="90.7" fill="#F2F5FA"> across 2 waves (1.63x speedup)</text>
+<text x="22.0" y="111.4" fill="#768092">     peak_rss=2.19 MB  hotspot=c4 (291.97ms)  final_loss=0.3144  val_acc=86.80%</text>
+<text x="22.0" y="152.9" fill="#7FE5F2">$</text><text x="30.4" y="152.9" fill="#F2F5FA"> upnote serve example</text>
+<rect x="207.4" y="140.9" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
+</g>
+<g id="f40" class="fr">
+<text x="22.0" y="70.0" fill="#7FE5F2">$</text><text x="30.4" y="70.0" fill="#F2F5FA"> upnote run examples/06_ml_training.upnb --profile</text>
+<text x="22.0" y="90.7" fill="#A6E89F">ok</text><text x="38.9" y="90.7" fill="#F2F5FA">   ran 4 cells (0 cached, 0 failed) in </text><text x="367.5" y="90.7" fill="#7FE5F2">298.10ms</text><text x="435.0" y="90.7" fill="#F2F5FA"> across 2 waves (1.63x speedup)</text>
+<text x="22.0" y="111.4" fill="#768092">     peak_rss=2.19 MB  hotspot=c4 (291.97ms)  final_loss=0.3144  val_acc=86.80%</text>
+<text x="22.0" y="152.9" fill="#7FE5F2">$</text><text x="30.4" y="152.9" fill="#F2F5FA"> upnote serve examples/</text>
+<rect x="224.3" y="140.9" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
+</g>
+<g id="f41" class="fr">
+<text x="22.0" y="70.0" fill="#7FE5F2">$</text><text x="30.4" y="70.0" fill="#F2F5FA"> upnote run examples/06_ml_training.upnb --profile</text>
+<text x="22.0" y="90.7" fill="#A6E89F">ok</text><text x="38.9" y="90.7" fill="#F2F5FA">   ran 4 cells (0 cached, 0 failed) in </text><text x="367.5" y="90.7" fill="#7FE5F2">298.10ms</text><text x="435.0" y="90.7" fill="#F2F5FA"> across 2 waves (1.63x speedup)</text>
+<text x="22.0" y="111.4" fill="#768092">     peak_rss=2.19 MB  hotspot=c4 (291.97ms)  final_loss=0.3144  val_acc=86.80%</text>
+<text x="22.0" y="152.9" fill="#7FE5F2">$</text><text x="30.4" y="152.9" fill="#F2F5FA"> upnote serve examples/06</text>
+<rect x="241.1" y="140.9" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
+</g>
+<g id="f42" class="fr">
+<text x="22.0" y="70.0" fill="#7FE5F2">$</text><text x="30.4" y="70.0" fill="#F2F5FA"> upnote run examples/06_ml_training.upnb --profile</text>
+<text x="22.0" y="90.7" fill="#A6E89F">ok</text><text x="38.9" y="90.7" fill="#F2F5FA">   ran 4 cells (0 cached, 0 failed) in </text><text x="367.5" y="90.7" fill="#7FE5F2">298.10ms</text><text x="435.0" y="90.7" fill="#F2F5FA"> across 2 waves (1.63x speedup)</text>
+<text x="22.0" y="111.4" fill="#768092">     peak_rss=2.19 MB  hotspot=c4 (291.97ms)  final_loss=0.3144  val_acc=86.80%</text>
+<text x="22.0" y="152.9" fill="#7FE5F2">$</text><text x="30.4" y="152.9" fill="#F2F5FA"> upnote serve examples/06_m</text>
+<rect x="258.0" y="140.9" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
+</g>
+<g id="f43" class="fr">
+<text x="22.0" y="70.0" fill="#7FE5F2">$</text><text x="30.4" y="70.0" fill="#F2F5FA"> upnote run examples/06_ml_training.upnb --profile</text>
+<text x="22.0" y="90.7" fill="#A6E89F">ok</text><text x="38.9" y="90.7" fill="#F2F5FA">   ran 4 cells (0 cached, 0 failed) in </text><text x="367.5" y="90.7" fill="#7FE5F2">298.10ms</text><text x="435.0" y="90.7" fill="#F2F5FA"> across 2 waves (1.63x speedup)</text>
+<text x="22.0" y="111.4" fill="#768092">     peak_rss=2.19 MB  hotspot=c4 (291.97ms)  final_loss=0.3144  val_acc=86.80%</text>
+<text x="22.0" y="152.9" fill="#7FE5F2">$</text><text x="30.4" y="152.9" fill="#F2F5FA"> upnote serve examples/06_ml_</text>
+<rect x="274.8" y="140.9" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
+</g>
+<g id="f44" class="fr">
+<text x="22.0" y="70.0" fill="#7FE5F2">$</text><text x="30.4" y="70.0" fill="#F2F5FA"> upnote run examples/06_ml_training.upnb --profile</text>
+<text x="22.0" y="90.7" fill="#A6E89F">ok</text><text x="38.9" y="90.7" fill="#F2F5FA">   ran 4 cells (0 cached, 0 failed) in </text><text x="367.5" y="90.7" fill="#7FE5F2">298.10ms</text><text x="435.0" y="90.7" fill="#F2F5FA"> across 2 waves (1.63x speedup)</text>
+<text x="22.0" y="111.4" fill="#768092">     peak_rss=2.19 MB  hotspot=c4 (291.97ms)  final_loss=0.3144  val_acc=86.80%</text>
+<text x="22.0" y="152.9" fill="#7FE5F2">$</text><text x="30.4" y="152.9" fill="#F2F5FA"> upnote serve examples/06_ml_tr</text>
+<rect x="291.7" y="140.9" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
+</g>
+<g id="f45" class="fr">
+<text x="22.0" y="70.0" fill="#7FE5F2">$</text><text x="30.4" y="70.0" fill="#F2F5FA"> upnote run examples/06_ml_training.upnb --profile</text>
+<text x="22.0" y="90.7" fill="#A6E89F">ok</text><text x="38.9" y="90.7" fill="#F2F5FA">   ran 4 cells (0 cached, 0 failed) in </text><text x="367.5" y="90.7" fill="#7FE5F2">298.10ms</text><text x="435.0" y="90.7" fill="#F2F5FA"> across 2 waves (1.63x speedup)</text>
+<text x="22.0" y="111.4" fill="#768092">     peak_rss=2.19 MB  hotspot=c4 (291.97ms)  final_loss=0.3144  val_acc=86.80%</text>
+<text x="22.0" y="152.9" fill="#7FE5F2">$</text><text x="30.4" y="152.9" fill="#F2F5FA"> upnote serve examples/06_ml_trai</text>
+<rect x="308.6" y="140.9" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
+</g>
+<g id="f46" class="fr">
+<text x="22.0" y="70.0" fill="#7FE5F2">$</text><text x="30.4" y="70.0" fill="#F2F5FA"> upnote run examples/06_ml_training.upnb --profile</text>
+<text x="22.0" y="90.7" fill="#A6E89F">ok</text><text x="38.9" y="90.7" fill="#F2F5FA">   ran 4 cells (0 cached, 0 failed) in </text><text x="367.5" y="90.7" fill="#7FE5F2">298.10ms</text><text x="435.0" y="90.7" fill="#F2F5FA"> across 2 waves (1.63x speedup)</text>
+<text x="22.0" y="111.4" fill="#768092">     peak_rss=2.19 MB  hotspot=c4 (291.97ms)  final_loss=0.3144  val_acc=86.80%</text>
+<text x="22.0" y="152.9" fill="#7FE5F2">$</text><text x="30.4" y="152.9" fill="#F2F5FA"> upnote serve examples/06_ml_traini</text>
+<rect x="325.4" y="140.9" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
+</g>
+<g id="f47" class="fr">
+<text x="22.0" y="70.0" fill="#7FE5F2">$</text><text x="30.4" y="70.0" fill="#F2F5FA"> upnote run examples/06_ml_training.upnb --profile</text>
+<text x="22.0" y="90.7" fill="#A6E89F">ok</text><text x="38.9" y="90.7" fill="#F2F5FA">   ran 4 cells (0 cached, 0 failed) in </text><text x="367.5" y="90.7" fill="#7FE5F2">298.10ms</text><text x="435.0" y="90.7" fill="#F2F5FA"> across 2 waves (1.63x speedup)</text>
+<text x="22.0" y="111.4" fill="#768092">     peak_rss=2.19 MB  hotspot=c4 (291.97ms)  final_loss=0.3144  val_acc=86.80%</text>
+<text x="22.0" y="152.9" fill="#7FE5F2">$</text><text x="30.4" y="152.9" fill="#F2F5FA"> upnote serve examples/06_ml_training</text>
+<rect x="342.3" y="140.9" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
+</g>
+<g id="f48" class="fr">
+<text x="22.0" y="70.0" fill="#7FE5F2">$</text><text x="30.4" y="70.0" fill="#F2F5FA"> upnote run examples/06_ml_training.upnb --profile</text>
+<text x="22.0" y="90.7" fill="#A6E89F">ok</text><text x="38.9" y="90.7" fill="#F2F5FA">   ran 4 cells (0 cached, 0 failed) in </text><text x="367.5" y="90.7" fill="#7FE5F2">298.10ms</text><text x="435.0" y="90.7" fill="#F2F5FA"> across 2 waves (1.63x speedup)</text>
+<text x="22.0" y="111.4" fill="#768092">     peak_rss=2.19 MB  hotspot=c4 (291.97ms)  final_loss=0.3144  val_acc=86.80%</text>
+<text x="22.0" y="152.9" fill="#7FE5F2">$</text><text x="30.4" y="152.9" fill="#F2F5FA"> upnote serve examples/06_ml_training.u</text>
+<rect x="359.1" y="140.9" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
+</g>
+<g id="f49" class="fr">
+<text x="22.0" y="70.0" fill="#7FE5F2">$</text><text x="30.4" y="70.0" fill="#F2F5FA"> upnote run examples/06_ml_training.upnb --profile</text>
+<text x="22.0" y="90.7" fill="#A6E89F">ok</text><text x="38.9" y="90.7" fill="#F2F5FA">   ran 4 cells (0 cached, 0 failed) in </text><text x="367.5" y="90.7" fill="#7FE5F2">298.10ms</text><text x="435.0" y="90.7" fill="#F2F5FA"> across 2 waves (1.63x speedup)</text>
+<text x="22.0" y="111.4" fill="#768092">     peak_rss=2.19 MB  hotspot=c4 (291.97ms)  final_loss=0.3144  val_acc=86.80%</text>
+<text x="22.0" y="152.9" fill="#7FE5F2">$</text><text x="30.4" y="152.9" fill="#F2F5FA"> upnote serve examples/06_ml_training.upn</text>
+<rect x="376.0" y="140.9" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
+</g>
+<g id="f50" class="fr">
+<text x="22.0" y="70.0" fill="#7FE5F2">$</text><text x="30.4" y="70.0" fill="#F2F5FA"> upnote run examples/06_ml_training.upnb --profile</text>
+<text x="22.0" y="90.7" fill="#A6E89F">ok</text><text x="38.9" y="90.7" fill="#F2F5FA">   ran 4 cells (0 cached, 0 failed) in </text><text x="367.5" y="90.7" fill="#7FE5F2">298.10ms</text><text x="435.0" y="90.7" fill="#F2F5FA"> across 2 waves (1.63x speedup)</text>
+<text x="22.0" y="111.4" fill="#768092">     peak_rss=2.19 MB  hotspot=c4 (291.97ms)  final_loss=0.3144  val_acc=86.80%</text>
+<text x="22.0" y="152.9" fill="#7FE5F2">$</text><text x="30.4" y="152.9" fill="#F2F5FA"> upnote serve examples/06_ml_training.upnb</text>
+<rect x="392.8" y="140.9" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
+</g>
+<g id="f51" class="fr">
+<text x="22.0" y="70.0" fill="#7FE5F2">$</text><text x="30.4" y="70.0" fill="#F2F5FA"> upnote run examples/06_ml_training.upnb --profile</text>
+<text x="22.0" y="90.7" fill="#A6E89F">ok</text><text x="38.9" y="90.7" fill="#F2F5FA">   ran 4 cells (0 cached, 0 failed) in </text><text x="367.5" y="90.7" fill="#7FE5F2">298.10ms</text><text x="435.0" y="90.7" fill="#F2F5FA"> across 2 waves (1.63x speedup)</text>
+<text x="22.0" y="111.4" fill="#768092">     peak_rss=2.19 MB  hotspot=c4 (291.97ms)  final_loss=0.3144  val_acc=86.80%</text>
+<text x="22.0" y="152.9" fill="#7FE5F2">$</text><text x="30.4" y="152.9" fill="#F2F5FA"> upnote serve examples/06_ml_training.upnb --</text>
+<rect x="409.7" y="140.9" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
+</g>
+<g id="f52" class="fr">
+<text x="22.0" y="70.0" fill="#7FE5F2">$</text><text x="30.4" y="70.0" fill="#F2F5FA"> upnote run examples/06_ml_training.upnb --profile</text>
+<text x="22.0" y="90.7" fill="#A6E89F">ok</text><text x="38.9" y="90.7" fill="#F2F5FA">   ran 4 cells (0 cached, 0 failed) in </text><text x="367.5" y="90.7" fill="#7FE5F2">298.10ms</text><text x="435.0" y="90.7" fill="#F2F5FA"> across 2 waves (1.63x speedup)</text>
+<text x="22.0" y="111.4" fill="#768092">     peak_rss=2.19 MB  hotspot=c4 (291.97ms)  final_loss=0.3144  val_acc=86.80%</text>
+<text x="22.0" y="152.9" fill="#7FE5F2">$</text><text x="30.4" y="152.9" fill="#F2F5FA"> upnote serve examples/06_ml_training.upnb --po</text>
+<rect x="426.5" y="140.9" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
+</g>
+<g id="f53" class="fr">
+<text x="22.0" y="70.0" fill="#7FE5F2">$</text><text x="30.4" y="70.0" fill="#F2F5FA"> upnote run examples/06_ml_training.upnb --profile</text>
+<text x="22.0" y="90.7" fill="#A6E89F">ok</text><text x="38.9" y="90.7" fill="#F2F5FA">   ran 4 cells (0 cached, 0 failed) in </text><text x="367.5" y="90.7" fill="#7FE5F2">298.10ms</text><text x="435.0" y="90.7" fill="#F2F5FA"> across 2 waves (1.63x speedup)</text>
+<text x="22.0" y="111.4" fill="#768092">     peak_rss=2.19 MB  hotspot=c4 (291.97ms)  final_loss=0.3144  val_acc=86.80%</text>
+<text x="22.0" y="152.9" fill="#7FE5F2">$</text><text x="30.4" y="152.9" fill="#F2F5FA"> upnote serve examples/06_ml_training.upnb --port</text>
+<rect x="443.4" y="140.9" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
+</g>
+<g id="f54" class="fr">
+<text x="22.0" y="70.0" fill="#7FE5F2">$</text><text x="30.4" y="70.0" fill="#F2F5FA"> upnote run examples/06_ml_training.upnb --profile</text>
+<text x="22.0" y="90.7" fill="#A6E89F">ok</text><text x="38.9" y="90.7" fill="#F2F5FA">   ran 4 cells (0 cached, 0 failed) in </text><text x="367.5" y="90.7" fill="#7FE5F2">298.10ms</text><text x="435.0" y="90.7" fill="#F2F5FA"> across 2 waves (1.63x speedup)</text>
+<text x="22.0" y="111.4" fill="#768092">     peak_rss=2.19 MB  hotspot=c4 (291.97ms)  final_loss=0.3144  val_acc=86.80%</text>
+<text x="22.0" y="152.9" fill="#7FE5F2">$</text><text x="30.4" y="152.9" fill="#F2F5FA"> upnote serve examples/06_ml_training.upnb --port 8</text>
+<rect x="460.3" y="140.9" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
+</g>
+<g id="f55" class="fr">
+<text x="22.0" y="70.0" fill="#7FE5F2">$</text><text x="30.4" y="70.0" fill="#F2F5FA"> upnote run examples/06_ml_training.upnb --profile</text>
+<text x="22.0" y="90.7" fill="#A6E89F">ok</text><text x="38.9" y="90.7" fill="#F2F5FA">   ran 4 cells (0 cached, 0 failed) in </text><text x="367.5" y="90.7" fill="#7FE5F2">298.10ms</text><text x="435.0" y="90.7" fill="#F2F5FA"> across 2 waves (1.63x speedup)</text>
+<text x="22.0" y="111.4" fill="#768092">     peak_rss=2.19 MB  hotspot=c4 (291.97ms)  final_loss=0.3144  val_acc=86.80%</text>
+<text x="22.0" y="152.9" fill="#7FE5F2">$</text><text x="30.4" y="152.9" fill="#F2F5FA"> upnote serve examples/06_ml_training.upnb --port 888</text>
+<rect x="477.1" y="140.9" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
+</g>
+<g id="f56" class="fr">
+<text x="22.0" y="70.0" fill="#7FE5F2">$</text><text x="30.4" y="70.0" fill="#F2F5FA"> upnote run examples/06_ml_training.upnb --profile</text>
+<text x="22.0" y="90.7" fill="#A6E89F">ok</text><text x="38.9" y="90.7" fill="#F2F5FA">   ran 4 cells (0 cached, 0 failed) in </text><text x="367.5" y="90.7" fill="#7FE5F2">298.10ms</text><text x="435.0" y="90.7" fill="#F2F5FA"> across 2 waves (1.63x speedup)</text>
+<text x="22.0" y="111.4" fill="#768092">     peak_rss=2.19 MB  hotspot=c4 (291.97ms)  final_loss=0.3144  val_acc=86.80%</text>
+<text x="22.0" y="152.9" fill="#7FE5F2">$</text><text x="30.4" y="152.9" fill="#F2F5FA"> upnote serve examples/06_ml_training.upnb --port 8888</text>
+<rect x="22.0" y="161.6" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
+</g>
+<g id="f57" class="fr">
+<text x="22.0" y="70.0" fill="#7FE5F2">$</text><text x="30.4" y="70.0" fill="#F2F5FA"> upnote run examples/06_ml_training.upnb --profile</text>
+<text x="22.0" y="90.7" fill="#A6E89F">ok</text><text x="38.9" y="90.7" fill="#F2F5FA">   ran 4 cells (0 cached, 0 failed) in </text><text x="367.5" y="90.7" fill="#7FE5F2">298.10ms</text><text x="435.0" y="90.7" fill="#F2F5FA"> across 2 waves (1.63x speedup)</text>
+<text x="22.0" y="111.4" fill="#768092">     peak_rss=2.19 MB  hotspot=c4 (291.97ms)  final_loss=0.3144  val_acc=86.80%</text>
+<text x="22.0" y="152.9" fill="#7FE5F2">$</text><text x="30.4" y="152.9" fill="#F2F5FA"> upnote serve examples/06_ml_training.upnb --port 8888</text>
+<text x="22.0" y="173.6" fill="#7FE5F2">upnote</text><text x="72.6" y="173.6" fill="#F2F5FA">  Notebook Studio listening on </text><text x="333.8" y="173.6" fill="#F2F5FA" class="b">http://127.0.0.1:8888</text>
+<rect x="22.0" y="182.3" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
+</g>
+<g id="f58" class="fr">
+<text x="22.0" y="70.0" fill="#7FE5F2">$</text><text x="30.4" y="70.0" fill="#F2F5FA"> upnote run examples/06_ml_training.upnb --profile</text>
+<text x="22.0" y="90.7" fill="#A6E89F">ok</text><text x="38.9" y="90.7" fill="#F2F5FA">   ran 4 cells (0 cached, 0 failed) in </text><text x="367.5" y="90.7" fill="#7FE5F2">298.10ms</text><text x="435.0" y="90.7" fill="#F2F5FA"> across 2 waves (1.63x speedup)</text>
+<text x="22.0" y="111.4" fill="#768092">     peak_rss=2.19 MB  hotspot=c4 (291.97ms)  final_loss=0.3144  val_acc=86.80%</text>
+<text x="22.0" y="152.9" fill="#7FE5F2">$</text><text x="30.4" y="152.9" fill="#F2F5FA"> upnote serve examples/06_ml_training.upnb --port 8888</text>
+<text x="22.0" y="173.6" fill="#7FE5F2">upnote</text><text x="72.6" y="173.6" fill="#F2F5FA">  Notebook Studio listening on </text><text x="333.8" y="173.6" fill="#F2F5FA" class="b">http://127.0.0.1:8888</text>
+<text x="22.0" y="194.3" fill="#768092">        notebook: examples/06_ml_training.upnb (5 cells, 2 DAG waves)</text>
+<rect x="22.0" y="203.0" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
+</g>
+<g id="f59" class="fr">
+<text x="22.0" y="70.0" fill="#7FE5F2">$</text><text x="30.4" y="70.0" fill="#F2F5FA"> upnote run examples/06_ml_training.upnb --profile</text>
+<text x="22.0" y="90.7" fill="#A6E89F">ok</text><text x="38.9" y="90.7" fill="#F2F5FA">   ran 4 cells (0 cached, 0 failed) in </text><text x="367.5" y="90.7" fill="#7FE5F2">298.10ms</text><text x="435.0" y="90.7" fill="#F2F5FA"> across 2 waves (1.63x speedup)</text>
+<text x="22.0" y="111.4" fill="#768092">     peak_rss=2.19 MB  hotspot=c4 (291.97ms)  final_loss=0.3144  val_acc=86.80%</text>
+<text x="22.0" y="152.9" fill="#7FE5F2">$</text><text x="30.4" y="152.9" fill="#F2F5FA"> upnote serve examples/06_ml_training.upnb --port 8888</text>
+<text x="22.0" y="173.6" fill="#7FE5F2">upnote</text><text x="72.6" y="173.6" fill="#F2F5FA">  Notebook Studio listening on </text><text x="333.8" y="173.6" fill="#F2F5FA" class="b">http://127.0.0.1:8888</text>
+<text x="22.0" y="194.3" fill="#768092">        notebook: examples/06_ml_training.upnb (5 cells, 2 DAG waves)</text>
+<text x="22.0" y="215.0" fill="#768092">        open http://127.0.0.1:8888 in your browser to edit cells and controls</text>
+<rect x="22.0" y="223.8" width="8.4" height="16.7" fill="#6EB8FF" opacity="0.78"/>
 </g>
 </svg>

@@ -3,12 +3,58 @@
 import file
 import json
 
+## Escape this string for safe JSON serialization via a type receiver extension.
+##
+## @return JSON-escaped inner text.
+func str.jsonEscape() -> str {
+    return it.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")
+}
+
+## Escape HTML special characters for safe DOM injection via a type receiver extension.
+##
+## @return HTML-escaped text.
+func str.htmlEscape() -> str {
+    return it.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+}
+
+## Extract an owned byte slice from this string using zero-copy readN.
+##
+## @param off Start byte offset.
+## @param n Byte count.
+## @return Owned substring.
+func str.sliceBytes(off: int, n: int) -> str {
+    sb = StrBuf()
+    sb.append(it.readN(off, n))
+    return sb.str()
+}
+
+## Check whether this ASCII byte can start an up identifier.
+##
+## @return True for [A-Za-z_].
+func int.isIdentStart() -> bool {
+    return (it >= 65 && it <= 90) || (it >= 97 && it <= 122) || it == 95
+}
+
+## Check whether this ASCII byte can continue an up identifier.
+##
+## @return True for [A-Za-z0-9_].
+func int.isIdentChar() -> bool {
+    return it.isIdentStart() || (it >= 48 && it <= 57)
+}
+
+## Check whether this identifier token is a reserved up language keyword.
+##
+## @return True when reserved keyword.
+func str.isUpKeyword() -> bool {
+    return it == "func" || it == "class" || it == "struct" || it == "enum" || it == "import" || it == "from" || it == "return" || it == "if" || it == "else" || it == "for" || it == "while" || it == "in" || it == "match" || it == "const" || it == "let" || it == "true" || it == "false" || it == "nil" || it == "try" || it == "catch" || it == "throw" || it == "up" || it == "down" || it == "test"
+}
+
 ## Escape a string for safe JSON serialization.
 ##
 ## @param s Raw text string.
 ## @return JSON-escaped inner text.
 func noteJsonEscape(s: str) -> str {
-    return s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")
+    return s.jsonEscape()
 }
 
 ## Rich MIME output attached to an executed notebook cell.
@@ -605,15 +651,40 @@ func writeNotebook(path: str, nb: Notebook) {
     _ = file.writeAll(path, nb.toUpnbJson())
 }
 
+## Check whether this Cell executes native up code.
+##
+## @return True when cell kind is "code".
+func Cell.isExecutable() -> bool {
+    return it.kind == "code"
+}
+
+## Check whether this Cell exposes a reactive widget control.
+##
+## @return True when cell is a bound widget control.
+func Cell.isReactiveControl() -> bool {
+    return it.hasWidget && len(it.widget.varName) > 0
+}
+
+## Find the index of a Cell matching the given identifier within a Cell list.
+##
+## @param id Target cell identifier.
+## @return Zero-based index or -1 when absent.
+func [Cell].findIndexById(id: str) -> int {
+    for i in range(len(it)) {
+        if it[i].id == id { return i }
+    }
+    return -1
+}
+
 ## Create a starter interactive notebook showcasing markdown, reactive slider controls, and parallel live code waves.
 ##
 ## @param title Notebook title.
 ## @return Ready-to-run Notebook instance.
 func createStarterNotebook(title: str) -> Notebook {
     nb = Notebook(title, "upnote")
-    _ = nb.addCell(Cell("c1", "markdown", "# " + title + "\n\nInteractive reactive notebook powered by **up 0.2**, `up.data`, and `up.plot`."))
+    _ = nb.addCell(Cell("c1", "markdown", "# " + title + "\n\nInteractive reactive notebook powered by **up**, `up.data`, and `up.plot`."))
     ctrl = Cell("c2", "control", "freq = 3.0").withWidget(WidgetSpec("freq", "slider", "Frequency (Hz)", "3.0", 1.0, 12.0, 0.5, List<str>()))
     _ = nb.addCell(ctrl)
-    _ = nb.addCell(Cell("c3", "code", "samples = 16\npeak = freq * 2.5\nprint(\"frequency=\", freq, \"peak=\", peak)"))
+    _ = nb.addCell(Cell("c3", "code", "func [float].mean() -> float {\n    total = 0.0\n    for v in it { total += v }\n    return total / float(len(it))\n}\n\nsamples = [freq * 1.5, freq * 2.5, freq * 3.5]\npeak = samples.mean()\nprint(\"frequency=\", freq, \"peak=\", formatFloat(peak, 2))"))
     return nb
 }

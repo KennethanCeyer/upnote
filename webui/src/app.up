@@ -5,9 +5,21 @@ let currentProfile = null
 let currentDag = null
 let activeTab = "cells"
 let tableSortState = {}
+let editingCells = {}
 let lastEventSeq = 0
 let sseSource = null
 let widgetTimer = null
+
+const UP_KEYWORDS = new Set([
+    "func", "class", "struct", "enum", "import", "from", "return", "if", "else",
+    "for", "while", "in", "match", "const", "let", "true", "false", "nil",
+    "try", "catch", "throw", "up", "down", "test", "it", "this", "continue", "break"
+])
+
+const UP_TYPES = new Set([
+    "int", "float", "str", "bool", "List", "Map", "Set", "StrBuf", "Json",
+    "Cell", "Notebook", "DagPlan", "WidgetSpec"
+])
 
 func escHtml(s) {
     return String(s == null ? "" : s)
@@ -19,8 +31,8 @@ func escHtml(s) {
 
 func fmtUs(us) {
     const n = Number(us || 0)
-    if (n < 1000) { return `${Math.round(n)}us` }
-    return `${(n / 1000).toFixed(2)}ms`
+    if (n < 1000) { return `${Math.round(n)} us` }
+    return `${(n / 1000).toFixed(2)} ms`
 }
 
 func fmtBytes(b) {
@@ -28,6 +40,102 @@ func fmtBytes(b) {
     if (n <= 0) { return "0 B" }
     if (n < 1048576) { return `${(n / 1024).toFixed(1)} KB` }
     return `${(n / 1048576).toFixed(2)} MB`
+}
+
+func isIdentChar(ch) {
+    return (ch >= "A" && ch <= "Z") || (ch >= "a" && ch <= "z") || (ch >= "0" && ch <= "9") || ch === "_"
+}
+
+func isIdentStart(ch) {
+    return (ch >= "A" && ch <= "Z") || (ch >= "a" && ch <= "z") || ch === "_"
+}
+
+func highlightUpLine(line) {
+    let out = ""
+    let i = 0
+    const n = line.length
+    while (i < n) {
+        const ch = line[i]
+        if (ch === "#") {
+            out += `<span class="tok-cmt">${escHtml(line.slice(i))}</span>`
+            break
+        }
+        if (ch === "\"" || ch === "'") {
+            const q = ch
+            let j = i + 1
+            while (j < n) {
+                if (line[j] === "\\" && j + 1 < n) { j += 2; continue }
+                if (line[j] === q) { j += 1; break }
+                j += 1
+            }
+            out += `<span class="tok-str">${escHtml(line.slice(i, j))}</span>`
+            i = j
+            continue
+        }
+        if (ch >= "0" && ch <= "9") {
+            let j = i + 1
+            while (j < n && ((line[j] >= "0" && line[j] <= "9") || line[j] === ".")) { j += 1 }
+            out += `<span class="tok-num">${escHtml(line.slice(i, j))}</span>`
+            i = j
+            continue
+        }
+        if (isIdentStart(ch)) {
+            let j = i + 1
+            while (j < n && isIdentChar(line[j])) { j += 1 }
+            const tok = line.slice(i, j)
+            if (UP_KEYWORDS.has(tok)) {
+                out += `<span class="tok-kw">${escHtml(tok)}</span>`
+            } else if (UP_TYPES.has(tok) || (tok[0] >= "A" && tok[0] <= "Z")) {
+                out += `<span class="tok-type">${escHtml(tok)}</span>`
+            } else if (j < n && line[j] === "(") {
+                out += `<span class="tok-fn">${escHtml(tok)}</span>`
+            } else {
+                out += escHtml(tok)
+            }
+            i = j
+            continue
+        }
+        if ("+-*/=<>!&|?:.".includes(ch)) {
+            out += `<span class="tok-op">${escHtml(ch)}</span>`
+            i += 1
+            continue
+        }
+        out += escHtml(ch)
+        i += 1
+    }
+    return out
+}
+
+func renderCodeViewHtml(cellId, src) {
+    const lines = String(src || "").split("\n")
+    const rows = lines.map((ln, idx) => `<div class="code-line"><span class="code-ln">${idx + 1}</span><span class="code-src">${highlightUpLine(ln) || " "}</span></div>`).join("")
+    return `<div class="code-view" onclick="window.upnoteStartEdit('${escHtml(cellId)}')" title="Click to edit code">${rows}</div>`
+}
+
+func renderInlineMd(raw) {
+    let s = escHtml(raw)
+    s = s.replace(/`([^`]+)`/g, "<code>$1</code>")
+    s = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+    return s
+}
+
+func renderMarkdownViewHtml(cellId, src) {
+    const lines = String(src || "").split("\n")
+    const out = []
+    for (let i = 0; i < lines.length; i++) {
+        const ln = lines[i].trim()
+        if (!ln) { continue }
+        if (ln.startsWith("### ")) {
+            out.push(`<h3>${renderInlineMd(ln.slice(4))}</h3>`)
+        } else if (ln.startsWith("## ")) {
+            out.push(`<h2>${renderInlineMd(ln.slice(3))}</h2>`)
+        } else if (ln.startsWith("# ")) {
+            out.push(`<h1>${renderInlineMd(ln.slice(2))}</h1>`)
+        } else {
+            out.push(`<p>${renderInlineMd(ln)}</p>`)
+        }
+    }
+    return `<div class="md-view" ondblclick="window.upnoteStartEdit('${escHtml(cellId)}')">${out.join("")}</div>`
 }
 
 func setStatus(msg) {
@@ -38,7 +146,7 @@ func setStatus(msg) {
 func appendEventLog(ev) {
     const logEl = document.getElementById("streamFeed")
     if (!logEl) { return }
-    const line = `[#${ev.seq}] ${ev.kind}${ev.cellId ? " " + ev.cellId : ""} (w${ev.wave}) ${ev.durationUs > 0 ? fmtUs(ev.durationUs) + " " : ""}${ev.detail || ""}`
+    const line = `#${ev.seq} ${ev.kind}${ev.cellId ? " " + ev.cellId : ""} w${ev.wave}${ev.durationUs > 0 ? " " + fmtUs(ev.durationUs) : ""}${ev.detail ? " " + ev.detail : ""}`
     const row = document.createElement("div")
     row.className = "stream-row"
     row.textContent = line
@@ -90,7 +198,7 @@ func renderTableHtml(cellId, rawJson) {
             })
         }
         const ths = cols.map((c) => {
-            const arrow = sort.col === c.name ? (sort.dir > 0 ? " ▲" : " ▼") : ""
+            const arrow = sort.col === c.name ? (sort.dir > 0 ? " asc" : " desc") : ""
             return `<th onclick="window.upnoteSortTable('${escHtml(cellId)}','${escHtml(c.name)}')" style="cursor:pointer">${escHtml(c.name)} <span class="un-dtype">${escHtml(c.dtype || "")}${arrow}</span></th>`
         }).join("")
         const trs = filtered.slice(0, 100).map((r) => {
@@ -100,7 +208,7 @@ func renderTableHtml(cellId, rawJson) {
         return `<div class="un-tbl-box">
             <div class="un-tbl-bar">
                 <input class="un-tbl-search" type="search" placeholder="Filter table..." value="${escHtml(sort.q || "")}" oninput="window.upnoteFilterTable('${escHtml(cellId)}', this.value)" />
-                <span class="un-dtype">${filtered.length} / ${rows.length} rows x ${cols.length} cols</span>
+                <span class="un-dtype">${filtered.length} of ${rows.length} rows, ${cols.length} cols</span>
             </div>
             <div class="un-rich-table-wrap"><table class="un-rich-table"><thead><tr>${ths}</tr></thead><tbody>${trs}</tbody></table></div>
         </div>`
@@ -175,9 +283,11 @@ func renderWidgetHtml(c) {
     const val = escHtml(w.value)
     if (w.kind === "slider" || w.kind === "number") {
         return `<div class="un-widget">
-            <label>${lbl} <code>${vn}</code></label>
-            <input type="range" min="${w.min}" max="${w.max}" step="${w.step || 0.1}" value="${val}" oninput="window.upnoteWidgetInput('${vn}', this.value, this.nextElementSibling)" />
-            <span class="un-wval">${val}</span>
+            <label class="un-widget-label">${lbl} <code>${vn}</code></label>
+            <div class="un-widget-ctrl">
+                <input type="range" min="${w.min}" max="${w.max}" step="${w.step || 0.1}" value="${val}" oninput="window.upnoteWidgetInput('${vn}', this.value, this.nextElementSibling)" />
+                <span class="un-wval">${val}</span>
+            </div>
         </div>`
     }
     if (w.kind === "range") {
@@ -185,37 +295,47 @@ func renderWidgetHtml(c) {
         const lo = parts[0] || String(w.min)
         const hi = parts[1] || String(w.max)
         return `<div class="un-widget">
-            <label>${lbl} <code>${vn}_min..${vn}_max</code></label>
-            <input type="number" class="un-num-in" value="${escHtml(lo)}" step="${w.step || 1}" onchange="window.upnoteRangeUpdate('${vn}', this.value, this.nextElementSibling.nextElementSibling.value)" />
-            <span class="un-dtype">..</span>
-            <input type="number" class="un-num-in" value="${escHtml(hi)}" step="${w.step || 1}" onchange="window.upnoteRangeUpdate('${vn}', this.previousElementSibling.previousElementSibling.value, this.value)" />
-            <span class="un-wval">${val}</span>
+            <label class="un-widget-label">${lbl} <code>${vn}_min..${vn}_max</code></label>
+            <div class="un-widget-ctrl">
+                <input type="number" class="un-num-in" value="${escHtml(lo)}" step="${w.step || 1}" onchange="window.upnoteRangeUpdate('${vn}', this.value, this.nextElementSibling.nextElementSibling.value)" />
+                <span class="un-dtype">to</span>
+                <input type="number" class="un-num-in" value="${escHtml(hi)}" step="${w.step || 1}" onchange="window.upnoteRangeUpdate('${vn}', this.previousElementSibling.previousElementSibling.value, this.value)" />
+                <span class="un-wval">${val}</span>
+            </div>
         </div>`
     }
     if (w.kind === "select" || w.kind === "tabs") {
         const opts = (w.options || []).map((opt) => `<option value="${escHtml(opt)}"${opt === w.value ? " selected" : ""}>${escHtml(opt)}</option>`).join("")
         return `<div class="un-widget">
-            <label>${lbl} <code>${vn}</code></label>
-            <select onchange="window.upnoteSetWidget('${vn}', this.value)">${opts}</select>
+            <label class="un-widget-label">${lbl} <code>${vn}</code></label>
+            <div class="un-widget-ctrl">
+                <select onchange="window.upnoteSetWidget('${vn}', this.value)">${opts}</select>
+            </div>
         </div>`
     }
     if (w.kind === "checkbox" || w.kind === "toggle") {
         const checked = String(w.value).toLowerCase() === "true" ? " checked" : ""
         return `<div class="un-widget">
-            <label>${lbl} <code>${vn}</code></label>
-            <input type="checkbox"${checked} onchange="window.upnoteSetWidget('${vn}', this.checked ? 'true' : 'false')" />
-            <span class="un-wval">${val}</span>
+            <label class="un-widget-label">${lbl} <code>${vn}</code></label>
+            <div class="un-widget-ctrl">
+                <input type="checkbox"${checked} onchange="window.upnoteSetWidget('${vn}', this.checked ? 'true' : 'false')" />
+                <span class="un-wval">${val}</span>
+            </div>
         </div>`
     }
     if (w.kind === "button") {
         return `<div class="un-widget">
-            <label><code>${vn}</code></label>
-            <button type="button" class="btn btn-primary" onclick="window.upnoteSetWidget('${vn}', 'click')">${lbl} (clicks: ${val || "0"})</button>
+            <label class="un-widget-label">${lbl} <code>${vn}</code></label>
+            <div class="un-widget-ctrl">
+                <button type="button" class="btn btn-primary" onclick="window.upnoteSetWidget('${vn}', 'click')">${lbl} (${val || "0"})</button>
+            </div>
         </div>`
     }
     return `<div class="un-widget">
-        <label>${lbl} <code>${vn}</code></label>
-        <input type="text" class="un-txt-in" value="${val}" onchange="window.upnoteSetWidget('${vn}', this.value)" />
+        <label class="un-widget-label">${lbl} <code>${vn}</code></label>
+        <div class="un-widget-ctrl">
+            <input type="text" class="un-txt-in" value="${val}" onchange="window.upnoteSetWidget('${vn}', this.value)" />
+        </div>
     </div>`
 }
 
@@ -226,18 +346,28 @@ func renderCells() {
     if (titleEl) { titleEl.textContent = currentNotebook.title || "Notebook" }
     const cells = currentNotebook.cells || []
     el.innerHTML = cells.map((c, idx) => {
+        const isEditing = !!editingCells[c.id]
         const cacheBadge = c.cacheHit ? `<span class="badge badge-cache">cached</span>` : ""
         const statusCls = c.status === "error" ? "badge-err" : (c.status === "ok" ? "badge-ok" : "")
         const timing = c.kind === "markdown"
             ? ""
-            : `w${c.waveIndex || 0} · wall ${fmtUs(c.wallUs)} · cmp ${fmtUs(c.compileUs)} · exe ${fmtUs(c.execUs)} · rss ${fmtBytes(c.peakRssBytes)}`
-        const bodyHtml = c.kind === "control" && c.widget
-            ? renderWidgetHtml(c)
-            : `<textarea class="cell-editor" data-cell="${escHtml(c.id)}" onkeydown="window.upnoteEditorKey(event, '${escHtml(c.id)}', this)" onchange="window.upnoteUpdateCell('${escHtml(c.id)}', this.value)">${escHtml(c.source || "")}</textarea>`
+            : `wave ${c.waveIndex || 0}, wall ${fmtUs(c.wallUs)}, exec ${fmtUs(c.execUs)}, rss ${fmtBytes(c.peakRssBytes)}`
+        let bodyHtml = ""
+        if (c.kind === "control" && c.widget) {
+            bodyHtml = renderWidgetHtml(c)
+        } else if (c.kind === "markdown" && !isEditing) {
+            bodyHtml = renderMarkdownViewHtml(c.id, c.source)
+        } else if (c.kind === "code" && !isEditing) {
+            bodyHtml = renderCodeViewHtml(c.id, c.source)
+        } else {
+            bodyHtml = `<textarea class="cell-editor" data-cell="${escHtml(c.id)}" onkeydown="window.upnoteEditorKey(event, '${escHtml(c.id)}', this)" onblur="window.upnoteFinishEdit('${escHtml(c.id)}', this.value)">${escHtml(c.source || "")}</textarea>`
+        }
         const outs = (c.outputs || []).map((o) => renderOutputHtml(c.id, o)).join("")
         const outBlock = outs ? `<div class="cell-outs">${outs}</div>` : ""
-        return `<article class="cell" data-id="${escHtml(c.id)}">
-            <div class="cell-hdr">
+        const cellCls = c.kind === "markdown" ? "cell cell-markdown" : (c.kind === "control" ? "cell cell-control" : "cell")
+        const hdrHtml = c.kind === "markdown" && !isEditing
+            ? ""
+            : `<div class="cell-hdr">
                 <div class="cell-left">
                     <span class="cell-id">[${escHtml(c.id)}]</span>
                     <span class="badge">${escHtml(c.kind)}</span>
@@ -246,12 +376,15 @@ func renderCells() {
                 </div>
                 <div class="cell-right">
                     <span class="cell-timing">${escHtml(timing)}</span>
-                    <button class="btn-xs" title="Run cell & downstream" onclick="window.upnoteRunCell('${escHtml(c.id)}')">▶</button>
-                    <button class="btn-xs" title="Move up" ${idx === 0 ? "disabled" : ""} onclick="window.upnoteMoveCell('${escHtml(c.id)}', ${idx - 1})">↑</button>
-                    <button class="btn-xs" title="Move down" ${idx === cells.length - 1 ? "disabled" : ""} onclick="window.upnoteMoveCell('${escHtml(c.id)}', ${idx + 1})">↓</button>
-                    <button class="btn-xs" title="Delete cell" onclick="window.upnoteDeleteCell('${escHtml(c.id)}')">✕</button>
+                    ${c.kind !== "control" ? `<button class="btn-xs" title="Edit cell" onclick="window.upnoteStartEdit('${escHtml(c.id)}')"><i class="ri-edit-line"></i></button>` : ""}
+                    <button class="btn-xs" title="Run cell and downstream" onclick="window.upnoteRunCell('${escHtml(c.id)}')"><i class="ri-play-fill"></i></button>
+                    <button class="btn-xs" title="Move up" ${idx === 0 ? "disabled" : ""} onclick="window.upnoteMoveCell('${escHtml(c.id)}', ${idx - 1})"><i class="ri-arrow-up-line"></i></button>
+                    <button class="btn-xs" title="Move down" ${idx === cells.length - 1 ? "disabled" : ""} onclick="window.upnoteMoveCell('${escHtml(c.id)}', ${idx + 1})"><i class="ri-arrow-down-line"></i></button>
+                    <button class="btn-xs" title="Delete cell" onclick="window.upnoteDeleteCell('${escHtml(c.id)}')"><i class="ri-close-line"></i></button>
                 </div>
-            </div>
+            </div>`
+        return `<article class="${cellCls}" data-id="${escHtml(c.id)}">
+            ${hdrHtml}
             ${bodyHtml}
             ${outBlock}
         </article>`
@@ -274,7 +407,7 @@ func renderProfilePanel() {
             <td><code>${escHtml(c.id)}</code></td>
             <td>w${c.wave}</td>
             <td>${c.cacheHit ? "cached" : escHtml(c.status)}</td>
-            <td style="width:32%">${bar}</td>
+            <td style="width:28%">${bar}</td>
             <td>${fmtUs(c.wallUs)}</td>
             <td>${fmtUs(c.compileUs)}</td>
             <td>${fmtUs(c.execUs)}</td>
@@ -293,7 +426,7 @@ func renderProfilePanel() {
     </div>
     <div class="un-rich-table-wrap">
         <table class="un-rich-table">
-            <thead><tr><th>Cell</th><th>Wave</th><th>State</th><th>Timeline (▓ cmp / █ exe)</th><th>Wall</th><th>Compile</th><th>Exec</th><th>CPU</th><th>Peak RSS</th><th>Allocs</th></tr></thead>
+            <thead><tr><th>Cell</th><th>Wave</th><th>State</th><th>Timeline (compile / exec)</th><th>Wall</th><th>Compile</th><th>Exec</th><th>CPU</th><th>Peak RSS</th><th>Allocs</th></tr></thead>
             <tbody>${rows}</tbody>
         </table>
     </div>`
@@ -311,9 +444,9 @@ func renderDagPanel() {
         const deps = (n.deps || []).join(", ") || "(root)"
         return `<tr><td><code>${escHtml(n.id)}</code></td><td>${escHtml(n.kind)}</td><td>w${n.wave}</td><td><code>${escHtml(defs)}</code></td><td><code>${escHtml(deps)}</code></td></tr>`
     }).join("")
-    el.innerHTML = `<div class="dag-summary">Cycle detected: <strong>${currentDag.hasCycle ? "YES" : "NO"}</strong> · Waves: <strong>${currentDag.waveCount || 0}</strong></div>
+    el.innerHTML = `<div class="dag-summary">Cycle detected: <strong>${currentDag.hasCycle ? "yes" : "no"}</strong>, waves: <strong>${currentDag.waveCount || 0}</strong></div>
         <div class="dag-waves">${waves}</div>
-        <div class="un-rich-table-wrap" style="margin-top:12px"><table class="un-rich-table"><thead><tr><th>Cell</th><th>Kind</th><th>Wave</th><th>Defines</th><th>Depends On</th></tr></thead><tbody>${edges}</tbody></table></div>`
+        <div class="un-rich-table-wrap" style="margin-top:14px"><table class="un-rich-table"><thead><tr><th>Cell</th><th>Kind</th><th>Wave</th><th>Defines</th><th>Depends On</th></tr></thead><tbody>${edges}</tbody></table></div>`
 }
 
 async func refreshAll() {
@@ -332,9 +465,12 @@ async func refreshAll() {
         renderDagPanel()
         const fl = document.getElementById("fileList")
         if (fl) {
-            fl.innerHTML = (files.entries || []).map((e) => `<div class="file-row" onclick="window.upnoteInspectFile('${escHtml(e.path)}', ${e.isDir ? "true" : "false"})">${e.isDir ? "[dir] " : ""}${escHtml(e.name)}</div>`).join("")
+            fl.innerHTML = (files.entries || []).map((e) => {
+                const icon = e.isDir ? "ri-folder-line" : "ri-file-code-line"
+                return `<div class="file-row" onclick="window.upnoteInspectFile('${escHtml(e.path)}', ${e.isDir ? "true" : "false"})"><i class="${icon}"></i><span>${escHtml(e.name)}</span></div>`
+            }).join("")
         }
-        setStatus(`Ready · ${(nb.cells || []).length} cells · ${dag.waveCount || 0} waves`)
+        setStatus(`Ready, ${(nb.cells || []).length} cells, ${dag.waveCount || 0} waves`)
     } catch (e) {}
 }
 
@@ -367,11 +503,24 @@ func switchTab(tab) {
         const pane = document.getElementById(t === "cells" ? "cellList" : (t === "profile" ? "profilePanel" : "dagPanel"))
         const btn = document.getElementById(`tab-${t}`)
         if (pane) { pane.style.display = t === tab ? "block" : "none" }
-        if (btn) { btn.className = t === tab ? "btn btn-primary" : "btn" }
+        if (btn) { btn.className = t === tab ? "tab-btn active" : "tab-btn" }
     }
 }
 
 window.upnoteSwitchTab = switchTab
+
+window.upnoteStartEdit = (id) => {
+    editingCells[id] = true
+    renderCells()
+    const ta = document.querySelector(`textarea[data-cell="${id}"]`)
+    if (ta) { ta.focus() }
+}
+
+window.upnoteFinishEdit = async (id, source) => {
+    delete editingCells[id]
+    await api("/api/cell/update", { method: "POST", body: JSON.stringify({ id, source }) })
+    await refreshAll()
+}
 
 window.upnoteSortTable = (cellId, col) => {
     const cur = tableSortState[cellId] || { col: "", dir: 1, q: "" }
@@ -418,12 +567,16 @@ window.upnoteUpdateCell = async (id, source) => {
 window.upnoteEditorKey = (ev, id, el) => {
     if (ev.key === "Enter" && ev.shiftKey) {
         ev.preventDefault()
+        delete editingCells[id]
         window.upnoteSaveAndRun(id, el.value)
+    } else if (ev.key === "Escape") {
+        delete editingCells[id]
+        renderCells()
     }
 }
 
 window.upnoteSaveAndRun = async (id, source) => {
-    setStatus(`Running ${id} + downstream...`)
+    setStatus(`Running ${id} and downstream...`)
     await api("/api/cell/update", { method: "POST", body: JSON.stringify({ id, source }) })
     const res = await api("/api/cell/run", { method: "POST", body: JSON.stringify({ id, reactive: true }) })
     if (res.events) { res.events.forEach(appendEventLog) }
@@ -431,7 +584,7 @@ window.upnoteSaveAndRun = async (id, source) => {
 }
 
 window.upnoteRunCell = async (id) => {
-    setStatus(`Running ${id} + downstream...`)
+    setStatus(`Running ${id} and downstream...`)
     const res = await api("/api/cell/run", { method: "POST", body: JSON.stringify({ id, reactive: true }) })
     if (res.events) { res.events.forEach(appendEventLog) }
     await refreshAll()
@@ -448,7 +601,7 @@ window.upnoteMoveCell = async (id, targetIdx) => {
 }
 
 window.upnoteRunAll = async (force) => {
-    setStatus(force ? "Re-running all waves (no cache)..." : "Running reactive DAG waves...")
+    setStatus(force ? "Re-running all waves..." : "Running reactive DAG waves...")
     const res = await api("/api/run", { method: "POST", body: JSON.stringify({ force: !!force }) })
     if (res.events) { res.events.forEach(appendEventLog) }
     await refreshAll()
@@ -456,11 +609,11 @@ window.upnoteRunAll = async (force) => {
 }
 
 window.upnoteSetWidget = async (varName, value) => {
-    setStatus(`Reactive update: ${varName} = ${value}...`)
+    setStatus(`Updating ${varName} = ${value}...`)
     const res = await api("/api/widget", { method: "POST", body: JSON.stringify({ varName, value: String(value) }) })
     if (res.events) { res.events.forEach(appendEventLog) }
     await refreshAll()
-    setStatus(`Updated ${varName} -> ${res.executed} downstream cells (${fmtUs(res.wallUs || (res.durationMs * 1000))})`)
+    setStatus(`Updated ${varName}, ran ${res.executed} cells in ${fmtUs(res.wallUs || (res.durationMs * 1000))}`)
 }
 
 window.upnoteWidgetInput = (varName, value, labelEl) => {
@@ -503,15 +656,26 @@ window.upnoteInspectFile = async (relPath, isDir) => {
 window.upnoteToggleTheme = () => {
     const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark"
     document.documentElement.dataset.theme = next
+    const ic = document.getElementById("themeIcon")
+    if (ic) { ic.className = next === "dark" ? "ri-sun-line" : "ri-moon-line" }
     try { localStorage.setItem("upnote-live-theme", next) } catch (e) {}
 }
 
 document.addEventListener("DOMContentLoaded", () => {
     try {
+        const params = new URLSearchParams(window.location.search)
+        const qTheme = params.get("theme")
+        const qTab = params.get("tab")
         const saved = localStorage.getItem("upnote-live-theme")
-        if (saved === "light" || saved === "dark") { document.documentElement.dataset.theme = saved }
+        const resolved = (qTheme === "light" || qTheme === "dark")
+            ? qTheme
+            : ((saved === "light" || saved === "dark") ? saved : "dark")
+        document.documentElement.dataset.theme = resolved
+        const ic = document.getElementById("themeIcon")
+        if (ic) { ic.className = resolved === "dark" ? "ri-sun-line" : "ri-moon-line" }
+        if (qTab === "profile" || qTab === "dag") { activeTab = qTab }
     } catch (e) {}
-    switchTab("cells")
+    switchTab(activeTab)
     refreshAll()
     connectEventStream()
 })

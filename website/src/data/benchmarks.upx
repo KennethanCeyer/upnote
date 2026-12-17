@@ -1,4 +1,4 @@
-// Auto-generated from benchmarks/results.json by benchmarks/gen_charts.mjs — do not edit manually.
+// Auto-generated from benchmarks/results.json by benchmarks/gen_charts.mjs - do not edit manually.
 export const BENCHMARK_DATA = {
   "environment": {
     "machineType": "n2-standard-8",
@@ -416,77 +416,77 @@ export const BENCHMARK_DATA = {
   },
   "rows": [
     {
-      "metric": "DAG Reactive Plan & Check (24 cells)",
+      "metric": "DAG reactive plan and check (24 cells)",
       "upnote": "2.1 ms",
       "jupyter": "25.6 ms",
       "marimo": "797 ms",
-      "notes": "24-cell diamond DAG; Python AST + Kahn sort for Jupyter"
+      "notes": "24 cell diamond DAG; Python AST and Kahn sort for Jupyter"
     },
     {
-      "metric": "Cold Cell Execution (3 cells)",
+      "metric": "Cold cell execution (3 cells)",
       "upnote": "37.1 ms",
       "jupyter": "1,459 ms",
       "marimo": "683 ms",
-      "notes": "Full process & kernel boot; verified sum=460.4441"
+      "notes": "Full process and kernel boot; verified sum=460.4441"
     },
     {
-      "metric": "Warm Cache Hit (unchanged notebook)",
+      "metric": "Warm cache hit (unchanged notebook)",
       "upnote": "2.3 ms",
       "jupyter": "8.4 ms",
       "marimo": "145 ms",
-      "notes": "upnote SHA-256 fingerprint cache vs persistent Jupyter kernel & Marimo app.run()"
+      "notes": "upnote SHA-256 fingerprint cache vs persistent Jupyter kernel and Marimo app.run()"
     },
     {
-      "metric": "Warm Dirty Cell Execution (live server/kernel)",
+      "metric": "Warm dirty cell execution (live server/kernel)",
       "upnote": "36.8 ms",
       "jupyter": "8.4 ms",
       "marimo": "145 ms",
-      "notes": "upnote native recompile + exec vs Python ZMQ / in-process eval"
+      "notes": "upnote native recompile and exec vs Python ZMQ and in-process eval"
     },
     {
-      "metric": "8-Cell Dependency Cascade (dirty branch only)",
+      "metric": "8 cell dependency cascade (dirty branch only)",
       "upnote": "106 ms",
       "jupyter": "63.8 ms",
       "marimo": "172 ms",
-      "notes": "Mutating gain skips untouched 300k-iter offset branch in upnote; warm rerun for Jupyter/Marimo"
+      "notes": "Mutating gain skips untouched 300k iteration branch in upnote; warm rerun for Jupyter and Marimo"
     },
     {
-      "metric": "8-Cell Cascade (cold full rerun)",
+      "metric": "8 cell cascade (cold full rerun)",
       "upnote": "121 ms",
       "jupyter": "1,514 ms",
-      "marimo": "—",
-      "notes": "Fresh end-to-end execution of all 8 cells"
+      "marimo": "-",
+      "notes": "Fresh end to end execution of all 8 cells"
     },
     {
-      "metric": "4-Way Parallel Compute Wave (warm peers)",
+      "metric": "4 way parallel compute wave (warm peers)",
       "upnote": "114 ms",
       "jupyter": "129 ms",
       "marimo": "247 ms",
       "notes": "upnote runs 4 branches concurrently via UpFlow (2.16x parallel speedup)"
     },
     {
-      "metric": "4-Way Parallel Wave (cold Jupyter comparison)",
+      "metric": "4 way parallel wave (cold Jupyter comparison)",
       "upnote": "114 ms",
       "jupyter": "1,590 ms",
-      "marimo": "—",
-      "notes": "Cold CLI execution across identical 6-cell diamond"
+      "marimo": "-",
+      "notes": "Cold CLI execution across identical 6 cell diamond"
     },
     {
-      "metric": "Export Standalone HTML (24 cells)",
+      "metric": "Export standalone HTML (24 cells)",
       "upnote": "3.0 ms",
       "jupyter": "1,104 ms",
       "marimo": "1,632 ms",
-      "notes": "Marimo export html bundles execution + static HTML generation"
+      "notes": "Marimo export html bundles execution and static HTML generation"
     },
     {
       "metric": "Export Jupyter .ipynb (24 cells)",
       "upnote": "2.2 ms",
-      "jupyter": "—",
-      "marimo": "—",
+      "jupyter": "-",
+      "marimo": "-",
       "notes": "nbformat v4.5 JSON with preserved outputs"
     },
     {
-      "metric": "Peak RSS Memory (CLI / Warm Server)",
+      "metric": "Peak RSS memory (CLI / warm server)",
       "upnote": "2.59 MB (CLI) / 3.17 MB (server)",
       "jupyter": "61.34 MB",
       "marimo": "49.66 MB",

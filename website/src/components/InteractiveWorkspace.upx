@@ -2,16 +2,16 @@ import { useState, useMemo } from 'react'
 import { highlightCode } from 'wrapup'
 
 const GALLERY_FILES = [
+    { id: "data", name: "02_data_analytics.upnb", pkg: "up.data", title: "Regional Revenue Analytics" },
+    { id: "ml", name: "06_ml_training.upnb", pkg: "up.ml", title: "Neural Training Monitor" },
     { id: "signal", name: "01_signal_explorer.upnb", pkg: "up.plot", title: "Harmonic Signal Explorer" },
-    { id: "data", name: "02_data_analytics.upnb", pkg: "up.data", title: "Tabular Revenue Analytics" },
     { id: "tensor", name: "03_tensor_lab.upnb", pkg: "up.num", title: "Tensor Matrix Inspector" },
     { id: "audio", name: "04_audio_synth.upnb", pkg: "up.audio", title: "Interactive Audio Synth" },
-    { id: "image", name: "05_image_pipeline.upnb", pkg: "up.image", title: "Image Histogram Pipeline" },
-    { id: "ml", name: "06_ml_training.upnb", pkg: "up.ml", title: "Neural Training Monitor" }
+    { id: "image", name: "05_image_pipeline.upnb", pkg: "up.image", title: "Image Histogram Pipeline" }
 ]
 
 export func InteractiveWorkspace({ theme }) {
-    const [activeFile, setActiveFile] = useState("signal")
+    const [activeFile, setActiveFile] = useState("data")
     const [paramA, setParamA] = useState(3.0)
     const [paramB, setParamB] = useState(0.22)
     const [locked, setLocked] = useState(false)
@@ -21,11 +21,10 @@ export func InteractiveWorkspace({ theme }) {
     const [customCells, setCustomCells] = useState([])
 
     const fg = theme === "dark" ? "#ffffff" : "#101216"
-    const muted = theme === "dark" ? "#8e8e93" : "#6e6e73"
-    const border = theme === "dark" ? "#26262a" : "#e4e4e7"
-    const surf = theme === "dark" ? "#0c0c0e" : "#fafafa"
-    const accent = theme === "dark" ? "#8da6c4" : "#46688f"
-    const pos = theme === "dark" ? "#5da689" : "#3b8266"
+    const muted = theme === "dark" ? "#a1a1aa" : "#52525b"
+    const border = theme === "dark" ? "#262626" : "#eaeaea"
+    const surf = theme === "dark" ? "#111111" : "#fafafa"
+    const barAlt = theme === "dark" ? "#27272a" : "#e4e4e7"
 
     const currentMeta = GALLERY_FILES.find((f) => f.id === activeFile) || GALLERY_FILES[0]
 
@@ -53,10 +52,10 @@ export func InteractiveWorkspace({ theme }) {
 
     const cellSource = useMemo(() => {
         if (activeFile === "data") {
-            return `import up.data\ndf = readCsv("sales.csv").filterGt("revenue", ${(paramA * 40).toFixed(1)})\nsummary = dfGroupBy(df, "region").summary("revenue")\nprint("UPNOTE_MIME:application/vnd.up.table+json:" + toUpnoteTableJson(summary))`
+            return `func [float].mean() -> float {\n    total = 0.0\n    for v in it { total += v }\n    return total / float(len(it))\n}\n\nrevs = [248.0, 210.5, 189.2, 165.0]\nprint("mean_rev=", formatFloat(revs.mean() * ${(paramA / 3.0).toFixed(2)}, 1))`
         }
         if (activeFile === "tensor") {
-            return `import up.num\nm = matScale(cov4x4(), ${paramA.toFixed(1)})\nprint("UPNOTE_MIME:application/vnd.up.tensor+json:" + toTensorSummary(m))`
+            return `func [float].traceDiag() -> float {\n    return it[0] + it[5] + it[10] + it[15]\n}\n\nscaled = cov4x4.map((v) => v * ${paramA.toFixed(1)})\nprint("trace=", formatFloat(scaled.traceDiag(), 2))`
         }
         if (activeFile === "audio") {
             return `import up.audio\nclip = synthSine(${(paramA * 110).toFixed(0)}.0, 0.5, 48000)\nprint("UPNOTE_MIME:application/vnd.up.audio+json:" + toWaveformJson(clip))`
@@ -65,9 +64,9 @@ export func InteractiveWorkspace({ theme }) {
             return `import up.image\nimg = gaussianBlur(loadImage("sample.png"), ${paramA.toFixed(1)})\nprint("UPNOTE_MIME:application/vnd.up.image+json:" + toHistogramJson(img))`
         }
         if (activeFile === "ml") {
-            return `import up.ml\nrun = trainMlp(lr=${(paramB * 0.2).toFixed(3)}, epochs=28)\nprint("UPNOTE_MIME:application/vnd.up.ml+json:" + toMetricsJson(run))`
+            return `func [float].minVal() -> float {\n    best = 1000000.0\n    for v in it { if v < best { best = v } }\n    return best\n}\n\nlosses = trainCurve(lr = ${(paramB * 0.35).toFixed(3)}, optimizer = "adamw")\nprint("min_loss=", formatFloat(losses.minVal(), 4))`
         }
-        return `import up.plot\nfig = figure().setTitle("Harmonic Wave").addArea("Signal", ts, ys, "")\nshow(fig)`
+        return `func [float].absMax() -> float {\n    peak = 0.0\n    for v in it { if abs(v) > peak { peak = abs(v) } }\n    return peak\n}\n\nys = sampleHarmonic(freq = ${paramA.toFixed(1)}, decay = ${paramB.toFixed(2)})\nprint("peak=", formatFloat(ys.absMax(), 4))`
     }, [activeFile, paramA, paramB])
 
     const runConsoleCmd = () => {
@@ -88,18 +87,18 @@ export func InteractiveWorkspace({ theme }) {
     }
 
     const dataRows = [
-        { region: "apac", count: 142, revenue: Number((248.0 * (paramA / 3.0)).toFixed(1)) },
-        { region: "west", count: 128, revenue: Number((210.5 * (paramA / 3.0)).toFixed(1)) },
-        { region: "east", count: 96, revenue: Number((165.0 * (paramA / 3.0)).toFixed(1)) },
-        { region: "north", count: 74, revenue: Number((118.2 * (paramA / 3.0)).toFixed(1)) }
+        { region: "APAC", orders: 1420, revenue: Number((248.0 * (paramA / 3.0)).toFixed(1)) },
+        { region: "US West", orders: 1280, revenue: Number((210.5 * (paramA / 3.0)).toFixed(1)) },
+        { region: "EMEA", orders: 1090, revenue: Number((189.2 * (paramA / 3.0)).toFixed(1)) },
+        { region: "US East", orders: 960, revenue: Number((165.0 * (paramA / 3.0)).toFixed(1)) }
     ]
 
     return (
-        <div style={{ display: "grid", gridTemplateColumns: "220px 1fr", gap: "14px", alignItems: "start" }}>
-            <aside style={{ background: surf, border: `1px solid ${border}`, borderRadius: "8px", padding: "12px" }}>
-                <div style={{ fontSize: "11px", color: muted, textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: "8px", display: "flex", justifyContent: "space-between" }}>
-                    <span>Explorer</span>
-                    <button type="button" onClick={() => setLocked(!locked)} style={{ background: "transparent", color: fg, border: `1px solid ${border}`, borderRadius: "4px", padding: "2px 6px", fontSize: "10px", cursor: "pointer" }}>
+        <div style={{ display: "grid", gridTemplateColumns: "236px 1fr", gap: "16px", alignItems: "start" }}>
+            <aside style={{ background: surf, border: `1px solid ${border}`, borderRadius: "10px", padding: "12px" }}>
+                <div style={{ fontSize: "11px", color: muted, textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: "8px", display: "flex", justifyContent: "space-between", alignItems: "center", fontWeight: 600 }}>
+                    <span>Workspace</span>
+                    <button type="button" onClick={() => setLocked(!locked)} style={{ background: "transparent", color: fg, border: `1px solid ${border}`, borderRadius: "6px", padding: "2px 8px", fontSize: "11px", cursor: "pointer" }}>
                         {locked ? "Unlock" : "Lock"}
                     </button>
                 </div>
@@ -112,14 +111,14 @@ export func InteractiveWorkspace({ theme }) {
                             display: "block",
                             width: "100%",
                             textAlign: "left",
-                            padding: "7px 8px",
+                            padding: "8px 10px",
                             marginBottom: "4px",
-                            borderRadius: "6px",
+                            borderRadius: "7px",
                             border: "none",
                             cursor: "pointer",
-                            fontFamily: "Roboto Mono, monospace",
-                            fontSize: "11px",
-                            background: activeFile === f.id ? (theme === "dark" ? "#1c1c20" : "#ececef") : "transparent",
+                            fontFamily: "var(--font-mono)",
+                            fontSize: "11.5px",
+                            background: activeFile === f.id ? barAlt : "transparent",
                             color: activeFile === f.id ? fg : muted
                         }}
                     >
@@ -133,38 +132,38 @@ export func InteractiveWorkspace({ theme }) {
                 {locked ? (
                     <div className="nb-cell" style={{ padding: "28px", textAlign: "center" }}>
                         <strong style={{ display: "block", marginBottom: "8px" }}>Workspace Locked (Password Auth Demo)</strong>
-                        <p style={{ color: muted, fontSize: "12px", marginBottom: "14px" }}>Enter any password or click Unlock to resume notebook execution.</p>
+                        <p style={{ color: muted, fontSize: "13px", marginBottom: "14px" }}>Enter any password or click Unlock to resume notebook execution.</p>
                         <div style={{ display: "inline-flex", gap: "8px" }}>
-                            <input type="password" value={pwInput} onChange={(e) => setPwInput(e.target.value)} placeholder="Password" style={{ padding: "6px 10px", borderRadius: "6px", border: `1px solid ${border}`, background: surf, color: fg }} />
-                            <button type="button" onClick={() => { setLocked(false); setPwInput("") }} style={{ padding: "6px 14px", borderRadius: "6px", border: "none", background: fg, color: theme === "dark" ? "#000000" : "#ffffff", cursor: "pointer" }}>Unlock</button>
+                            <input type="password" value={pwInput} onChange={(e) => setPwInput(e.target.value)} placeholder="Password" style={{ padding: "7px 10px", borderRadius: "7px", border: `1px solid ${border}`, background: surf, color: fg }} />
+                            <button type="button" onClick={() => { setLocked(false); setPwInput("") }} style={{ padding: "7px 14px", borderRadius: "7px", border: "none", background: fg, color: theme === "dark" ? "#000000" : "#ffffff", fontWeight: 600, cursor: "pointer" }}>Unlock</button>
                         </div>
                     </div>
                 ) : (
                     <div>
                         <div className="nb-cell">
-                            <div className="nb-meta"><span>[c1:control] {currentMeta.title} ({currentMeta.pkg})</span><span>wave 1  0ms</span></div>
+                            <div className="nb-meta"><span>[c1:control] {currentMeta.title} ({currentMeta.pkg})</span><span>wave 0, 0 ms</span></div>
                             <div className="nb-slider-row">
                                 <label>
                                     <strong>Primary Parameter</strong> (<code>{paramA.toFixed(1)}</code>)<br />
-                                    <input type="range" min="1" max="6" step="0.5" value={paramA} onChange={(e) => setParamA(Number(e.target.value))} />
+                                    <input type="range" min="1" max="6" step="0.5" value={paramA} onChange={(e) => setParamA(Number(e.target.value))} style={{ accentColor: fg }} />
                                 </label>
                                 <label>
                                     <strong>Decay / Rate</strong> (<code>{paramB.toFixed(2)}</code>)<br />
-                                    <input type="range" min="0.05" max="0.6" step="0.05" value={paramB} onChange={(e) => setParamB(Number(e.target.value))} />
+                                    <input type="range" min="0.05" max="0.6" step="0.05" value={paramB} onChange={(e) => setParamB(Number(e.target.value))} style={{ accentColor: fg }} />
                                 </label>
                             </div>
                         </div>
 
                         <div className="nb-cell">
-                            <div className="nb-meta"><span>[c2:code] {currentMeta.pkg} reactive visualizer</span><span>wave 2  ok</span></div>
+                            <div className="nb-meta"><span>[c2:code] {currentMeta.pkg} reactive cell</span><span>wave 1, ok</span></div>
                             <pre className="code-card"><code>{highlightCode(cellSource, "up")}</code></pre>
 
                             {activeFile === "data" ? (
                                 <table className="nb-tbl" style={{ marginTop: "12px" }}>
-                                    <thead><tr><th>region (str)</th><th>count (i64)</th><th>revenue (f64)</th></tr></thead>
+                                    <thead><tr><th>region (str)</th><th>orders (i64)</th><th>revenue_k (f64)</th></tr></thead>
                                     <tbody>
                                         {dataRows.map((r) => (
-                                            <tr key={r.region}><td>{r.region}</td><td>{r.count}</td><td>{r.revenue}</td></tr>
+                                            <tr key={r.region}><td>{r.region}</td><td>{r.orders}</td><td>{r.revenue}</td></tr>
                                         ))}
                                     </tbody>
                                 </table>
@@ -172,9 +171,10 @@ export func InteractiveWorkspace({ theme }) {
                                 <div style={{ marginTop: "12px", display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: "4px", maxWidth: "340px" }}>
                                     {[1.0, 0.72, 0.35, -0.4, 0.72, 1.0, 0.51, -0.2, 0.35, 0.51, 1.0, 0.62, -0.4, -0.2, 0.62, 1.0].map((v, idx) => {
                                         const scaled = (v * paramA).toFixed(2)
-                                        const alpha = Math.min(0.85, Math.abs(v) * 0.7 + 0.1)
+                                        const opacity = Math.min(0.28, Math.abs(v) * 0.22 + 0.04)
+                                        const bgRgb = theme === "dark" ? `rgba(255,255,255,${opacity})` : `rgba(16,18,22,${opacity})`
                                         return (
-                                            <div key={idx} style={{ padding: "12px 6px", textAlign: "center", borderRadius: "4px", fontFamily: "Roboto Mono, monospace", fontSize: "11px", background: v >= 0 ? `rgba(141,166,196,${alpha})` : `rgba(201,117,107,${alpha})`, color: fg }}>
+                                            <div key={idx} style={{ padding: "12px 6px", textAlign: "center", borderRadius: "6px", border: `1px solid ${border}`, fontFamily: "var(--font-mono)", fontSize: "11px", background: bgRgb, color: fg }}>
                                                 {scaled}
                                             </div>
                                         )
@@ -184,13 +184,13 @@ export func InteractiveWorkspace({ theme }) {
                                 <div style={{ marginTop: "12px", overflowX: "auto" }}>
                                     <svg viewBox="0 0 660 196" width="660" height="196" style={{ maxWidth: "100%", height: "auto" }}>
                                         <line x1="36" y1="176" x2="640" y2="176" stroke={border} strokeWidth="1" />
-                                        <line x1="36" y1="20" x2="36" y2="176" stroke={border} strokeWidth="1" />
+                                        <line x1="36" y1="20" x2="36" y2="176" stroke={fg} strokeWidth="1.2" />
                                         {activeFile === "image" ? points.map((p, i) => (
-                                            <rect key={i} x={36 + i * 21} y={176 - p.y * 1.45} width="14" height={p.y * 1.45} rx="2" fill={accent} />
+                                            <rect key={i} x={36 + i * 21} y={176 - p.y * 1.45} width="14" height={p.y * 1.45} rx="2" fill={i === 14 ? fg : barAlt} stroke={muted} strokeWidth="1" />
                                         )) : (
-                                            <polyline fill="none" stroke={activeFile === "ml" ? pos : fg} strokeWidth="2.0" points={poly} />
+                                            <polyline fill="none" stroke={fg} strokeWidth="2.0" points={poly} />
                                         )}
-                                        <text x="44" y="32" fill={muted} fontFamily="Roboto Mono, monospace" fontSize="11">{currentMeta.pkg} live render  peak={Math.max(...points.map((p) => p.y)).toFixed(1)}</text>
+                                        <text x="46" y="32" fill={muted} fontFamily="Roboto Mono, monospace" fontSize="11">{currentMeta.pkg} live render, peak={Math.max(...points.map((p) => p.y)).toFixed(1)}</text>
                                     </svg>
                                 </div>
                             )}
@@ -205,7 +205,7 @@ export func InteractiveWorkspace({ theme }) {
 
                         <div className="nb-cell">
                             <div className="nb-meta"><span>Embedded Console (upnote repl)</span><span>interactive</span></div>
-                            <pre style={{ margin: "0 0 8px 0", fontFamily: "Roboto Mono, monospace", fontSize: "11px", color: muted, whiteSpace: "pre-wrap" }}>{consoleLog.join("\n")}</pre>
+                            <pre style={{ margin: "0 0 8px 0", fontFamily: "var(--font-mono)", fontSize: "11.5px", color: muted, whiteSpace: "pre-wrap" }}>{consoleLog.join("\n")}</pre>
                             <div style={{ display: "flex", gap: "8px" }}>
                                 <input
                                     type="text"
@@ -213,9 +213,9 @@ export func InteractiveWorkspace({ theme }) {
                                     onChange={(e) => setConsoleInput(e.target.value)}
                                     onKeyDown={(e) => { if (e.key === "Enter") runConsoleCmd() }}
                                     placeholder=":help | :dag | :ls | :add print(42) | :lock"
-                                    style={{ flex: 1, padding: "7px 10px", borderRadius: "6px", border: `1px solid ${border}`, background: surf, color: fg, fontFamily: "Roboto Mono, monospace", fontSize: "12px" }}
+                                    style={{ flex: 1, padding: "7px 10px", borderRadius: "7px", border: `1px solid ${border}`, background: surf, color: fg, fontFamily: "var(--font-mono)", fontSize: "12px" }}
                                 />
-                                <button type="button" onClick={runConsoleCmd} style={{ padding: "7px 12px", borderRadius: "6px", border: `1px solid ${border}`, background: "transparent", color: fg, fontFamily: "Roboto Mono, monospace", fontSize: "12px", cursor: "pointer" }}>Run</button>
+                                <button type="button" onClick={runConsoleCmd} style={{ padding: "7px 14px", borderRadius: "7px", border: `1px solid ${border}`, background: "transparent", color: fg, fontFamily: "var(--font-sans)", fontWeight: 600, fontSize: "12px", cursor: "pointer" }}>Run</button>
                             </div>
                         </div>
                     </div>

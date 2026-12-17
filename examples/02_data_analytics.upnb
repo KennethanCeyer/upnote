@@ -1,13 +1,13 @@
 {
   "format": "upnote/1",
-  "title": "02 Tabular Revenue Analytics (up.data)",
+  "title": "02 Regional Revenue Analytics",
   "author": "upnote gallery",
   "language": "up",
   "cells": [
     {
       "id": "c1",
       "kind": "markdown",
-      "source": "# Tabular Revenue Analytics\nFilter regional revenue using a reactive `range` control and boolean toggle, producing an interactive sortable `up.data` table and summary metrics in parallel waves."
+      "source": "# Regional Revenue Analytics\nFilter regional revenue using a reactive `range` control and boolean toggle. Type receiver extensions (`[float].sumAll()`, `[float].mean()`, `[float].maxVal()`) compute cohort metrics, a sortable `up.data` table, and a monochrome revenue comparison chart in parallel DAG waves."
     },
     {
       "id": "c2",
@@ -24,10 +24,15 @@
     {
       "id": "c4",
       "kind": "code",
-      "source": "q = chr(34)\nregions = [\"west\", \"east\", \"north\", \"south\", \"apac\", \"emea\"]\nrevs = [210.5, 165.0, 94.0, 142.8, 248.0, 189.2]\ngrowth = [14.2, 8.9, -2.1, 6.4, 22.5, 11.8]\nrowsSb = StrBuf()\nmatched = 0\ntotal = 0.0\nfor i in range(len(regions)) {\n    if regions[i] == \"apac\" && !includeApac { continue }\n    if revs[i] >= revBand_min && revs[i] <= revBand_max {\n        if matched > 0 { rowsSb.append(\",\") }\n        rowsSb.append(\"{\" + q + \"region\" + q + \":\" + q + regions[i] + q + \",\" + q + \"revenue\" + q + \":\" + formatFloat(revs[i], 1) + \",\" + q + \"growth_pct\" + q + \":\" + formatFloat(growth[i], 1) + \"}\")\n        matched += 1\n        total += revs[i]\n    }\n}\ncols = \"[{\" + q + \"name\" + q + \":\" + q + \"region\" + q + \",\" + q + \"dtype\" + q + \":\" + q + \"str\" + q + \"},{\" + q + \"name\" + q + \":\" + q + \"revenue\" + q + \",\" + q + \"dtype\" + q + \":\" + q + \"f64\" + q + \"},{\" + q + \"name\" + q + \":\" + q + \"growth_pct\" + q + \",\" + q + \"dtype\" + q + \":\" + q + \"f64\" + q + \"}]\"\npayload = \"{\" + q + \"mime\" + q + \":\" + q + \"application/vnd.up.table+json\" + q + \",\" + q + \"nrows\" + q + \":\" + str(matched) + \",\" + q + \"ncols\" + q + \":3,\" + q + \"columns\" + q + \":\" + cols + \",\" + q + \"rows\" + q + \":[\" + rowsSb.str() + \"]}\"\nprint(\"UPNOTE_MIME:application/vnd.up.table+json:\" + payload)\nprint(\"matched=\", matched, \"total_rev=\", formatFloat(total, 2))"
+      "source": "func [float].sumAll() -> float {\n    total = 0.0\n    for v in it { total += v }\n    return total\n}\n\nfunc [float].mean() -> float {\n    if len(it) == 0 { return 0.0 }\n    return it.sumAll() / float(len(it))\n}\n\nfunc [float].maxVal() -> float {\n    best = 0.0\n    for v in it {\n        if v > best { best = v }\n    }\n    return best\n}\n\nregions = [\"APAC\", \"US West\", \"EMEA\", \"US East\", \"LATAM\", \"Nordics\"]\nrevenues = [248.0, 210.5, 189.2, 165.0, 142.8, 94.0]\ngrowthPct = [22.5, 14.2, 11.8, 8.9, 6.4, -2.1]\norders = [1420, 1280, 1090, 960, 815, 510]\nprint(\"dataset_rows=\", len(regions), \"mean_revenue=\", formatFloat(revenues.mean(), 1))"
     },
     {
       "id": "c5",
+      "kind": "code",
+      "source": "import json\n\nfilteredNames = List<str>()\nfilteredRevs = List<float>()\nrowsArr = json.array()\nfor i in range(len(regions)) {\n    if regions[i] == \"APAC\" && !includeApac { continue }\n    if revenues[i] >= revBand_min && revenues[i] <= revBand_max {\n        filteredNames.push(regions[i])\n        filteredRevs.push(revenues[i])\n        row = json.object()\n        row.setStr(\"region\", regions[i])\n        row.setFloat(\"revenue_k\", revenues[i])\n        row.setFloat(\"growth_pct\", growthPct[i])\n        row.setInt(\"orders\", orders[i])\n        rowsArr.push(row)\n    }\n}\n\ncols = json.array()\nfor spec in [[\"region\", \"str\"], [\"revenue_k\", \"f64\"], [\"growth_pct\", \"f64\"], [\"orders\", \"i64\"]] {\n    col = json.object()\n    col.setStr(\"name\", spec[0])\n    col.setStr(\"dtype\", spec[1])\n    cols.push(col)\n}\n\ntbl = json.object()\ntbl.setStr(\"mime\", \"application/vnd.up.table+json\")\ntbl.setInt(\"nrows\", len(filteredRevs))\ntbl.setInt(\"ncols\", 4)\ntbl.set(\"columns\", cols)\ntbl.set(\"rows\", rowsArr)\nprint(\"UPNOTE_MIME:application/vnd.up.table+json:\" + tbl.stringify())\n\npeak = filteredRevs.maxVal()\nif peak <= 0.0 { peak = 1.0 }\nbars = StrBuf()\nchartH = 68 + len(filteredRevs) * 32\nbars.append(\"<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 680 \" + str(chartH) + \"' width='680' height='\" + str(chartH) + \"'>\")\nbars.append(\"<rect width='680' height='\" + str(chartH) + \"' rx='8' fill='var(--surf)' stroke='var(--border)'/>\")\nbars.append(\"<line x1='124' y1='24' x2='124' y2='\" + str(chartH - 22) + \"' stroke='var(--fg)' stroke-width='1.5'/>\")\nfor i in range(len(filteredRevs)) {\n    y = 32 + i * 32\n    bw = int((filteredRevs[i] / peak) * 430.0)\n    if bw < 6 { bw = 6 }\n    fill = \"var(--surf2)\"\n    stroke = \"var(--muted)\"\n    if i == 0 { fill = \"var(--fg)\"; stroke = \"var(--fg)\" }\n    bars.append(\"<text x='114' y='\" + str(y + 13) + \"' text-anchor='end' fill='var(--fg)' font-family='Roboto Mono, monospace' font-size='11.5'>\" + filteredNames[i] + \"</text>\")\n    bars.append(\"<rect x='124' y='\" + str(y) + \"' width='\" + str(bw) + \"' height='18' rx='3' fill='\" + fill + \"' stroke='\" + stroke + \"' stroke-width='1'/>\")\n    bars.append(\"<text x='\" + str(132 + bw) + \"' y='\" + str(y + 13) + \"' fill='var(--muted)' font-family='Roboto Mono, monospace' font-size='11'>$\" + formatFloat(filteredRevs[i], 1) + \"k</text>\")\n}\nbars.append(\"</svg>\")\n\nplot = json.object()\nplot.setStr(\"mime\", \"application/vnd.up.plot+json\")\nplot.setStr(\"title\", \"Filtered Regional Revenue ($k)\")\nplot.setStr(\"svg\", bars.str())\nprint(\"UPNOTE_MIME:application/vnd.up.plot+json:\" + plot.stringify())\nprint(\"matched=\", len(filteredRevs), \"total_rev=\", formatFloat(filteredRevs.sumAll(), 1), \"mean_rev=\", formatFloat(filteredRevs.mean(), 1))"
+    },
+    {
+      "id": "c6",
       "kind": "code",
       "source": "bandWidth = revBand_max - revBand_min\nprint(\"band_width=\", formatFloat(bandWidth, 1), \"apac_enabled=\", includeApac)"
     }

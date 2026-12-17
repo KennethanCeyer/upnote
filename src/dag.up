@@ -8,7 +8,7 @@ import model
 ## @param b Byte code.
 ## @return True for [A-Za-z_].
 func dagIsIdentStart(b: int) -> bool {
-    return (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 95
+    return b.isIdentStart()
 }
 
 ## Check whether an ASCII byte can continue an identifier.
@@ -16,7 +16,7 @@ func dagIsIdentStart(b: int) -> bool {
 ## @param b Byte code.
 ## @return True for [A-Za-z0-9_].
 func dagIsIdentChar(b: int) -> bool {
-    return dagIsIdentStart(b) || (b >= 48 && b <= 57)
+    return b.isIdentChar()
 }
 
 ## Extract an owned substring using zero-copy readN into a StrBuf.
@@ -26,37 +26,44 @@ func dagIsIdentChar(b: int) -> bool {
 ## @param n Byte count.
 ## @return Owned substring.
 func dagSubstr(s: str, off: int, n: int) -> str {
-    sb = StrBuf()
-    sb.append(s.readN(off, n))
-    return sb.str()
+    return s.sliceBytes(off, n)
 }
 
-## Extract the first identifier following a keyword prefix (for example "func ", "class ", "struct ", "enum ", "const ").
+## Extract the declared symbol name following a keyword prefix, supporting type receiver extensions such as "func [float].mean()".
 ##
 ## @param line Trimmed source line.
 ## @param prefix Keyword prefix including trailing space.
-## @return Declared identifier name, or empty string if absent.
+## @return Declared identifier or receiver method name, or empty string if absent.
 func dagExtractDeclAfter(line: str, prefix: str) -> str {
     if !line.startsWith(prefix) { return "" }
-    rest = dagSubstr(line, len(prefix), len(line) - len(prefix)).trim()
+    rest = line.sliceBytes(len(prefix), len(line) - len(prefix)).trim()
+    if prefix == "func " {
+        paren = rest.indexOf("(")
+        dot = rest.indexOf(".")
+        if dot > 0 && (paren < 0 || dot < paren) {
+            afterDot = rest.sliceBytes(dot + 1, len(rest) - dot - 1).trim()
+            endR = 0
+            while endR < len(afterDot) && afterDot.byteAt(endR).isIdentChar() { endR += 1 }
+            if endR > 0 { return afterDot.sliceBytes(0, endR) }
+        }
+    }
     end = 0
-    while end < len(rest) && dagIsIdentChar(rest.byteAt(end)) { end += 1 }
+    while end < len(rest) && rest.byteAt(end).isIdentChar() { end += 1 }
     if end == 0 { return "" }
-    return dagSubstr(rest, 0, end)
+    return rest.sliceBytes(0, end)
 }
 
-## Extract top-level assigned variable, function, type, and widget names defined by a cell.
+## Extract top-level assigned variable, function, type, and widget names defined by this Cell.
 ##
-## @param cell Notebook Cell to inspect.
 ## @return List of defined symbol names.
-func extractCellDefs(cell: Cell) -> List<str> {
+func Cell.definedSymbols() -> List<str> {
     defs = List<str>()
     seen = Map<str, bool>()
-    if cell.hasWidget && len(cell.widget.varName) > 0 {
-        vn = cell.widget.varName
+    if it.isReactiveControl() {
+        vn = it.widget.varName
         defs.push(vn)
         seen.set(vn, true)
-        if cell.widget.kind == "range" {
+        if it.widget.kind == "range" {
             defs.push(vn + "_min")
             defs.push(vn + "_max")
             seen.set(vn + "_min", true)
@@ -64,8 +71,8 @@ func extractCellDefs(cell: Cell) -> List<str> {
         }
         return defs
     }
-    if cell.kind != "code" { return defs }
-    lines = cell.source.split("\n")
+    if !it.isExecutable() { return defs }
+    lines = it.source.split("\n")
     braceDepth = 0
     for li in range(len(lines)) {
         raw = lines[li]
@@ -89,12 +96,12 @@ func extractCellDefs(cell: Cell) -> List<str> {
                     prevB = ln.byteAt(eq - 1)
                     isOpEq = prevB == 33 || prevB == 60 || prevB == 62 || prevB == 43 || prevB == 45 || prevB == 42 || prevB == 47
                     if !isCmp && !isOpEq {
-                        lhs = dagSubstr(ln, 0, eq).trim()
+                        lhs = ln.sliceBytes(0, eq).trim()
                         colon = lhs.indexOf(":")
-                        if colon > 0 { lhs = dagSubstr(lhs, 0, colon).trim() }
-                        ok = len(lhs) > 0 && dagIsIdentStart(lhs.byteAt(0))
+                        if colon > 0 { lhs = lhs.sliceBytes(0, colon).trim() }
+                        ok = len(lhs) > 0 && lhs.byteAt(0).isIdentStart()
                         for k in range(1, len(lhs)) {
-                            if !dagIsIdentChar(lhs.byteAt(k)) { ok = false }
+                            if !lhs.byteAt(k).isIdentChar() { ok = false }
                         }
                         if ok && !seen.has(lhs) {
                             seen.set(lhs, true)
@@ -121,6 +128,14 @@ func extractCellDefs(cell: Cell) -> List<str> {
         }
     }
     return defs
+}
+
+## Extract top-level assigned variable, function, type, and widget names defined by a cell.
+##
+## @param cell Notebook Cell to inspect.
+## @return List of defined symbol names.
+func extractCellDefs(cell: Cell) -> List<str> {
+    return cell.definedSymbols()
 }
 
 ## Extract all identifier tokens appearing in a code cell, skipping string literals and comments.
@@ -380,6 +395,21 @@ func computeCellFingerprints(nb: Notebook, plan: DagPlan) -> List<str> {
     return fps
 }
 
+## Build the reactive dependency graph and parallel wave plan directly on this Notebook.
+##
+## @return DagPlan containing topological order, parallel waves, dependencies, and cycle status.
+func Notebook.planDag() -> DagPlan {
+    return buildNotebookDag(it)
+}
+
+## Serialize this DagPlan for a Notebook as JSON.
+##
+## @param nb Input Notebook.
+## @return JSON string describing waves, edges, definitions, and cycle status.
+func DagPlan.toJsonFor(nb: Notebook) -> str {
+    return dagToJson(nb, it)
+}
+
 ## Serialize a DagPlan for a Notebook as JSON for live webview inspection and API responses.
 ##
 ## @param nb Input Notebook.
@@ -394,7 +424,7 @@ func dagToJson(nb: Notebook, plan: DagPlan) -> str {
         w = plan.waves[wi]
         for ci in range(len(w)) {
             if ci > 0 { sb.append(",") }
-            sb.append("\"" + noteJsonEscape(nb.cells[w[ci]].id) + "\"")
+            sb.append("\"" + nb.cells[w[ci]].id.jsonEscape() + "\"")
         }
         sb.append("]")
     }
@@ -402,17 +432,17 @@ func dagToJson(nb: Notebook, plan: DagPlan) -> str {
     for i in range(len(nb.cells)) {
         if i > 0 { sb.append(",") }
         c = nb.cells[i]
-        sb.append("{\"id\":\"" + noteJsonEscape(c.id) + "\",\"kind\":\"" + noteJsonEscape(c.kind) + "\",\"wave\":" + str(c.waveIndex) + ",\"defs\":[")
+        sb.append("{\"id\":\"" + c.id.jsonEscape() + "\",\"kind\":\"" + c.kind.jsonEscape() + "\",\"wave\":" + str(c.waveIndex) + ",\"defs\":[")
         ds = plan.defs[i]
         for di in range(len(ds)) {
             if di > 0 { sb.append(",") }
-            sb.append("\"" + noteJsonEscape(ds[di]) + "\"")
+            sb.append("\"" + ds[di].jsonEscape() + "\"")
         }
         sb.append("],\"deps\":[")
         ups = plan.deps[i]
         for ui in range(len(ups)) {
             if ui > 0 { sb.append(",") }
-            sb.append("\"" + noteJsonEscape(nb.cells[ups[ui]].id) + "\"")
+            sb.append("\"" + nb.cells[ups[ui]].id.jsonEscape() + "\"")
         }
         sb.append("]}")
     }

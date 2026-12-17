@@ -117,7 +117,7 @@ func eventsToJsonArray(evs: List<KernelEvent>) -> str {
 ## Build the HTML shell for the uptrans-compiled live interactive Notebook Studio webview served at "/".
 ##
 ## @param ctx Active NoteServerContext.
-## @return Complete HTML shell loading /assets/upnote-app.js and /assets/upnote-app.css.
+## @return Complete HTML shell loading Gilroy fonts, UpLight CSS, and /assets/upnote-app.js.
 func renderLiveNotebookAppHtml(ctx: NoteServerContext) -> str {
     return """<!doctype html>
 <html lang="en" data-theme="dark">
@@ -125,58 +125,69 @@ func renderLiveNotebookAppHtml(ctx: NoteServerContext) -> str {
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230a0a0a'/%3E%3Cg transform='translate(10,10) scale(1.83)'%3E%3Crect x='3' y='3' width='18' height='18' rx='2.5' fill='none' stroke='%23ffffff' stroke-width='2'/%3E%3Cline x1='3' y1='11.5' x2='21' y2='11.5' stroke='%238c8c8c' stroke-width='1.5'/%3E%3Cpolygon points='7.5,5.5 11.5,7.3 7.5,9.1' fill='%23ffffff'/%3E%3Cline x1='13.5' y1='7.3' x2='18' y2='7.3' stroke='%238c8c8c' stroke-width='1.8' stroke-linecap='round'/%3E%3Cpolyline points='6.5,17.5 10,15 13.5,16.5 17.5,13.8' fill='none' stroke='%23ffffff' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/g%3E%3C/svg%3E" />
-<title>""" + noteHtmlEscape(ctx.nb.title) + """ | upnote</title>
+<title>""" + ctx.nb.title.htmlEscape() + """ | upnote</title>
+<link rel="stylesheet" href="/assets/gilroy.css" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+<link href="https://cdn.jsdelivr.net/npm/remixicon@4.6.0/fonts/remixicon.css" rel="stylesheet" />
 <link rel="stylesheet" href="/assets/upnote-app.css" />
 </head>
 <body>
 <div class="gate" id="authGate">
   <div class="gate-card">
-    <strong style="font-size:16px">upnote Workspace Lock</strong>
-    <div style="font-size:12px;color:var(--muted)">Enter workspace password to unlock notebook execution and console access.</div>
+    <strong style="font-size:17px">upnote Workspace Lock</strong>
+    <div style="font-size:13px;color:var(--muted)">Enter workspace password to unlock notebook execution and console access.</div>
     <input type="password" id="pwInput" placeholder="Password" onkeydown="if(event.key==='Enter')window.upnoteDoLogin()" />
     <button class="btn btn-primary" onclick="window.upnoteDoLogin()">Unlock</button>
-    <div id="authErr" style="font-size:12px;color:var(--err)"></div>
+    <div id="authErr" style="font-size:12px;color:var(--danger)"></div>
   </div>
 </div>
 <header class="topbar">
   <div class="brand">
-    <strong>upnote</strong>
-    <span style="color:var(--muted);font-size:12px" id="nbTitle">""" + noteHtmlEscape(ctx.nb.title) + """</span>
+    <span class="brand-mark"><i class="ri-booklet-line"></i> upnote</span>
+    <span class="brand-sep"></span>
+    <span class="nb-title" id="nbTitle">""" + ctx.nb.title.htmlEscape() + """</span>
     <span class="status-pill" id="statusMsg">Connecting...</span>
   </div>
   <div class="toolbar">
-    <button class="btn btn-primary" id="tab-cells" onclick="window.upnoteSwitchTab('cells')">Notebook</button>
-    <button class="btn" id="tab-profile" onclick="window.upnoteSwitchTab('profile')">Profile</button>
-    <button class="btn" id="tab-dag" onclick="window.upnoteSwitchTab('dag')">DAG</button>
-    <button class="btn" onclick="window.upnoteAddCell('code')">+ Code</button>
-    <button class="btn" onclick="window.upnoteAddCell('markdown')">+ Markdown</button>
-    <button class="btn" onclick="window.upnoteAddCell('control')">+ Control</button>
-    <button class="btn btn-primary" onclick="window.upnoteRunAll(false)">Run All</button>
-    <button class="btn" onclick="window.upnoteRunAll(true)">Fresh Run</button>
-    <a class="btn" href="/api/export/html" target="_blank">HTML</a>
+    <div class="tab-group">
+      <button class="tab-btn active" id="tab-cells" onclick="window.upnoteSwitchTab('cells')"><i class="ri-file-code-line"></i> Notebook</button>
+      <button class="tab-btn" id="tab-profile" onclick="window.upnoteSwitchTab('profile')"><i class="ri-pulse-line"></i> Profile</button>
+      <button class="tab-btn" id="tab-dag" onclick="window.upnoteSwitchTab('dag')"><i class="ri-git-branch-line"></i> DAG</button>
+    </div>
+    <button class="btn" onclick="window.upnoteAddCell('code')"><i class="ri-add-line"></i> Code</button>
+    <button class="btn" onclick="window.upnoteAddCell('markdown')"><i class="ri-add-line"></i> Markdown</button>
+    <button class="btn" onclick="window.upnoteAddCell('control')"><i class="ri-sliders-line"></i> Control</button>
+    <button class="btn btn-primary" onclick="window.upnoteRunAll(false)"><i class="ri-play-fill"></i> Run All</button>
+    <button class="btn" onclick="window.upnoteRunAll(true)" title="Fresh run without cache"><i class="ri-refresh-line"></i></button>
+    <a class="btn" href="/api/export/html" target="_blank"><i class="ri-download-line"></i> HTML</a>
     <a class="btn" href="/api/export/ipynb" target="_blank">.ipynb</a>
-    <button class="btn" onclick="window.upnoteToggleTheme()">Theme</button>
+    <button class="btn" onclick="window.upnoteToggleTheme()" aria-label="Toggle theme"><i id="themeIcon" class="ri-sun-line"></i></button>
   </div>
 </header>
 <div class="shell">
   <aside class="sidebar">
     <div>
-      <div class="side-hdr">Workspace Files</div>
+      <div class="side-hdr"><i class="ri-folder-line"></i> Workspace</div>
       <div id="fileList"></div>
     </div>
     <div>
-      <div class="side-hdr">Live Stream (SSE)</div>
+      <div class="side-hdr"><i class="ri-pulse-line"></i> Kernel Stream</div>
       <div class="stream-feed" id="streamFeed"></div>
     </div>
   </aside>
   <main class="main">
     <div class="workspace-scroll">
-      <section id="cellList"></section>
-      <section id="profilePanel" style="display:none"></section>
-      <section id="dagPanel" style="display:none"></section>
+      <div class="notebook-container">
+        <section id="cellList"></section>
+        <section id="profilePanel" style="display:none"></section>
+        <section id="dagPanel" style="display:none"></section>
+      </div>
     </div>
     <section class="console">
-      <pre class="console-out" id="consoleOut">upnote live kernel ready (uptrans webview). Type :help, :profile, :dag, :cells, :ls, or up code.</pre>
+      <div class="console-hdr"><span><i class="ri-terminal-box-line"></i> Console</span><span>Shift+Enter runs cell</span></div>
+      <pre class="console-out" id="consoleOut">upnote kernel ready. Try :dag, :profile, :cells, :ls, or enter up expressions.</pre>
       <div class="console-in">
         <input id="consoleIn" placeholder="upnote> :dag | :profile | :cells | :widget var val | :ls" onkeydown="if(event.key==='Enter')window.upnoteRunConsole()" />
         <button class="btn" style="border:none;border-left:1px solid var(--border);border-radius:0" onclick="window.upnoteRunConsole()">Run</button>
@@ -204,8 +215,12 @@ func routeNoteContext(ctx: NoteServerContext, method: str, reqPath: str, rawHead
         if ctx.auth.enabled { authFlag = "true" }
         return NoteHttpResponse(200, "OK", "application/json", "{\"ok\":true,\"service\":\"upnote\",\"version\":\"0.2.0\",\"auth\":" + authFlag + ",\"cells\":" + str(len(ctx.nb.cells)) + ",\"cpus\":" + str(os.cpuCount()) + ",\"rssBytes\":" + str(os.rssBytes()) + "}")
     }
-    if method == "GET" && reqPath == "/" {
+    if method == "GET" && (reqPath == "/" || reqPath.startsWith("/?")) {
         return NoteHttpResponse(200, "OK", "text/html; charset=utf-8", renderLiveNotebookAppHtml(ctx))
+    }
+    if method == "GET" && reqPath == "/assets/gilroy.css" {
+        return NoteHttpResponse(200, "OK", "text/css; charset=utf-8", liveFontsCss())
+            .withHeader("Cache-Control: public, max-age=86400")
     }
     if method == "GET" && reqPath == "/assets/upnote-app.js" {
         return NoteHttpResponse(200, "OK", "application/javascript; charset=utf-8", liveWebUiJs())

@@ -1,13 +1,13 @@
 {
   "format": "upnote/1",
-  "title": "01 Harmonic Signal Explorer (up.plot)",
+  "title": "01 Harmonic Signal Explorer",
   "author": "upnote gallery",
   "language": "up",
   "cells": [
     {
       "id": "c1",
       "kind": "markdown",
-      "source": "# Harmonic Signal Explorer\nExplore damped sinusoidal harmonics with reactive slider and select controls, parallel spectral & envelope branches, and live `up.plot` vector output."
+      "source": "# Harmonic Signal Explorer\nExplore damped sinusoidal harmonics with reactive slider and select controls, receiver-based waveform statistics, and an adaptive monochrome `up.plot` chart."
     },
     {
       "id": "c2",
@@ -30,12 +30,12 @@
     {
       "id": "c5",
       "kind": "code",
-      "source": "import math\npts = StrBuf()\nysArr = StrBuf()\npeak = 0.0\nfor i in range(32) {\n    t = float(i) * 0.18\n    y = math.exp(-decay * t) * math.sin(freq * t)\n    if abs(y) > peak { peak = abs(y) }\n    px = 32 + i * 18\n    py = 96 - int(y * 72.0)\n    if i > 0 { pts.append(\" \"); ysArr.append(\",\") }\n    pts.append(str(px) + \",\" + str(py))\n    ysArr.append(formatFloat(y, 4))\n}\nsvg = \"<svg xmlns=\\\"http://www.w3.org/2000/svg\\\" viewBox=\\\"0 0 640 192\\\" width=\\\"640\\\" height=\\\"192\\\"><rect width=\\\"640\\\" height=\\\"192\\\" rx=\\\"6\\\" fill=\\\"#0c0c0e\\\"/><polyline fill=\\\"none\\\" stroke=\\\"#38bdf8\\\" stroke-width=\\\"2.4\\\" points=\\\"\" + pts.str() + \"\\\"/></svg>\"\nprint(\"UPNOTE_MIME:application/vnd.up.plot+json:{\\\"mime\\\":\\\"application/vnd.up.plot+json\\\",\\\"title\\\":\\\"Damped Harmonic (\" + geometry + \")\\\",\\\"ys\\\":[\" + ysArr.str() + \"],\\\"svg\\\":\\\"\" + svg.replace(\"\\\"\", \"\\\\\\\"\") + \"\\\"}\")\nprint(\"peak=\", formatFloat(peak, 4))"
+      "source": "import math\nimport json\n\nfunc [float].absMax() -> float {\n    peak = 0.0\n    for v in it {\n        if abs(v) > peak { peak = abs(v) }\n    }\n    return peak\n}\n\nxs = List<float>()\nys = List<float>()\npts = StrBuf()\nysArr = json.array()\nfor i in range(40) {\n    t = float(i) * 0.15\n    y = math.exp(-decay * t) * math.sin(freq * t)\n    xs.push(t)\n    ys.push(y)\n    ysArr.push(json.parse(formatFloat(y, 4)))\n    px = 46 + i * 15\n    py = 104 - int(y * 74.0)\n    if i > 0 { pts.append(\" \") }\n    pts.append(str(px) + \",\" + str(py))\n}\n\nsvg = \"<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 680 210' width='680' height='210'>\"\n    + \"<rect width='680' height='210' rx='8' fill='var(--surf)' stroke='var(--border)'/>\"\n    + \"<line x1='44' y1='104' x2='648' y2='104' stroke='var(--border)' stroke-width='1'/>\"\n    + \"<line x1='44' y1='26' x2='44' y2='182' stroke='var(--fg)' stroke-width='1.2'/>\"\n    + \"<polyline fill='none' stroke='var(--fg)' stroke-width='2' points='\" + pts.str() + \"'/>\"\n    + \"<text x='56' y='40' fill='var(--muted)' font-family='Roboto Mono, monospace' font-size='11'>peak=\" + formatFloat(ys.absMax(), 4) + \"  freq=\" + formatFloat(freq, 1) + \" Hz  decay=\" + formatFloat(decay, 2) + \"</text>\"\n    + \"</svg>\"\n\nplot = json.object()\nplot.setStr(\"mime\", \"application/vnd.up.plot+json\")\nplot.setStr(\"title\", \"Damped Harmonic Waveform (\" + geometry + \")\")\nplot.set(\"ys\", ysArr)\nplot.setStr(\"svg\", svg)\nprint(\"UPNOTE_MIME:application/vnd.up.plot+json:\" + plot.stringify())\nprint(\"peak=\", formatFloat(ys.absMax(), 4))"
     },
     {
       "id": "c6",
       "kind": "code",
-      "source": "import math\nenergy = 0.0\nfor i in range(64) {\n    t = float(i) * 0.1\n    v = math.exp(-decay * t) * math.sin(freq * t)\n    energy += v * v * 0.1\n}\nprint(\"integrated_energy=\", formatFloat(energy, 4))"
+      "source": "import math\n\nfunc [float].sumSquares(dt: float) -> float {\n    total = 0.0\n    for v in it { total += v * v * dt }\n    return total\n}\n\nsamples = List<float>()\nfor i in range(64) {\n    t = float(i) * 0.1\n    samples.push(math.exp(-decay * t) * math.sin(freq * t))\n}\nprint(\"integrated_energy=\", formatFloat(samples.sumSquares(0.1), 4))"
     }
   ]
 }
