@@ -1,6 +1,6 @@
 # upnote API Reference
 
-Complete API reference for `upnote` covering 135 exported symbols across 13 modules.
+Complete API reference for `upnote` covering 161 exported symbols across 15 modules.
 
 ## Modules
 
@@ -10,14 +10,16 @@ Complete API reference for `upnote` covering 135 exported symbols across 13 modu
 | [Notebook Document Model](#model) | `src/model.up` | 30 | Notebook, Cell, CellOutput MIME records, interactive WidgetSpec controls, and .upnb/.ipynb codecs. |
 | [Reactive Dependency DAG](#dag) | `src/dag.up` | 14 | Symbol extraction, cycle detection, Kahn parallel wave scheduling, and downstream invalidation. |
 | [Native up Kernel](#kernel) | `src/kernel.up` | 22 | Cell evaluation with widget injection, session prelude accumulation, rich UPNOTE_MIME capture, and timing profiler. |
-| [Execution Profiler](#profiler) | `src/profiler.up` | 11 | Per-cell timing, CPU, and RSS telemetry collection and formatting. |
-| [Notebook Exporters](#export) | `src/export.up` | 2 | Standalone Light/Dark HTML, GitHub Markdown, runnable .up scripts, and upterm/terminal rendering. |
+| [Execution Profiler & Timeline](#profiler) | `src/profiler.up` | 11 | Per-cell wall, compile, exec, CPU, peak RSS, and allocation telemetry with parallel speedup analysis and Gantt timelines. |
+| [Terminal & upterm Visualizers](#terminal) | `src/terminal.up` | 14 | Inline Kitty, iTerm2/OSC 1337, Sixel, upterm OSC 7770/7771, Unicode Braille charts, audio waveforms, and box-drawing tables. |
+| [Notebook Exporters](#export) | `src/export.up` | 2 | Standalone Light/Dark HTML with profiling panel, GitHub Markdown, runnable .up scripts, and upterm/terminal rendering. |
+| [Live Webview Assets (uptrans)](#webui_assets) | `src/webui_assets.up` | 2 | Embedded JavaScript and CSS assets compiled from webui/src/app.up via uptrans for self-contained live notebook serving. |
 | [Security & Authentication](#auth) | `src/auth.up` | 10 | Salted SHA-256 password verification, session cookies, and static bearer tokens. |
 | [Workspace File Explorer](#files) | `src/files.up` | 8 | Path-traversal-safe directory listing, file reading, and file persistence for notebook workspaces. |
-| [Controllable & Custom Widgets](#widgets) | `src/widgets.up` | 16 | Widget builders, custom HTML widget registration, and upterm OSC 7771/7772 bidirectional events. |
+| [Controllable & Custom Widgets](#widgets) | `src/widgets.up` | 17 | Widget builders, custom HTML widget registration, and upterm OSC 7771/7772 bidirectional events. |
 | [Ecosystem Visualizers & Syntax Highlighting](#visualizers) | `src/visualizers.up` | 7 | Rich HTML and upterm OSC 7770 visualizers for up.plot, up.data, up.num, up.audio, up.image, and up.ml plus up syntax highlighters. |
 | [Interactive Console REPL](#repl) | `src/repl.up` | 4 | Cell-by-cell console REPL, embedded command execution, and reactive upterm event handling. |
-| [Interactive HTTP Server](#server) | `src/server.up` | 7 | Authenticated local web notebook workspace with file explorer, cell CRUD, embedded console, and REST API. |
+| [Interactive HTTP Server](#server) | `src/server.up` | 16 | Authenticated local web notebook workspace with file explorer, cell CRUD, embedded console, and REST API. |
 | [CLI Commands](#cli) | `src/cli.up` | 3 | Subcommands for init, run, profile, repl, render, export, check, serve, and version. |
 
 <a id="main"></a>
@@ -972,9 +974,9 @@ Parameters:
 Returns: RunSummary telemetry record for that cell.
 
 <a id="profiler"></a>
-## Execution Profiler
+## Execution Profiler & Timeline
 
-Per-cell timing, CPU, and RSS telemetry collection and formatting.
+Per-cell wall, compile, exec, CPU, peak RSS, and allocation telemetry with parallel speedup analysis and Gantt timelines.
 
 ### `CellProfile`
 
@@ -1151,10 +1153,217 @@ Parameters:
 
 Returns: Multi-line profiling timeline report.
 
+<a id="terminal"></a>
+## Terminal & upterm Visualizers
+
+Inline Kitty, iTerm2/OSC 1337, Sixel, upterm OSC 7770/7771, Unicode Braille charts, audio waveforms, and box-drawing tables.
+
+### `detectTerminalProtocol`
+
+```up
+func detectTerminalProtocol(requested: str) -> str
+```
+
+Detect the best inline graphics protocol for the active terminal environment.
+
+Parameters:
+- `requested`: Explicit override ("auto", "upterm", "kitty", "iterm2", "sixel", or "unicode").
+
+Returns: Resolved protocol name.
+
+### `stripDataUrlPrefix`
+
+```up
+func stripDataUrlPrefix(raw: str) -> str
+```
+
+Strip an optional "data:<mime>;base64," prefix from an inline media payload.
+
+Parameters:
+- `raw`: Raw base64 string or RFC 2397 data URL.
+
+Returns: Pure base64 string.
+
+### `encodeKittyBase64`
+
+```up
+func encodeKittyBase64(b64Png: str) -> str
+```
+
+Encode a base64 PNG string into chunked Kitty Graphics Protocol escape sequences.
+
+Parameters:
+- `b64Png`: Base64-encoded PNG image payload.
+
+Returns: Kitty Graphics escape sequence string.
+
+### `encodeIterm2Osc1337`
+
+```up
+func encodeIterm2Osc1337(name: str, mime: str, b64Data: str) -> str
+```
+
+Encode a base64 media payload as an iTerm2 / upterm OSC 1337 inline file sequence.
+
+Parameters:
+- `name`: Display filename for the inline attachment.
+- `mime`: MIME type string (for example "image/png" or "audio/wav").
+- `b64Data`: Base64-encoded binary content or data URL.
+
+Returns: OSC 1337 escape sequence string.
+
+### `encodeSixelWaveform`
+
+```up
+func encodeSixelWaveform(values: List<float>, width: int) -> str
+```
+
+Encode a 1D normalized series into a compact 2-color Sixel DCS waveform image.
+
+Parameters:
+- `values`: Numeric sample values to plot.
+- `width`: Target horizontal width in Sixel columns.
+
+Returns: Sixel DCS escape sequence string.
+
+### `renderBrailleChart`
+
+```up
+func renderBrailleChart(ys: List<float>, cols: int, rows: int) -> str
+```
+
+Render a high-resolution Unicode Braille line/spark chart (2x4 sub-pixel dots per character cell).
+
+Parameters:
+- `ys`: Numeric Y series values.
+- `cols`: Terminal width in character columns.
+- `rows`: Terminal height in character rows.
+
+Returns: Multi-line Unicode Braille plot string with min/max axis labels.
+
+### `renderAudioWaveformBars`
+
+```up
+func renderAudioWaveformBars(amplitudes: List<float>, width: int) -> str
+```
+
+Render normalized amplitude samples as a single-line Unicode vertical block waveform (▁▂▃▄▅▆▇█).
+
+Parameters:
+- `amplitudes`: Sample amplitudes (arbitrary range; normalized to peak).
+- `width`: Number of horizontal bars to render.
+
+Returns: Unicode block waveform string.
+
+### `termExtractFloatList`
+
+```up
+func termExtractFloatList(obj: Json, key: str) -> List<float>
+```
+
+Extract numeric series values from a JSON array field inside an object.
+
+Parameters:
+- `obj`: Parsed JSON object.
+- `key`: Field name containing a numeric array.
+
+Returns: List of float values (empty if absent).
+
+### `renderTerminalTableJson`
+
+```up
+func renderTerminalTableJson(rawJson: str, maxRows: int, ansi: bool) -> str
+```
+
+Render an application/vnd.up.table+json payload as an aligned Unicode box-drawing table for terminal display.
+
+Parameters:
+- `rawJson`: Raw JSON string conforming to up.data's toUpnoteTableJson schema.
+- `maxRows`: Maximum rows to print before showing a truncation footer.
+- `ansi`: Enable ANSI styling when true.
+
+Returns: Multi-line Unicode table string.
+
+### `renderTerminalPlotJson`
+
+```up
+func renderTerminalPlotJson(rawJson: str, protocol: str, ansi: bool) -> str
+```
+
+Render an application/vnd.up.plot+json output for terminal or upterm display (OSC 7770, Kitty/iTerm2/Sixel, or Unicode Braille).
+
+Parameters:
+- `rawJson`: Raw plot JSON string.
+- `protocol`: Resolved terminal protocol ("upterm", "kitty", "iterm2", "sixel", or "unicode").
+- `ansi`: Enable ANSI styling when true.
+
+Returns: Rendered terminal plot string.
+
+### `renderTerminalImageOutput`
+
+```up
+func renderTerminalImageOutput(mime: str, data: str, protocol: str) -> str
+```
+
+Render an image MIME output (image/png, image/webp, image/svg+xml) using the negotiated terminal graphics protocol.
+
+Parameters:
+- `mime`: Image MIME type.
+- `data`: Raw SVG markup, base64 payload, or data URL.
+- `protocol`: Resolved terminal protocol.
+
+Returns: Rendered terminal image sequence or Unicode block preview.
+
+### `renderTerminalAudioOutput`
+
+```up
+func renderTerminalAudioOutput(mime: str, data: str, protocol: str) -> str
+```
+
+Render an audio MIME output (audio/wav, audio/ogg, application/vnd.up.audio+json) with inline OSC 1337/7770 and Unicode block waveform.
+
+Parameters:
+- `mime`: Audio MIME type.
+- `data`: Base64/data URL or structured JSON audio metadata.
+- `protocol`: Resolved terminal protocol.
+
+Returns: Rendered terminal audio visualization.
+
+### `renderTerminalCellOutput`
+
+```up
+func renderTerminalCellOutput(out: CellOutput, protocol: str, ansi: bool) -> str
+```
+
+Render a single CellOutput into terminal output using the resolved protocol and ecosystem renderers.
+
+Parameters:
+- `out`: CellOutput MIME record.
+- `protocol`: Resolved terminal protocol.
+- `ansi`: Enable ANSI colors when true.
+
+Returns: Formatted multi-line terminal output string.
+
+### `renderRichTerminalNotebook`
+
+```up
+func renderRichTerminalNotebook(nb: Notebook, requestedProtocol: str, ansi: bool, showProfile: bool) -> str
+```
+
+Render a full Notebook in the terminal with syntax highlighting, inline charts/tables/media, upterm bridges, and optional profiling timeline.
+
+Parameters:
+- `nb`: Notebook to render.
+- `requestedProtocol`: Graphics protocol ("auto", "upterm", "kitty", "iterm2", "sixel", or "unicode").
+- `ansi`: Enable ANSI styling when true, plain output when false.
+- `showProfile`: Include the profiling Gantt timeline footer when true.
+
+Returns: Complete multi-line terminal rendering.
+
 <a id="export"></a>
 ## Notebook Exporters
 
-Standalone Light/Dark HTML, GitHub Markdown, runnable .up scripts, and upterm/terminal rendering.
+Standalone Light/Dark HTML with profiling panel, GitHub Markdown, runnable .up scripts, and upterm/terminal rendering.
 
 ### `noteHtmlEscape`
 
@@ -1181,6 +1390,31 @@ Parameters:
 - `nb`: Notebook to export.
 
 Returns: Complete HTML document string.
+
+<a id="webui_assets"></a>
+## Live Webview Assets (uptrans)
+
+Embedded JavaScript and CSS assets compiled from webui/src/app.up via uptrans for self-contained live notebook serving.
+
+### `liveWebUiJs`
+
+```up
+func liveWebUiJs() -> str
+```
+
+Return the uptrans-compiled live interactive notebook webview JavaScript bundle.
+
+Returns: Compiled JavaScript string served at /assets/upnote-app.js.
+
+### `liveWebUiCss`
+
+```up
+func liveWebUiCss() -> str
+```
+
+Return the Light/Dark stylesheet for the live interactive notebook webview.
+
+Returns: CSS string served at /assets/upnote-app.css.
 
 <a id="auth"></a>
 ## Security & Authentication
@@ -1553,6 +1787,25 @@ Parameters:
 
 Returns: Configured WidgetSpec.
 
+### `rangeWidget`
+
+```up
+func rangeWidget(varName: str, label: str, minVal: float, maxVal: float, stepVal: float, initialLo: float, initialHi: float) -> WidgetSpec
+```
+
+Create a dual-bound range WidgetSpec bound to varName (injects varName_min, varName_max, and varName).
+
+Parameters:
+- `varName`: Target up variable name.
+- `label`: Visible UI label.
+- `minVal`: Minimum allowed bound.
+- `maxVal`: Maximum allowed bound.
+- `stepVal`: Step increment.
+- `initialLo`: Initial lower bound.
+- `initialHi`: Initial upper bound.
+
+Returns: Configured WidgetSpec.
+
 ### `selectWidget`
 
 ```up
@@ -1851,7 +2104,7 @@ Parameters:
 func NoteHttpResponse.withHeader(line: str) -> NoteHttpResponse
 ```
 
-Attach an additional HTTP response header line (for example Set-Cookie).
+Attach an additional HTTP response header line (for example Set-Cookie or Cache-Control).
 
 Parameters:
 - `line`: Header line without trailing CRLF.
@@ -1874,13 +2127,16 @@ Returns: Complete HTTP/1.1 response string.
 class NoteServerContext
 ```
 
-Server runtime context holding the active Notebook, workspace root, auth policy, and widget registry.
+Server runtime context holding the active Notebook, workspace root, auth policy, widget registry, and streaming event log.
 
 Fields:
 - `nb: Notebook`
 - `rootDir: str`
 - `auth: AuthConfig`
 - `widgets: WidgetRegistry`
+- `lastWallUs: int`
+- `eventSeq: int`
+- `eventLog: List<KernelEvent>`
 
 ### `NoteServerContext.init`
 
@@ -1895,18 +2151,151 @@ Parameters:
 - `rootDir`: Workspace directory root for the file explorer.
 - `auth`: Authentication configuration (password and/or bearer token).
 
+### `NoteServerContext.recordEvents`
+
+```up
+func NoteServerContext.recordEvents(evs: List<KernelEvent>) -> nil
+```
+
+Append kernel execution events into the bounded server SSE stream ring buffer.
+
+Parameters:
+- `evs`: List of KernelEvent items from a kernel run.
+
+### `eventsToJsonArray`
+
+```up
+func eventsToJsonArray(evs: List<KernelEvent>) -> str
+```
+
+Serialize a list of KernelEvent items into a JSON array string.
+
+Parameters:
+- `evs`: List of KernelEvent records.
+
+Returns: JSON array string.
+
 ### `renderLiveNotebookAppHtml`
 
 ```up
 func renderLiveNotebookAppHtml(ctx: NoteServerContext) -> str
 ```
 
-Build the live interactive flat-monochrome Notebook Studio web UI served at "/".
+Build the HTML shell for the uptrans-compiled live interactive Notebook Studio webview served at "/".
 
 Parameters:
 - `ctx`: Active NoteServerContext.
 
-Returns: Complete interactive HTML/CSS/JS web workspace document.
+Returns: Complete HTML shell loading /assets/upnote-app.js and /assets/upnote-app.css.
+
+### `routeNoteContext`
+
+```up
+func routeNoteContext(ctx: NoteServerContext, method: str, reqPath: str, rawHeaders: str, body: str) -> NoteHttpResponse
+```
+
+Route an incoming HTTP request with authentication, uptrans live webview assets, SSE stream, profiling, DAG, file explorer, cell CRUD, console REPL, and reactive widgets.
+
+Parameters:
+- `ctx`: Active NoteServerContext.
+- `method`: HTTP verb ("GET" or "POST").
+- `reqPath`: Request path (for example "/", "/assets/upnote-app.js", "/api/notebook", "/api/profile", "/api/events").
+- `rawHeaders`: Raw HTTP header block for bearer/cookie extraction.
+- `body`: Request body string.
+
+Returns: NoteHttpResponse ready to serialize.
+
+### `routeNoteRequest`
+
+```up
+func routeNoteRequest(nb: Notebook, method: str, path: str, body: str) -> NoteHttpResponse
+```
+
+Route an unauthenticated HTTP method, path, and body against a Notebook (compatibility wrapper).
+
+Parameters:
+- `nb`: Live Notebook instance.
+- `method`: HTTP verb ("GET" or "POST").
+- `path`: Request path.
+- `body`: Request body string.
+
+Returns: NoteHttpResponse ready to serialize.
+
+### `handleRawHttpContext`
+
+```up
+func handleRawHttpContext(ctx: NoteServerContext, rawReq: str) -> str
+```
+
+Parse a raw HTTP/1.1 request buffer and dispatch it through routeNoteContext.
+
+Parameters:
+- `ctx`: Active NoteServerContext.
+- `rawReq`: Raw HTTP request text.
+
+Returns: Formatted HTTP/1.1 wire response.
+
+### `handleRawHttp`
+
+```up
+func handleRawHttp(nb: Notebook, rawReq: str) -> str
+```
+
+Parse a raw HTTP/1.1 request buffer for an unauthenticated Notebook (compatibility wrapper).
+
+Parameters:
+- `nb`: Live Notebook instance.
+- `rawReq`: Raw HTTP request text.
+
+Returns: Formatted HTTP/1.1 wire response.
+
+### `serveNotebookSecure`
+
+```up
+func serveNotebookSecure(nb: Notebook, rootDir: str, port: int, password: str, token: str, maxRequests: int) -> int
+```
+
+Serve a Notebook over HTTP with optional password/token authentication and workspace explorer.
+
+Parameters:
+- `nb`: Live Notebook instance.
+- `rootDir`: Workspace directory root.
+- `port`: TCP port to bind (0 selects an ephemeral OS port).
+- `password`: Optional workspace password.
+- `token`: Optional static API bearer token.
+- `maxRequests`: Stop after serving this many requests (0 runs forever).
+
+Returns: Bound port number.
+
+### `serveNotebook`
+
+```up
+func serveNotebook(nb: Notebook, port: int, maxRequests: int) -> int
+```
+
+Serve a Notebook over HTTP on 127.0.0.1:port for maxRequests requests (0 = serve indefinitely).
+
+Parameters:
+- `nb`: Live Notebook instance.
+- `port`: TCP port to bind (0 selects an ephemeral OS port).
+- `maxRequests`: Stop after serving this many requests (0 runs forever).
+
+Returns: Bound port number.
+
+### `serveNotebookFile`
+
+```up
+func serveNotebookFile(path: str, port: int, maxRequests: int) -> int
+```
+
+Load a .upnb file from disk and serve it over HTTP on 127.0.0.1:port.
+
+Parameters:
+- `path`: Path to a .upnb notebook file.
+- `port`: TCP port to bind.
+- `maxRequests`: Stop after serving this many requests (0 runs forever).
+
+Returns: Bound port number.
 
 <a id="cli"></a>
 ## CLI Commands

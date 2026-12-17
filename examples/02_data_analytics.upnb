@@ -2,22 +2,34 @@
   "format": "upnote/1",
   "title": "02 Tabular Revenue Analytics (up.data)",
   "author": "upnote gallery",
+  "language": "up",
   "cells": [
     {
       "id": "c1",
       "kind": "markdown",
-      "source": "# Tabular Revenue Analytics\nFilter regional revenue thresholds and emit structured up.data tables for interactive sorting."
+      "source": "# Tabular Revenue Analytics\nFilter regional revenue using a reactive `range` control and boolean toggle, producing an interactive sortable `up.data` table and summary metrics in parallel waves."
     },
     {
       "id": "c2",
       "kind": "control",
-      "source": "minRev = 120.0",
-      "widget": { "varName": "minRev", "kind": "slider", "label": "Min Revenue ($k)", "value": "120.0", "min": 50.0, "max": 250.0, "step": 10.0, "options": [] }
+      "source": "revBand = \"100..260\"",
+      "widget": { "varName": "revBand", "kind": "range", "label": "Revenue Band ($k)", "value": "100..260", "min": 50.0, "max": 300.0, "step": 10.0, "options": [] }
     },
     {
       "id": "c3",
+      "kind": "control",
+      "source": "includeApac = true",
+      "widget": { "varName": "includeApac", "kind": "checkbox", "label": "Include APAC", "value": "true", "min": 0.0, "max": 1.0, "step": 1.0, "options": [] }
+    },
+    {
+      "id": "c4",
       "kind": "code",
-      "source": "regions = [\"west\", \"east\", \"north\", \"apac\"]\nrevs = [210.5, 165.0, 94.0, 248.0]\ncount = 0\ntotal = 0.0\nfor i in range(len(revs)) {\n    if revs[i] >= minRev {\n        count += 1\n        total += revs[i]\n    }\n}\nprint(\"UPNOTE_MIME:application/vnd.up.table+json:{\\\"mime\\\":\\\"application/vnd.up.table+json\\\",\\\"columns\\\":[{\\\"name\\\":\\\"region\\\",\\\"dtype\\\":\\\"str\\\"},{\\\"name\\\":\\\"revenue\\\",\\\"dtype\\\":\\\"f64\\\"}],\\\"rows\\\":[{\\\"region\\\":\\\"west\\\",\\\"revenue\\\":210.5},{\\\"region\\\":\\\"east\\\",\\\"revenue\\\":165.0},{\\\"region\\\":\\\"apac\\\",\\\"revenue\\\":248.0}]}\")\nprint(\"Matched regions:\", count, \"Total:\", total)"
+      "source": "q = chr(34)\nregions = [\"west\", \"east\", \"north\", \"south\", \"apac\", \"emea\"]\nrevs = [210.5, 165.0, 94.0, 142.8, 248.0, 189.2]\ngrowth = [14.2, 8.9, -2.1, 6.4, 22.5, 11.8]\nrowsSb = StrBuf()\nmatched = 0\ntotal = 0.0\nfor i in range(len(regions)) {\n    if regions[i] == \"apac\" && !includeApac { continue }\n    if revs[i] >= revBand_min && revs[i] <= revBand_max {\n        if matched > 0 { rowsSb.append(\",\") }\n        rowsSb.append(\"{\" + q + \"region\" + q + \":\" + q + regions[i] + q + \",\" + q + \"revenue\" + q + \":\" + formatFloat(revs[i], 1) + \",\" + q + \"growth_pct\" + q + \":\" + formatFloat(growth[i], 1) + \"}\")\n        matched += 1\n        total += revs[i]\n    }\n}\ncols = \"[{\" + q + \"name\" + q + \":\" + q + \"region\" + q + \",\" + q + \"dtype\" + q + \":\" + q + \"str\" + q + \"},{\" + q + \"name\" + q + \":\" + q + \"revenue\" + q + \",\" + q + \"dtype\" + q + \":\" + q + \"f64\" + q + \"},{\" + q + \"name\" + q + \":\" + q + \"growth_pct\" + q + \",\" + q + \"dtype\" + q + \":\" + q + \"f64\" + q + \"}]\"\npayload = \"{\" + q + \"mime\" + q + \":\" + q + \"application/vnd.up.table+json\" + q + \",\" + q + \"nrows\" + q + \":\" + str(matched) + \",\" + q + \"ncols\" + q + \":3,\" + q + \"columns\" + q + \":\" + cols + \",\" + q + \"rows\" + q + \":[\" + rowsSb.str() + \"]}\"\nprint(\"UPNOTE_MIME:application/vnd.up.table+json:\" + payload)\nprint(\"matched=\", matched, \"total_rev=\", formatFloat(total, 2))"
+    },
+    {
+      "id": "c5",
+      "kind": "code",
+      "source": "bandWidth = revBand_max - revBand_min\nprint(\"band_width=\", formatFloat(bandWidth, 1), \"apac_enabled=\", includeApac)"
     }
   ]
 }

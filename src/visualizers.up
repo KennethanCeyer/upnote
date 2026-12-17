@@ -171,14 +171,26 @@ func renderCellOutputHtml(out: CellOutput) -> str {
     if m == "image/svg+xml" || m == "text/html" {
         return "<div class=\"un-rich-svg\">" + out.data + "</div>"
     }
-    if m == "image/png" {
-        return "<img class=\"un-rich-img\" src=\"data:image/png;base64," + visEscapeHtml(out.data) + "\" alt=\"rendered image\" />"
+    if m == "image/png" || m == "image/webp" || m == "image/jpeg" {
+        srcUrl = out.data
+        if !srcUrl.startsWith("data:") && !srcUrl.startsWith("http://") && !srcUrl.startsWith("https://") {
+            srcUrl = "data:" + m + ";base64," + srcUrl
+        }
+        return "<img class=\"un-rich-img\" src=\"" + visEscapeHtml(srcUrl) + "\" alt=\"rendered image\" style=\"max-width:100%;height:auto;border-radius:6px\" />"
     }
-    if m == "audio/wav" || m == "audio/ogg" {
-        return "<audio controls class=\"un-rich-audio\" src=\"" + visEscapeHtml(out.data) + "\"></audio>"
+    if m == "audio/wav" || m == "audio/ogg" || m == "audio/mpeg" {
+        srcUrl = out.data
+        if !srcUrl.startsWith("data:") && !srcUrl.startsWith("http://") && !srcUrl.startsWith("https://") && !srcUrl.endsWith(".wav") && !srcUrl.endsWith(".ogg") && !srcUrl.endsWith(".mp3") {
+            srcUrl = "data:" + m + ";base64," + srcUrl
+        }
+        return "<audio controls class=\"un-rich-audio\" src=\"" + visEscapeHtml(srcUrl) + "\" style=\"width:100%\"></audio>"
     }
     if m == "video/mp4" || m == "video/webm" {
-        return "<video controls class=\"un-rich-video\" src=\"" + visEscapeHtml(out.data) + "\"></video>"
+        srcUrl = out.data
+        if !srcUrl.startsWith("data:") && !srcUrl.startsWith("http://") && !srcUrl.startsWith("https://") && !srcUrl.endsWith(".mp4") && !srcUrl.endsWith(".webm") {
+            srcUrl = "data:" + m + ";base64," + srcUrl
+        }
+        return "<video controls class=\"un-rich-video\" src=\"" + visEscapeHtml(srcUrl) + "\" style=\"max-width:100%;border-radius:6px\"></video>"
     }
     if m == "application/vnd.up.plot+json" {
         try {

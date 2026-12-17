@@ -4,7 +4,7 @@
 </p>
 
 <p align="center">
-  Reactive native notebooks for <a href="https://uplang.dev">up</a> with a web notebook studio, cell-by-cell console REPL, workspace file explorer, embedded console, password security, custom widgets, and <a href="https://upterm.uplang.dev">upterm</a> rich rendering.
+  Reactive native notebooks for <a href="https://uplang.dev">up</a> with parallel DAG wave execution, per-cell profiling, a live <a href="https://uptrans.uplang.dev">uptrans</a> webview, interactive widgets, and <a href="https://upterm.uplang.dev">upterm</a> terminal rendering.
 </p>
 
 <p align="center">
@@ -17,11 +17,11 @@
 ![upnote demo](./docs/assets/demo_dark.svg#gh-dark-mode-only)
 ![upnote demo](./docs/assets/demo_light.svg#gh-light-mode-only)
 
-`upnote` provides a reactive notebook environment for the `up` ecosystem across both a web UI and an interactive console REPL. Author `.upnb` documents with markdown, controllable widgets, and syntax-highlighted `up` code cells; inspect rich visualizers for `up.plot`, `up.data`, `up.num`, `up.audio`, `up.image`, and `up.ml`; browse workspace files; run embedded console commands; and protect sessions with password or token authentication.
+`upnote` is a reactive notebook environment built for the `up` ecosystem. Write `.upnb` notebooks combining Markdown, interactive controls (`slider`, `range`, `select`, `checkbox`, `text`, `button`), and native `up` code cells. Independent cells in the same DAG wave execute in parallel via `UpFlow`, unchanged cells resolve from SHA-256 content-hash caches, and editing a control re-runs only affected downstream cells.
 
-## Install
+## Installation
 
-### macOS and Linux
+### macOS & Linux
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/upnote/main/install.sh | sh
@@ -46,36 +46,71 @@ UP_PATH=src up build -O3 -o upnote src/main.up
 
 ## Quick Start
 
-Create a notebook, run it with per-cell timing telemetry, inspect it in your terminal or `upterm`, or open the password-protected web workspace:
+Create a notebook, run it in parallel DAG waves with per-cell profiling, inspect inline charts and tables in your terminal, or open the live browser studio:
 
 ```bash
 upnote init explore.upnb
-upnote profile explore.upnb
-upnote repl explore.upnb --cmd ":dag"
-upnote serve explore.upnb --port 8888 --password "lab-secret"
+upnote run explore.upnb --save --profile
+upnote render explore.upnb --profile
+upnote serve explore.upnb --port 8888
 ```
 
-## Capabilities
+Protect remote or shared sessions with a password or static bearer token:
 
-- **Web Studio and Cell-by-Cell Console REPL**: Edit, add, and execute cells interactively in the browser (`upnote serve`) or terminal (`upnote repl`) with syntax highlighting, workspace file explorer, and an embedded console drawer.
-- **Password and Token Security**: Protect notebook execution, file browsing, and console endpoints with salted SHA-256 `--password` login cookies or `--token` bearer auth.
-- **Ecosystem Visualizers and `upterm` Bridge**: First-class MIME visualizers for `up.plot`, `up.data`, `up.num`, `up.audio`, `up.image`, and `up.ml` in both web HTML and `upterm` `OSC 7770`/`7771`/`7772` bidirectional inline views.
-- **Controllable and Custom Widgets**: Built-in sliders, dropdowns, toggles, and buttons plus `WidgetRegistry.defineWidget` for reusable custom controls.
-- **6 Ecosystem Gallery Notebooks**: Runnable examples under `examples/01..06_*.upnb` covering plotting, DataFrames, tensors, audio synthesis, image filters, and ML convergence.
+```bash
+upnote serve explore.upnb --port 8888 --password "team-secret"
+```
 
-## Peer Comparison and Benchmarks
+Convert between `.upnb` and Jupyter `.ipynb` in either direction, or export standalone HTML, Markdown, and `.up` scripts:
 
-See [docs/COMPARISON.md](./docs/COMPARISON.md) for the feature comparison against Jupyter Notebook and Marimo plus the isolated Google Cloud `n2-standard-8` benchmark suite (`benchmarks/run_n2.sh`).
+```bash
+upnote export explore.upnb --to html -o explore.html
+upnote export explore.upnb --to ipynb -o explore.ipynb
+upnote import explore.ipynb -o roundtrip.upnb
+```
+
+## Key Features
+
+- **Parallel Reactive Kernel & Caching**: Extracts cell symbols into a dependency DAG, detects cycles (`upnote check`), runs independent wave cells concurrently with `UpFlow`, and skips unchanged cells via SHA-256 fingerprinting.
+- **Per-Cell Profiling & Timeline**: Separates compile time, native execution time, CPU time, peak RSS, and allocation counts per cell across `upnote profile`, `upnote run --profile`, HTML exports, and the live webview profile tab.
+- **Live Interactive Webview (`uptrans`)**: `upnote serve` delivers a self-contained web workspace compiled from `.up` via `uptrans` with inline cell editing, reordering, reactive widgets, sortable `up.data` tables, `up.plot` SVG charts, inline audio/image/video playback, SSE event streaming, workspace file explorer, and an embedded REPL console.
+- **Terminal & `upterm` Visualizers**: Renders `up.plot` charts, `up.data` tables, images, audio waveforms, and profiling timelines directly in your terminal using `upterm` OSC 7770/7771/7772, Kitty Graphics, iTerm2 OSC 1337, Sixel, or Unicode Braille and box-drawing fallbacks.
+- **Bidirectional Jupyter `.ipynb` Support**: Import and export `nbformat` v4.5 notebooks while preserving code, Markdown, rich MIME outputs, and widget metadata.
+
+## Example Gallery
+
+| Notebook | Ecosystem Focus | Highlights |
+| --- | --- | --- |
+| [01_signal_explorer.upnb](./examples/01_signal_explorer.upnb) | `up.plot` | Damped harmonic curve, parallel energy wave, slider & select controls |
+| [02_data_analytics.upnb](./examples/02_data_analytics.upnb) | `up.data` | Regional revenue table with `range` band filter and checkbox toggle |
+| [03_tensor_lab.upnb](./examples/03_tensor_lab.upnb) | `up.num` | Parallel trace and Frobenius norm calculation with tensor summary card |
+| [04_audio_synth.upnb](./examples/04_audio_synth.upnb) | `up.audio` | Pure-`up` RIFF/WAV synthesis, playable `audio/wav`, waveform bars, trigger button |
+| [05_image_pipeline.upnb](./examples/05_image_pipeline.upnb) | `up.image` | Procedural RGBA8 PNG encoder, palette selector, inline raster preview |
+| [06_ml_training.upnb](./examples/06_ml_training.upnb) | `up.ml` | Learning rate & optimizer controls, loss curve SVG, epoch metrics table |
+
+Run any example directly:
+
+```bash
+upnote run examples/06_ml_training.upnb --render --profile
+```
+
+## Performance
+
+<p align="center">
+  <img src="./docs/assets/bench_dark.svg#gh-dark-mode-only" width="760" alt="upnote performance comparison" />
+  <img src="./docs/assets/bench_light.svg#gh-light-mode-only" width="760" alt="upnote performance comparison" />
+</p>
+
+Full methodology, hardware specifications, and raw measurements live in [benchmarks/README.md](./benchmarks/README.md).
 
 ## Documentation
 
 | Resource | Link |
 | --- | --- |
-| Live Website and Interactive Studio | [note.uplang.dev](https://note.uplang.dev) |
-| User Guide | [docs/GUIDE.md](./docs/GUIDE.md) |
-| Architecture and Extension Guide | [docs/EXTENSIONS.md](./docs/EXTENSIONS.md) |
-| Peer Comparison and Benchmarks | [docs/COMPARISON.md](./docs/COMPARISON.md) |
-| API Reference (100% Docstring Coverage) | [docs/REFERENCE.md](./docs/REFERENCE.md) |
+| Live Website & Interactive Playground | [note.uplang.dev](https://note.uplang.dev) |
+| Benchmarks & Reproduction Guide | [benchmarks/README.md](./benchmarks/README.md) |
+| API Reference (100% Coverage) | [docs/REFERENCE.md](./docs/REFERENCE.md) |
+| Ecosystem Packages | [up.data](https://github.com/KennethanCeyer/up.data), [up.plot](https://github.com/KennethanCeyer/up.plot), [up.image](https://github.com/KennethanCeyer/up.image), [up.audio](https://github.com/KennethanCeyer/up.audio), [up.ml](https://github.com/KennethanCeyer/up.ml) |
 
 ## License
 

@@ -1,15 +1,19 @@
-# upnote: Secure HTTP notebook server with live interactive web IDE, file explorer, embedded console, and REST API
+# upnote: Secure HTTP notebook server with uptrans-compiled live webview, SSE streaming, profiling, file explorer, console, and REST API
 
 import net
 import json
+import os
 import time
 import model
+import dag
+import profiler
 import kernel
 import export
 import auth
 import files
 import widgets
 import repl
+import webui_assets
 
 ## HTTP response tuple produced by the upnote request router.
 class NoteHttpResponse {
@@ -33,7 +37,7 @@ class NoteHttpResponse {
         this.body = body
     }
 
-    ## Attach an additional HTTP response header line (for example Set-Cookie).
+    ## Attach an additional HTTP response header line (for example Set-Cookie or Cache-Control).
     ##
     ## @param line Header line without trailing CRLF.
     ## @return This NoteHttpResponse for chaining.
@@ -50,12 +54,15 @@ class NoteHttpResponse {
     }
 }
 
-## Server runtime context holding the active Notebook, workspace root, auth policy, and widget registry.
+## Server runtime context holding the active Notebook, workspace root, auth policy, widget registry, and streaming event log.
 class NoteServerContext {
     nb: Notebook
     rootDir: str
     auth: AuthConfig
     widgets: WidgetRegistry
+    lastWallUs: int
+    eventSeq: int
+    eventLog: List<KernelEvent>
 
     ## Initialize a NoteServerContext.
     ##
@@ -67,140 +74,126 @@ class NoteServerContext {
         this.rootDir = rootDir
         this.auth = auth
         this.widgets = WidgetRegistry()
+        this.lastWallUs = 0
+        this.eventSeq = 0
+        this.eventLog = List<KernelEvent>()
+    }
+
+    ## Append kernel execution events into the bounded server SSE stream ring buffer.
+    ##
+    ## @param evs List of KernelEvent items from a kernel run.
+    func recordEvents(evs: List<KernelEvent>) -> nil {
+        for i in range(len(evs)) {
+            this.eventSeq += 1
+            e = evs[i]
+            this.eventLog.push(KernelEvent(this.eventSeq, e.kind, e.cellId, e.waveIndex, e.durationUs, e.detail))
+        }
+        if len(this.eventLog) > 120 {
+            trimmed = List<KernelEvent>()
+            start = len(this.eventLog) - 120
+            for i in range(start, len(this.eventLog)) {
+                trimmed.push(this.eventLog[i])
+            }
+            this.eventLog = trimmed
+        }
     }
 }
 
-## Build the live interactive flat-monochrome Notebook Studio web UI served at "/".
+## Serialize a list of KernelEvent items into a JSON array string.
+##
+## @param evs List of KernelEvent records.
+## @return JSON array string.
+func eventsToJsonArray(evs: List<KernelEvent>) -> str {
+    sb = StrBuf()
+    sb.append("[")
+    for i in range(len(evs)) {
+        if i > 0 { sb.append(",") }
+        sb.append(evs[i].toJson())
+    }
+    sb.append("]")
+    return sb.str()
+}
+
+## Build the HTML shell for the uptrans-compiled live interactive Notebook Studio webview served at "/".
 ##
 ## @param ctx Active NoteServerContext.
-## @return Complete interactive HTML/CSS/JS web workspace document.
+## @return Complete HTML shell loading /assets/upnote-app.js and /assets/upnote-app.css.
 func renderLiveNotebookAppHtml(ctx: NoteServerContext) -> str {
-    locked = "false"
-    if ctx.auth.enabled { locked = "true" }
     return """<!doctype html>
 <html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
 <title>""" + noteHtmlEscape(ctx.nb.title) + """ | upnote</title>
-<style>
-  :root { --bg:#000000; --surf:#0c0c0e; --surf2:#141418; --fg:#ffffff; --muted:#8e8e93; --border:#26262a; }
-  [data-theme="light"] { --bg:#ffffff; --surf:#fafafa; --surf2:#f2f2f5; --fg:#101216; --muted:#6e6e73; --border:#e4e4e7; }
-  * { box-sizing:border-box; }
-  body { margin:0; background:var(--bg); color:var(--fg); font-family:'Gilroy','Plus Jakarta Sans','Pretendard',system-ui,sans-serif; height:100vh; display:flex; flex-direction:column; }
-  .topbar { height:48px; padding:0 16px; border-bottom:1px solid var(--border); display:flex; align-items:center; justify-content:space-between; gap:12px; }
-  .shell { flex:1; display:grid; grid-template-columns:240px 1fr; min-height:0; }
-  .sidebar { border-right:1px solid var(--border); padding:12px; overflow-y:auto; background:var(--surf); }
-  .main { display:flex; flex-direction:column; min-height:0; }
-  .cells { flex:1; overflow-y:auto; padding:20px 28px; }
-  .console { height:180px; border-top:1px solid var(--border); background:var(--surf); display:flex; flex-direction:column; }
-  .console-out { flex:1; overflow-y:auto; padding:8px 14px; font-family:'Roboto Mono',monospace; font-size:12px; margin:0; white-space:pre-wrap; }
-  .console-in { display:flex; border-top:1px solid var(--border); }
-  .console-in input { flex:1; background:transparent; border:none; color:var(--fg); padding:8px 12px; font-family:'Roboto Mono',monospace; font-size:12px; outline:none; }
-  .cell { background:var(--surf); border:1px solid var(--border); border-radius:8px; padding:14px; margin-bottom:14px; }
-  .cell-hdr { display:flex; justify-content:space-between; align-items:center; font-family:'Roboto Mono',monospace; font-size:11px; color:var(--muted); margin-bottom:8px; }
-  textarea { width:100%; min-height:76px; background:var(--surf2); color:var(--fg); border:1px solid var(--border); border-radius:6px; padding:10px; font-family:'Roboto Mono',monospace; font-size:13px; resize:vertical; }
-  .btn { background:transparent; color:var(--fg); border:1px solid var(--border); border-radius:6px; padding:5px 10px; font-family:'Roboto Mono',monospace; font-size:11px; cursor:pointer; }
-  .btn-primary { background:var(--fg); color:var(--bg); border-color:var(--fg); }
-  .file-row { padding:5px 8px; border-radius:6px; font-family:'Roboto Mono',monospace; font-size:12px; cursor:pointer; color:var(--muted); }
-  .file-row:hover { background:var(--surf2); color:var(--fg); }
-  .gate { position:fixed; inset:0; background:var(--bg); display:none; place-items:center; z-index:50; }
-  .gate-card { width:min(360px,90vw); background:var(--surf); border:1px solid var(--border); border-radius:10px; padding:24px; display:flex; flex-direction:column; gap:12px; }
-  .gate-card input { background:var(--surf2); color:var(--fg); border:1px solid var(--border); border-radius:6px; padding:10px; font-size:14px; }
-</style>
+<link rel="stylesheet" href="/assets/upnote-app.css" />
 </head>
 <body>
 <div class="gate" id="authGate">
   <div class="gate-card">
     <strong style="font-size:16px">upnote Workspace Lock</strong>
     <div style="font-size:12px;color:var(--muted)">Enter workspace password to unlock notebook execution and console access.</div>
-    <input type="password" id="pwInput" placeholder="Password" />
-    <button class="btn btn-primary" onclick="doLogin()">Unlock</button>
-    <div id="authErr" style="font-size:12px;color:#c9756b"></div>
+    <input type="password" id="pwInput" placeholder="Password" onkeydown="if(event.key==='Enter')window.upnoteDoLogin()" />
+    <button class="btn btn-primary" onclick="window.upnoteDoLogin()">Unlock</button>
+    <div id="authErr" style="font-size:12px;color:var(--err)"></div>
   </div>
 </div>
 <header class="topbar">
-  <div style="display:flex;align-items:center;gap:12px">
+  <div class="brand">
     <strong>upnote</strong>
     <span style="color:var(--muted);font-size:12px" id="nbTitle">""" + noteHtmlEscape(ctx.nb.title) + """</span>
+    <span class="status-pill" id="statusMsg">Connecting...</span>
   </div>
-  <div style="display:flex;gap:8px">
-    <button class="btn" onclick="addCell('code')">+ Code Cell</button>
-    <button class="btn" onclick="addCell('markdown')">+ Markdown</button>
-    <button class="btn btn-primary" onclick="runAll()">Run All</button>
-    <button class="btn" onclick="document.documentElement.dataset.theme=document.documentElement.dataset.theme==='dark'?'light':'dark'">Theme</button>
+  <div class="toolbar">
+    <button class="btn btn-primary" id="tab-cells" onclick="window.upnoteSwitchTab('cells')">Notebook</button>
+    <button class="btn" id="tab-profile" onclick="window.upnoteSwitchTab('profile')">Profile</button>
+    <button class="btn" id="tab-dag" onclick="window.upnoteSwitchTab('dag')">DAG</button>
+    <button class="btn" onclick="window.upnoteAddCell('code')">+ Code</button>
+    <button class="btn" onclick="window.upnoteAddCell('markdown')">+ Markdown</button>
+    <button class="btn" onclick="window.upnoteAddCell('control')">+ Control</button>
+    <button class="btn btn-primary" onclick="window.upnoteRunAll(false)">Run All</button>
+    <button class="btn" onclick="window.upnoteRunAll(true)">Fresh Run</button>
+    <a class="btn" href="/api/export/html" target="_blank">HTML</a>
+    <a class="btn" href="/api/export/ipynb" target="_blank">.ipynb</a>
+    <button class="btn" onclick="window.upnoteToggleTheme()">Theme</button>
   </div>
 </header>
 <div class="shell">
   <aside class="sidebar">
-    <div style="font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:0.06em;margin-bottom:8px">Files</div>
-    <div id="fileList"></div>
+    <div>
+      <div class="side-hdr">Workspace Files</div>
+      <div id="fileList"></div>
+    </div>
+    <div>
+      <div class="side-hdr">Live Stream (SSE)</div>
+      <div class="stream-feed" id="streamFeed"></div>
+    </div>
   </aside>
   <main class="main">
-    <section class="cells" id="cellList"></section>
+    <div class="workspace-scroll">
+      <section id="cellList"></section>
+      <section id="profilePanel" style="display:none"></section>
+      <section id="dagPanel" style="display:none"></section>
+    </div>
     <section class="console">
-      <pre class="console-out" id="consoleOut">upnote console ready. Type :help or a shell command.</pre>
+      <pre class="console-out" id="consoleOut">upnote live kernel ready (uptrans webview). Type :help, :profile, :dag, :cells, :ls, or up code.</pre>
       <div class="console-in">
-        <input id="consoleIn" placeholder="upnote> :dag | :cells | :ls | echo hello" onkeydown="if(event.key==='Enter')runConsole()" />
-        <button class="btn" style="border:none;border-left:1px solid var(--border);border-radius:0" onclick="runConsole()">Run</button>
+        <input id="consoleIn" placeholder="upnote> :dag | :profile | :cells | :widget var val | :ls" onkeydown="if(event.key==='Enter')window.upnoteRunConsole()" />
+        <button class="btn" style="border:none;border-left:1px solid var(--border);border-radius:0" onclick="window.upnoteRunConsole()">Run</button>
       </div>
     </section>
   </main>
 </div>
-<script>
-const AUTH_REQUIRED = """ + locked + """;
-async function api(url, opts) {
-  const r = await fetch(url, Object.assign({ headers: { 'Content-Type': 'application/json' } }, opts || {}));
-  if (r.status === 401) { document.getElementById('authGate').style.display = 'grid'; throw new Error('unauthorized'); }
-  return r.json();
-}
-async function doLogin() {
-  const pw = document.getElementById('pwInput').value;
-  const r = await fetch('/api/login', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({password:pw}) });
-  if (r.ok) { document.getElementById('authGate').style.display = 'none'; refreshAll(); }
-  else { document.getElementById('authErr').textContent = 'Invalid password'; }
-}
-async function refreshFiles() {
-  const data = await api('/api/files');
-  const el = document.getElementById('fileList');
-  el.innerHTML = (data.entries || []).map(e => '<div class="file-row">' + (e.isDir ? '[dir] ' : '') + e.name + '</div>').join('');
-}
-async function refreshNotebook() {
-  const nb = await api('/api/notebook');
-  document.getElementById('nbTitle').textContent = nb.title || 'Notebook';
-  const el = document.getElementById('cellList');
-  el.innerHTML = (nb.cells || []).map(c => {
-    const outs = (c.outputs || []).map(o => '<pre style="margin-top:8px;font-size:12px">' + (o.data || '').replace(/</g,'&lt;') + '</pre>').join('');
-    return '<div class="cell"><div class="cell-hdr"><span>[' + c.id + '] ' + c.kind + '</span><span>' + c.status + ' ' + (c.durationMs||0) + 'ms</span></div>' +
-      '<textarea onchange="updateCell(\\'' + c.id + '\\', this.value)">' + (c.source || '').replace(/</g,'&lt;') + '</textarea>' + outs + '</div>';
-  }).join('');
-}
-async function addCell(kind) { await api('/api/cell/add', { method:'POST', body:JSON.stringify({ kind, source: kind === 'code' ? 'print("cell ready")' : '## Note' }) }); refreshNotebook(); }
-async function updateCell(id, source) { await api('/api/cell/update', { method:'POST', body:JSON.stringify({ id, source }) }); }
-async function runAll() { await api('/api/run', { method:'POST', body:'{}' }); refreshNotebook(); }
-async function runConsole() {
-  const inp = document.getElementById('consoleIn');
-  const cmd = inp.value.trim();
-  if (!cmd) return;
-  inp.value = '';
-  const res = await api('/api/console', { method:'POST', body:JSON.stringify({ command: cmd }) });
-  const out = document.getElementById('consoleOut');
-  out.textContent += '\\nupnote> ' + cmd + '\\n' + (res.output || '');
-  out.scrollTop = out.scrollHeight;
-}
-function refreshAll() { refreshFiles().catch(()=>{}); refreshNotebook().catch(()=>{}); }
-refreshAll();
-</script>
+<script src="/assets/upnote-app.js"></script>
 </body>
 </html>
 """
 }
 
-## Route an incoming HTTP request with authentication, file explorer, cell CRUD, console REPL, and widget controls.
+## Route an incoming HTTP request with authentication, uptrans live webview assets, SSE stream, profiling, DAG, file explorer, cell CRUD, console REPL, and reactive widgets.
 ##
 ## @param ctx Active NoteServerContext.
 ## @param method HTTP verb ("GET" or "POST").
-## @param reqPath Request path (for example "/", "/api/notebook", "/api/files", "/api/console").
+## @param reqPath Request path (for example "/", "/assets/upnote-app.js", "/api/notebook", "/api/profile", "/api/events").
 ## @param rawHeaders Raw HTTP header block for bearer/cookie extraction.
 ## @param body Request body string.
 ## @return NoteHttpResponse ready to serialize.
@@ -208,10 +201,18 @@ func routeNoteContext(ctx: NoteServerContext, method: str, reqPath: str, rawHead
     if method == "GET" && reqPath == "/api/health" {
         authFlag = "false"
         if ctx.auth.enabled { authFlag = "true" }
-        return NoteHttpResponse(200, "OK", "application/json", "{\"ok\":true,\"service\":\"upnote\",\"auth\":" + authFlag + ",\"cells\":" + str(len(ctx.nb.cells)) + "}")
+        return NoteHttpResponse(200, "OK", "application/json", "{\"ok\":true,\"service\":\"upnote\",\"version\":\"0.2.0\",\"auth\":" + authFlag + ",\"cells\":" + str(len(ctx.nb.cells)) + ",\"cpus\":" + str(os.cpuCount()) + ",\"rssBytes\":" + str(os.rssBytes()) + "}")
     }
     if method == "GET" && reqPath == "/" {
         return NoteHttpResponse(200, "OK", "text/html; charset=utf-8", renderLiveNotebookAppHtml(ctx))
+    }
+    if method == "GET" && reqPath == "/assets/upnote-app.js" {
+        return NoteHttpResponse(200, "OK", "application/javascript; charset=utf-8", liveWebUiJs())
+            .withHeader("Cache-Control: no-cache")
+    }
+    if method == "GET" && reqPath == "/assets/upnote-app.css" {
+        return NoteHttpResponse(200, "OK", "text/css; charset=utf-8", liveWebUiCss())
+            .withHeader("Cache-Control: no-cache")
     }
     if method == "POST" && reqPath == "/api/login" {
         doc = json.parse(body)
@@ -232,7 +233,7 @@ func routeNoteContext(ctx: NoteServerContext, method: str, reqPath: str, rawHead
             .withHeader("Set-Cookie: upnote_session=; Max-Age=0; Path=/")
     }
 
-    # Enforce authentication on all remaining notebook, file, and console endpoints
+    # Enforce authentication on all remaining notebook, profiling, file, and console endpoints
     if ctx.auth.enabled {
         tok = extractAuthToken(rawHeaders)
         if !ctx.auth.isAuthorized(tok) {
@@ -243,11 +244,56 @@ func routeNoteContext(ctx: NoteServerContext, method: str, reqPath: str, rawHead
     if method == "GET" && reqPath == "/api/notebook" {
         return NoteHttpResponse(200, "OK", "application/json", ctx.nb.toUpnbJson())
     }
+    if method == "GET" && reqPath == "/api/dag" {
+        plan = buildNotebookDag(ctx.nb)
+        return NoteHttpResponse(200, "OK", "application/json", dagToJson(ctx.nb, plan))
+    }
+    if method == "GET" && reqPath == "/api/profile" {
+        plan = buildNotebookDag(ctx.nb)
+        prof = buildNotebookProfile(ctx.nb, plan, ctx.lastWallUs)
+        return NoteHttpResponse(200, "OK", "application/json", profileToJson(prof))
+    }
+    if method == "GET" && (reqPath == "/api/events" || reqPath.startsWith("/api/events?")) {
+        sinceSeq = 0
+        sIdx = reqPath.indexOf("since=")
+        if sIdx >= 0 {
+            sinceSeq = reqPath.slice(sIdx + 6, len(reqPath)).toInt()
+        }
+        sb = StrBuf()
+        sb.append("retry: 1500\n")
+        for i in range(len(ctx.eventLog)) {
+            ev = ctx.eventLog[i]
+            if ev.seq > sinceSeq {
+                sb.append("id: " + str(ev.seq) + "\ndata: " + ev.toJson() + "\n\n")
+            }
+        }
+        return NoteHttpResponse(200, "OK", "text/event-stream; charset=utf-8", sb.str())
+            .withHeader("Cache-Control: no-cache")
+    }
     if method == "GET" && reqPath == "/api/export/html" {
         return NoteHttpResponse(200, "OK", "text/html; charset=utf-8", exportHtml(ctx.nb))
     }
+    if method == "GET" && reqPath == "/api/export/md" {
+        return NoteHttpResponse(200, "OK", "text/markdown; charset=utf-8", exportMarkdown(ctx.nb))
+    }
+    if method == "GET" && reqPath == "/api/export/up" {
+        return NoteHttpResponse(200, "OK", "text/plain; charset=utf-8", exportUpScript(ctx.nb))
+    }
     if method == "GET" && reqPath == "/api/export/ipynb" {
         return NoteHttpResponse(200, "OK", "application/json", ctx.nb.toIpynbJson())
+    }
+    if method == "GET" && reqPath == "/api/export/upnb" {
+        return NoteHttpResponse(200, "OK", "application/json", ctx.nb.toUpnbJson())
+    }
+    if method == "POST" && reqPath == "/api/import/ipynb" {
+        try {
+            imported = parseIpynbJson(body)
+            ctx.nb = imported
+            ctx.lastWallUs = 0
+            return NoteHttpResponse(200, "OK", "application/json", "{\"ok\":true,\"cells\":" + str(len(ctx.nb.cells)) + ",\"title\":\"" + noteJsonEscape(ctx.nb.title) + "\"}")
+        } catch e {
+            return NoteHttpResponse(400, "Bad Request", "application/json", "{\"error\":\"invalid ipynb payload\"}")
+        }
     }
     if method == "GET" && (reqPath == "/api/files" || reqPath.startsWith("/api/files?")) {
         rel = ""
@@ -279,9 +325,23 @@ func routeNoteContext(ctx: NoteServerContext, method: str, reqPath: str, rawHead
         kind = "" + doc.get("kind").asStr()
         src = ""
         if doc.has("source") { src = "" + doc.get("source").asStr() }
-        cid = "c" + str(len(ctx.nb.cells) + 1)
-        if kind == "markdown" { _ = ctx.nb.addCell(Cell(cid, "markdown", src)) }
-        else { _ = ctx.nb.addCell(Cell(cid, "code", src)) }
+        cid = ctx.nb.nextCellId()
+        cell = Cell(cid, "code", src)
+        if kind == "markdown" {
+            cell = Cell(cid, "markdown", src)
+        } else if kind == "control" {
+            cell = Cell(cid, "control", src)
+            if doc.has("widget") && doc.get("widget").kind() == "object" {
+                _ = cell.withWidget(parseWidgetJson(doc.get("widget")))
+            } else {
+                _ = cell.withWidget(sliderWidget("param", "Parameter", 0.0, 10.0, 0.5, 5.0))
+            }
+        }
+        if doc.has("index") && doc.get("index").kind() == "int" {
+            _ = ctx.nb.insertCell(doc.get("index").asInt(), cell)
+        } else {
+            _ = ctx.nb.addCell(cell)
+        }
         return NoteHttpResponse(200, "OK", "application/json", "{\"ok\":true,\"id\":\"" + cid + "\"}")
     }
     if method == "POST" && reqPath == "/api/cell/update" {
@@ -291,29 +351,78 @@ func routeNoteContext(ctx: NoteServerContext, method: str, reqPath: str, rawHead
         }
         cid = "" + doc.get("id").asStr()
         src = "" + doc.get("source").asStr()
-        for i in range(len(ctx.nb.cells)) {
-            if ctx.nb.cells[i].id == cid {
-                ctx.nb.cells[i].source = src
-                return NoteHttpResponse(200, "OK", "application/json", "{\"ok\":true}")
-            }
+        if ctx.nb.updateCellSource(cid, src) {
+            return NoteHttpResponse(200, "OK", "application/json", "{\"ok\":true}")
         }
         return NoteHttpResponse(404, "Not Found", "application/json", "{\"error\":\"cell not found\"}")
     }
+    if method == "POST" && reqPath == "/api/cell/delete" {
+        doc = json.parse(body)
+        if !doc.isValid() || !doc.has("id") {
+            return NoteHttpResponse(400, "Bad Request", "application/json", "{\"error\":\"id required\"}")
+        }
+        if ctx.nb.removeCell("" + doc.get("id").asStr()) {
+            return NoteHttpResponse(200, "OK", "application/json", "{\"ok\":true}")
+        }
+        return NoteHttpResponse(404, "Not Found", "application/json", "{\"error\":\"cell not found\"}")
+    }
+    if method == "POST" && reqPath == "/api/cell/move" {
+        doc = json.parse(body)
+        if !doc.isValid() || !doc.has("id") || !doc.has("targetIdx") {
+            return NoteHttpResponse(400, "Bad Request", "application/json", "{\"error\":\"id and targetIdx required\"}")
+        }
+        if ctx.nb.moveCell("" + doc.get("id").asStr(), doc.get("targetIdx").asInt()) {
+            return NoteHttpResponse(200, "OK", "application/json", "{\"ok\":true}")
+        }
+        return NoteHttpResponse(404, "Not Found", "application/json", "{\"error\":\"cell not found\"}")
+    }
+    if method == "POST" && reqPath == "/api/cell/run" {
+        doc = json.parse(body)
+        if !doc.isValid() || !doc.has("id") {
+            return NoteHttpResponse(400, "Bad Request", "application/json", "{\"error\":\"id required\"}")
+        }
+        cid = "" + doc.get("id").asStr()
+        if ctx.nb.findCell(cid) < 0 {
+            return NoteHttpResponse(404, "Not Found", "application/json", "{\"error\":\"cell not found\"}")
+        }
+        isReactive = true
+        if doc.has("reactive") && doc.get("reactive").kind() == "bool" {
+            isReactive = doc.get("reactive").asBool()
+        }
+        summ = runSingleCell(ctx.nb, cid)
+        if isReactive { summ = runReactiveFromCell(ctx.nb, cid) }
+        ctx.lastWallUs = summ.totalWallUs
+        ctx.recordEvents(summ.events)
+        return NoteHttpResponse(200, "OK", "application/json", "{\"ok\":true,\"executed\":" + str(summ.cellsExecuted) + ",\"cached\":" + str(summ.cellsCached) + ",\"failed\":" + str(summ.cellsFailed) + ",\"wallUs\":" + str(summ.totalWallUs) + ",\"durationMs\":" + str(summ.totalDurationMs) + ",\"events\":" + eventsToJsonArray(summ.events) + "}")
+    }
     if method == "POST" && reqPath == "/api/run" {
+        force = false
+        if len(body.trim()) > 0 {
+            doc = json.parse(body)
+            if doc.isValid() && doc.has("force") && doc.get("force").kind() == "bool" {
+                force = doc.get("force").asBool()
+            }
+        }
         summ = runNotebook(ctx.nb)
-        return NoteHttpResponse(200, "OK", "application/json", "{\"ok\":true,\"executed\":" + str(summ.cellsExecuted) + ",\"failed\":" + str(summ.cellsFailed) + ",\"durationMs\":" + str(summ.totalDurationMs) + ",\"notebook\":" + ctx.nb.toUpnbJson() + "}")
+        if force { summ = runNotebookFresh(ctx.nb) }
+        ctx.lastWallUs = summ.totalWallUs
+        ctx.recordEvents(summ.events)
+        return NoteHttpResponse(200, "OK", "application/json", "{\"ok\":true,\"executed\":" + str(summ.cellsExecuted) + ",\"cached\":" + str(summ.cellsCached) + ",\"failed\":" + str(summ.cellsFailed) + ",\"wallUs\":" + str(summ.totalWallUs) + ",\"durationMs\":" + str(summ.totalDurationMs) + ",\"speedup\":" + formatFloat(summ.parallelSpeedup, 2) + ",\"peakRssBytes\":" + str(summ.peakRssBytes) + ",\"events\":" + eventsToJsonArray(summ.events) + ",\"notebook\":" + ctx.nb.toUpnbJson() + "}")
     }
     if method == "POST" && reqPath == "/api/widget" {
         doc = json.parse(body)
         if !doc.isValid() || !doc.has("varName") || !doc.has("value") {
             return NoteHttpResponse(400, "Bad Request", "application/json", "{\"error\":\"expected varName and value\"}")
         }
-        updated = ctx.nb.setWidgetValue(doc.get("varName").asStr(), doc.get("value").asStr())
-        if !updated {
+        vn = "" + doc.get("varName").asStr()
+        vv = "" + doc.get("value").asStr()
+        if ctx.nb.findWidgetCell(vn) < 0 {
             return NoteHttpResponse(404, "Not Found", "application/json", "{\"error\":\"widget not found\"}")
         }
-        summ = runNotebook(ctx.nb)
-        return NoteHttpResponse(200, "OK", "application/json", "{\"ok\":true,\"executed\":" + str(summ.cellsExecuted) + ",\"durationMs\":" + str(summ.totalDurationMs) + "}")
+        summ = runReactiveWidget(ctx.nb, vn, vv)
+        ctx.lastWallUs = summ.totalWallUs
+        ctx.recordEvents(summ.events)
+        return NoteHttpResponse(200, "OK", "application/json", "{\"ok\":true,\"executed\":" + str(summ.cellsExecuted) + ",\"cached\":" + str(summ.cellsCached) + ",\"wallUs\":" + str(summ.totalWallUs) + ",\"durationMs\":" + str(summ.totalDurationMs) + ",\"events\":" + eventsToJsonArray(summ.events) + "}")
     }
     if method == "POST" && reqPath == "/api/console" {
         doc = json.parse(body)
@@ -392,7 +501,7 @@ func serveNotebookSecure(nb: Notebook, rootDir: str, port: int, password: str, t
             raw = ""
             waits = 0
             while len(raw) == 0 && waits < 100 {
-                raw = net.readFd(cfd, 16384)
+                raw = net.readFd(cfd, 32768)
                 if len(raw) == 0 {
                     time.sleepMs(2)
                     waits += 1

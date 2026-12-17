@@ -47,14 +47,26 @@ const MODULE_META = [
   {
     "id": "profiler",
     "file": "profiler.up",
-    "title": "Execution Profiler",
-    "summary": "Per-cell timing, CPU, and RSS telemetry collection and formatting."
+    "title": "Execution Profiler & Timeline",
+    "summary": "Per-cell wall, compile, exec, CPU, peak RSS, and allocation telemetry with parallel speedup analysis and Gantt timelines."
+  },
+  {
+    "id": "terminal",
+    "file": "terminal.up",
+    "title": "Terminal & upterm Visualizers",
+    "summary": "Inline Kitty, iTerm2/OSC 1337, Sixel, upterm OSC 7770/7771, Unicode Braille charts, audio waveforms, and box-drawing tables."
   },
   {
     "id": "export",
     "file": "export.up",
     "title": "Notebook Exporters",
-    "summary": "Standalone Light/Dark HTML, GitHub Markdown, runnable .up scripts, and upterm/terminal rendering."
+    "summary": "Standalone Light/Dark HTML with profiling panel, GitHub Markdown, runnable .up scripts, and upterm/terminal rendering."
+  },
+  {
+    "id": "webui_assets",
+    "file": "webui_assets.up",
+    "title": "Live Webview Assets (uptrans)",
+    "summary": "Embedded JavaScript and CSS assets compiled from webui/src/app.up via uptrans for self-contained live notebook serving."
   },
   {
     "id": "auth",

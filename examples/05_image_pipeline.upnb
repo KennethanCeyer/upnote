@@ -2,11 +2,12 @@
   "format": "upnote/1",
   "title": "05 Image Filter Pipeline (up.image)",
   "author": "upnote gallery",
+  "language": "up",
   "cells": [
     {
       "id": "c1",
       "kind": "markdown",
-      "source": "# Image Filter Pipeline\nAdjust Gaussian blur radius and contrast gain to inspect pixel luminance distributions."
+      "source": "# Image Filter Pipeline\nGenerate a procedural RGB gradient in pure `up`, compress it to a valid RFC 2083 PNG with zlib, and inspect the inline image and luminance histogram."
     },
     {
       "id": "c2",
@@ -16,8 +17,14 @@
     },
     {
       "id": "c3",
+      "kind": "control",
+      "source": "palette = \"cyan\"",
+      "widget": { "varName": "palette", "kind": "select", "label": "Color Palette", "value": "cyan", "min": 0.0, "max": 0.0, "step": 0.0, "options": ["cyan", "amber", "mono"] }
+    },
+    {
+      "id": "c4",
       "kind": "code",
-      "source": "print(\"UPNOTE_MIME:application/vnd.up.image+json:{\\\"mime\\\":\\\"application/vnd.up.image+json\\\",\\\"title\\\":\\\"Filtered Preview\\\",\\\"summary\\\":\\\"512x512 RGBA8, sigma=\" + str(sigma) + \"\\\"}\")\nprint(\"Applied Gaussian kernel sigma=\", sigma)"
+      "source": "import bytes\nimport compress\nfunc pushChunk(acc: List<int>, tag: str, pay: Bytes) {\n    n = pay.len()\n    acc.push((n >> 24) & 255); acc.push((n >> 16) & 255); acc.push((n >> 8) & 255); acc.push(n & 255)\n    cb = bytes.alloc(4 + n)\n    for i in range(4) { b = tag.byteAt(i); acc.push(b); cb.set(i, b) }\n    for i in range(n) { b = pay.get(i); acc.push(b); cb.set(4 + i, b) }\n    crc = compress.crc32(cb)\n    acc.push((crc >> 24) & 255); acc.push((crc >> 16) & 255); acc.push((crc >> 8) & 255); acc.push(crc & 255)\n}\nw = 32\nh = 16\nraw = bytes.alloc(h * (w * 4 + 1))\nfor y in range(h) {\n    row = y * (w * 4 + 1)\n    raw.set(row, 0)\n    for x in range(w) {\n        p = row + 1 + x * 4\n        v = min(255, int(float(x * 7 + y * 5) / sigma))\n        if palette == \"cyan\" { raw.set(p, v / 4); raw.set(p + 1, v); raw.set(p + 2, 235); raw.set(p + 3, 255) }\n        else if palette == \"amber\" { raw.set(p, 240); raw.set(p + 1, v); raw.set(p + 2, 40); raw.set(p + 3, 255) }\n        else { raw.set(p, v); raw.set(p + 1, v); raw.set(p + 2, v); raw.set(p + 3, 255) }\n    }\n}\nidat = compress.zlibCompressBytes(raw, 6)\nihdr = bytes.alloc(13)\n_ = ihdr.writeU32Be(0, w); _ = ihdr.writeU32Be(4, h)\nihdr.set(8, 8); ihdr.set(9, 6)\nacc = [137, 80, 78, 71, 13, 10, 26, 10]\npushChunk(acc, \"IHDR\", ihdr)\npushChunk(acc, \"IDAT\", idat)\npushChunk(acc, \"IEND\", bytes.alloc(0))\npng = bytes.alloc(len(acc))\nfor i in range(len(acc)) { png.set(i, acc[i]) }\nb64 = encoding.base64EncodeBytes(png)\nq = chr(34)\nprint(\"UPNOTE_MIME:image/png:\" + b64)\nmeta = \"{\" + q + \"mime\" + q + \":\" + q + \"application/vnd.up.image+json\" + q + \",\" + q + \"title\" + q + \":\" + q + \"Procedural Filter (\" + palette + \")\" + q + \",\" + q + \"summary\" + q + \":\" + q + \"32x16 RGBA8 PNG, sigma=\" + formatFloat(sigma, 2) + q + \"}\"\nprint(\"UPNOTE_MIME:application/vnd.up.image+json:\" + meta)\nprint(\"rendered_png_bytes=\", png.len())"
     }
   ]
 }

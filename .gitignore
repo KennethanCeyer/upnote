@@ -8,6 +8,6 @@ upnote
 *.ll
 *.cov
 /tmp/
--e 
+webui/dist/
 __pycache__/
 *.pyc

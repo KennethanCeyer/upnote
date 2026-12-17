@@ -331,6 +331,9 @@ func kernelExecWorker(upBin: str, srcPath: str, binPath: str, outPath: str) -> s
         return str(buildRc) + "|" + str(compileUs) + "|0|" + str(compileUs)
     }
     runCmd = "\"" + binPath + "\" > \"" + outPath + "\" 2>&1"
+    if os.platform() == "windows" {
+        runCmd = "call \"" + binPath + "\" > \"" + outPath + "\" 2>&1"
+    }
     runRc = process.exec(runCmd)
     t2 = time.nowUs()
     execWallUs = t2 - t1

@@ -222,10 +222,11 @@ func profileToJson(prof: NotebookProfile) -> str {
 ## @param ansi Enable ANSI escape styling when true, plain text when false.
 ## @return Multi-line profiling timeline report.
 func renderProfileTimeline(prof: NotebookProfile, ansi: bool) -> str {
+    esc = chr(27)
     sb = StrBuf()
     hdr = "Profile Timeline: " + prof.title
     if ansi {
-        sb.append("\u001b[1m" + hdr + "\u001b[0m\n")
+        sb.append(esc + "[1m" + hdr + esc + "[0m\n")
     } else {
         sb.append(hdr + "\n")
     }
@@ -261,7 +262,7 @@ func renderProfileTimeline(prof: NotebookProfile, ansi: bool) -> str {
         execCols = totalCols - compCols
         barStr = profRepeat("▓", compCols) + profRepeat("█", execCols) + profRepeat(" ", barWidth - totalCols)
         if ansi {
-            barStr = "\u001b[36m" + profRepeat("▓", compCols) + "\u001b[32m" + profRepeat("█", execCols) + "\u001b[0m" + profRepeat(" ", barWidth - totalCols)
+            barStr = esc + "[36m" + profRepeat("▓", compCols) + esc + "[32m" + profRepeat("█", execCols) + esc + "[0m" + profRepeat(" ", barWidth - totalCols)
         }
         sb.append("  " + tag + "[" + barStr + "] wall=" + profPadRight(formatDurationUs(c.wallUs), 9) + " cmp=" + profPadRight(formatDurationUs(c.compileUs), 8) + " exe=" + profPadRight(formatDurationUs(c.execUs), 8) + " rss=" + formatMemoryBytes(c.peakRssBytes) + "\n")
     }

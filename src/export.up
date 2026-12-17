@@ -2,8 +2,11 @@
 
 import os
 import model
+import dag
+import profiler
 import widgets
 import visualizers
+import terminal
 
 ## Escape HTML special characters for safe DOM injection.
 ##
@@ -72,7 +75,9 @@ func exportHtml(nb: Notebook) -> str {
         }
         sb.append("</section>\n")
     }
-    sb.append("</div>\n</body>\n</html>\n")
+    plan = buildNotebookDag(nb)
+    prof = buildNotebookProfile(nb, plan, 0)
+    sb.append("<section class=\"cell\" id=\"profile-panel\">\n<div class=\"meta\"><span>Execution Profile &amp; Wave Timeline</span><span>wall " + formatDurationUs(prof.totalWallUs) + " &middot; speedup " + formatFloat(prof.parallelSpeedup, 2) + "x &middot; peak RSS " + formatMemoryBytes(prof.peakRssBytes) + "</span></div>\n<pre>" + noteHtmlEscape(renderProfileTimeline(prof, false)) + "</pre>\n</section>\n</div>\n</body>\n</html>\n")
     return sb.str()
 }
 
@@ -135,50 +140,11 @@ func exportUpScript(nb: Notebook) -> str {
     return sb.str()
 }
 
-## Render a Notebook for terminal or upterm display with syntax highlighting and OSC 7770/7771 rich bridges.
+## Render a Notebook for terminal or upterm display with syntax highlighting, inline visualizers, and OSC 7770/7771 bridges.
 ##
 ## @param nb Notebook to render.
 ## @param ansi Enable ANSI syntax highlighting when true, plain text when false.
 ## @return Multi-line terminal representation.
 func renderTerminalNotebook(nb: Notebook, ansi: bool) -> str {
-    esc = chr(27)
-    isUpterm = os.env("TERM_PROGRAM") == "upterm"
-    sb = StrBuf()
-    if ansi {
-        sb.append(esc + "[1;36m" + nb.title + esc + "[0m (" + str(len(nb.cells)) + " cells)\n")
-    } else {
-        sb.append(nb.title + " (" + str(len(nb.cells)) + " cells)\n")
-    }
-    sb.append("────────────────────────────────────────────────────────────\n")
-    for i in range(len(nb.cells)) {
-        c = nb.cells[i]
-        hdr = "[" + c.id + ":" + c.kind + "] status=" + c.status + " (" + str(c.durationMs) + "ms)"
-        if ansi {
-            sb.append(esc + "[90m" + hdr + esc + "[0m\n")
-        } else {
-            sb.append(hdr + "\n")
-        }
-        if c.kind == "control" && c.hasWidget {
-            sb.append("  control " + c.widget.label + " (" + c.widget.varName + " = " + c.widget.value + ")\n")
-            if isUpterm {
-                sb.append(encodeUptermWidgetOsc(c.id, c.widget) + "\n")
-            }
-        } else if c.kind == "code" {
-            sb.append(highlightUpAnsi(c.source, ansi) + "\n")
-        } else {
-            sb.append(c.source + "\n")
-        }
-        for oi in range(len(c.outputs)) {
-            o = c.outputs[oi]
-            if o.mime == "text/plain" {
-                sb.append("  => " + o.data + "\n")
-            } else if isUpterm {
-                sb.append(encodeUptermOutputOsc(o) + "\n")
-            } else {
-                sb.append("  => [" + o.mime + ", " + str(len(o.data)) + " bytes]\n")
-            }
-        }
-        sb.append("────────────────────────────────────────────────────────────\n")
-    }
-    return sb.str()
+    return renderRichTerminalNotebook(nb, "auto", ansi, false)
 }

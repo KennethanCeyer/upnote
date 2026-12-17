@@ -4,6 +4,7 @@ import os
 import process
 import model
 import dag
+import profiler
 import kernel
 import files
 import widgets
@@ -38,9 +39,9 @@ class ReplSession {
         # Handle bidirectional upterm OSC 7772 widget interaction events
         ev = parseUptermEventLine(rawLine)
         if ev.valid && ev.eventType == "widget_change" {
-            if this.notebook.setWidgetValue(ev.targetId, ev.value) {
-                summ = runNotebook(this.notebook)
-                return "widget " + ev.targetId + " = " + ev.value + " -> re-ran " + str(summ.cellsExecuted) + " cells in " + str(summ.totalDurationMs) + "ms"
+            if this.notebook.findWidgetCell(ev.targetId) >= 0 {
+                summ = runReactiveWidget(this.notebook, ev.targetId, ev.value)
+                return "widget " + ev.targetId + " = " + ev.value + " -> re-ran " + str(summ.cellsExecuted) + " cells (" + str(summ.cellsCached) + " cached) in " + str(summ.totalDurationMs) + "ms"
             }
             return "widget not found: " + ev.targetId
         }
@@ -48,7 +49,7 @@ class ReplSession {
         line = rawLine.trim()
         if len(line) == 0 { return "" }
         if line == ":help" || line == ":h" {
-            return "Commands: :cells, :add <code>, :md <text>, :run [cellId], :runall, :widget <var> <val>, :ls [dir], :save, :dag, :sh <cmd>, :quit"
+            return "Commands: :cells, :add <code>, :md <text>, :run [cellId], :runall, :profile, :widget <var> <val>, :ls [dir], :save, :dag, :sh <cmd>, :quit"
         }
         if line == ":cells" {
             sb = StrBuf()
@@ -68,6 +69,11 @@ class ReplSession {
         if line == ":dag" {
             plan = buildNotebookDag(this.notebook)
             return "waves=" + str(len(plan.waves)) + " hasCycle=" + str(plan.hasCycle) + " cells=" + str(len(this.notebook.cells))
+        }
+        if line == ":profile" {
+            plan = buildNotebookDag(this.notebook)
+            prof = buildNotebookProfile(this.notebook, plan, 0)
+            return renderProfileTimeline(prof, false)
         }
         if line == ":runall" {
             summ = runNotebook(this.notebook)
@@ -105,11 +111,11 @@ class ReplSession {
         if line.startsWith(":widget ") {
             parts = line.slice(8, len(line)).trim().split(" ")
             if len(parts) < 2 { return "usage: :widget <varName> <value>" }
-            if !this.notebook.setWidgetValue(parts[0], parts[1]) {
+            if this.notebook.findWidgetCell(parts[0]) < 0 {
                 return "widget not found: " + parts[0]
             }
-            summ = runNotebook(this.notebook)
-            return "updated " + parts[0] + " = " + parts[1] + " (" + str(summ.totalDurationMs) + "ms)"
+            summ = runReactiveWidget(this.notebook, parts[0], parts[1])
+            return "updated " + parts[0] + " = " + parts[1] + " (" + str(summ.cellsExecuted) + " cells, " + str(summ.totalDurationMs) + "ms)"
         }
         if line == ":ls" || line.startsWith(":ls ") {
             sub = ""

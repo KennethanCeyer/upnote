@@ -93,23 +93,23 @@ const ECOSYSTEM = [
 ]
 const HIGHLIGHTS = [
     {
-        "title": "Reactive DAG Execution",
-        "desc": "Extracts cell definitions automatically, detects cycles, groups independent cells into waves, and re-runs only affected downstream cells."
+        "title": "Parallel Reactive DAG & Caching",
+        "desc": "Builds a symbol dependency graph, runs independent wave cells concurrently with UpFlow, and skips unchanged cells via SHA-256 content hashes."
     },
     {
-        "title": "Interactive Controls",
-        "desc": "Bind slider, select, checkbox, and text controls directly to typed up variables for live exploratory analysis."
+        "title": "Per-Cell Profiling & Timelines",
+        "desc": "Captures compile time, isolated execution time, CPU time, peak RSS, and allocation counts per cell across CLI, HTML reports, and the live webview."
     },
     {
-        "title": "Rich Multimedia & Charts",
-        "desc": "Captures SVG, PNG, HTML, audio/wav, video/mp4, up.data tables, and up.plot charts via UPNOTE_MIME envelopes."
+        "title": "Live Webview Compiled with uptrans",
+        "desc": "Serve a self-contained browser workspace with inline cell editing, 6 interactive controls, sortable tables, SVG charts, audio/image/video playback, SSE streaming, and auth."
     },
     {
-        "title": "Portable Exporters",
-        "desc": "Export .upnb notebooks to Light/Dark standalone HTML, GitHub Markdown, runnable .up scripts, or Jupyter .ipynb."
+        "title": "upterm Visualizers & .ipynb Sync",
+        "desc": "Render plots, tables, images, and waveforms inline via upterm OSC, Kitty, iTerm2, Sixel, or Unicode Braille, and convert notebooks bidirectionally with Jupyter .ipynb."
     }
 ]
-const HERO_CODE = "upnote init explore.upnb\nupnote run explore.upnb --save\nupnote render explore.upnb\nupnote export explore.upnb --to html -o explore.html\nupnote serve explore.upnb --port 8888"
+const HERO_CODE = "upnote init explore.upnb\nupnote run examples/06_ml_training.upnb --render --profile\nupnote export explore.upnb --to ipynb -o explore.ipynb\nupnote serve examples/01_signal_explorer.upnb --port 8888"
 const ASSETS = [
     {
         "title": "Reactive Execution Profile",

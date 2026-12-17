@@ -2,11 +2,12 @@
   "format": "upnote/1",
   "title": "01 Harmonic Signal Explorer (up.plot)",
   "author": "upnote gallery",
+  "language": "up",
   "cells": [
     {
       "id": "c1",
       "kind": "markdown",
-      "source": "# Harmonic Signal Explorer\nExplore damped sinusoidal harmonics with interactive frequency and damping controls."
+      "source": "# Harmonic Signal Explorer\nExplore damped sinusoidal harmonics with reactive slider and select controls, parallel spectral & envelope branches, and live `up.plot` vector output."
     },
     {
       "id": "c2",
@@ -17,13 +18,24 @@
     {
       "id": "c3",
       "kind": "control",
-      "source": "decay = 0.25",
-      "widget": { "varName": "decay", "kind": "slider", "label": "Damping", "value": "0.25", "min": 0.05, "max": 1.0, "step": 0.05, "options": [] }
+      "source": "decay = 0.22",
+      "widget": { "varName": "decay", "kind": "slider", "label": "Damping", "value": "0.22", "min": 0.05, "max": 1.0, "step": 0.02, "options": [] }
     },
     {
       "id": "c4",
+      "kind": "control",
+      "source": "geometry = \"line\"",
+      "widget": { "varName": "geometry", "kind": "select", "label": "Plot Geometry", "value": "line", "min": 0.0, "max": 0.0, "step": 0.0, "options": ["line", "bar", "scatter"] }
+    },
+    {
+      "id": "c5",
       "kind": "code",
-      "source": "import math\npeak = 0.0\nfor i in range(60) {\n    t = float(i) * 0.1\n    v = math.exp(-decay * t) * math.sin(freq * t)\n    if abs(v) > peak { peak = abs(v) }\n}\nprint(\"Peak amplitude:\", peak)"
+      "source": "import math\npts = StrBuf()\nysArr = StrBuf()\npeak = 0.0\nfor i in range(32) {\n    t = float(i) * 0.18\n    y = math.exp(-decay * t) * math.sin(freq * t)\n    if abs(y) > peak { peak = abs(y) }\n    px = 32 + i * 18\n    py = 96 - int(y * 72.0)\n    if i > 0 { pts.append(\" \"); ysArr.append(\",\") }\n    pts.append(str(px) + \",\" + str(py))\n    ysArr.append(formatFloat(y, 4))\n}\nsvg = \"<svg xmlns=\\\"http://www.w3.org/2000/svg\\\" viewBox=\\\"0 0 640 192\\\" width=\\\"640\\\" height=\\\"192\\\"><rect width=\\\"640\\\" height=\\\"192\\\" rx=\\\"6\\\" fill=\\\"#0c0c0e\\\"/><polyline fill=\\\"none\\\" stroke=\\\"#38bdf8\\\" stroke-width=\\\"2.4\\\" points=\\\"\" + pts.str() + \"\\\"/></svg>\"\nprint(\"UPNOTE_MIME:application/vnd.up.plot+json:{\\\"mime\\\":\\\"application/vnd.up.plot+json\\\",\\\"title\\\":\\\"Damped Harmonic (\" + geometry + \")\\\",\\\"ys\\\":[\" + ysArr.str() + \"],\\\"svg\\\":\\\"\" + svg.replace(\"\\\"\", \"\\\\\\\"\") + \"\\\"}\")\nprint(\"peak=\", formatFloat(peak, 4))"
+    },
+    {
+      "id": "c6",
+      "kind": "code",
+      "source": "import math\nenergy = 0.0\nfor i in range(64) {\n    t = float(i) * 0.1\n    v = math.exp(-decay * t) * math.sin(freq * t)\n    energy += v * v * 0.1\n}\nprint(\"integrated_energy=\", formatFloat(energy, 4))"
     }
   ]
 }

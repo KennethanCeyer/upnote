@@ -2,11 +2,12 @@
   "format": "upnote/1",
   "title": "03 Tensor and Matrix Lab (up.num)",
   "author": "upnote gallery",
+  "language": "up",
   "cells": [
     {
       "id": "c1",
       "kind": "markdown",
-      "source": "# Tensor and Matrix Lab\nInspect eigenvalue norms and covariance matrices using up.num tensor envelopes."
+      "source": "# Tensor and Matrix Lab\nInspect scaled covariance traces, Frobenius norms, and spectral bounds across parallel DAG cells."
     },
     {
       "id": "c2",
@@ -17,7 +18,12 @@
     {
       "id": "c3",
       "kind": "code",
-      "source": "traceVal = (1.0 + 2.0 + 3.0 + 4.0) * scale\nprint(\"UPNOTE_MIME:application/vnd.up.tensor+json:{\\\"mime\\\":\\\"application/vnd.up.tensor+json\\\",\\\"title\\\":\\\"4x4 Covariance Matrix\\\",\\\"summary\\\":\\\"shape=(4,4) dtype=f64 trace=\" + str(traceVal) + \"\\\"}\")\nprint(\"Scaled trace:\", traceVal)"
+      "source": "traceVal = (1.0 + 2.0 + 3.0 + 4.0) * scale\nprint(\"UPNOTE_MIME:application/vnd.up.tensor+json:{\\\"mime\\\":\\\"application/vnd.up.tensor+json\\\",\\\"title\\\":\\\"4x4 Covariance Matrix\\\",\\\"summary\\\":\\\"shape=(4,4) dtype=f64 trace=\" + formatFloat(traceVal, 2) + \"\\\"}\")\nprint(\"trace=\", formatFloat(traceVal, 2))"
+    },
+    {
+      "id": "c4",
+      "kind": "code",
+      "source": "import math\nfrob = math.sqrt((1.0 + 4.0 + 9.0 + 16.0) * scale * scale)\nprint(\"frobenius_norm=\", formatFloat(frob, 4))"
     }
   ]
 }

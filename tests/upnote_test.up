@@ -6,8 +6,11 @@ import net
 import time
 import model
 import dag
+import profiler
 import kernel
+import terminal
 import export
+import webui_assets
 import server
 import cli
 import auth
@@ -317,15 +320,290 @@ test "security auth, file explorer, custom widgets, ecosystem visualizers, synta
     assert(hiAnsi.contains("[1;36mfunc"))
 
     # Interactive console REPL + bidirectional upterm widget event
-    sess = ReplSession(nb, "test.upnb", ".")
+    tmpReplPath = path.join(file.tempDir(), "upnote_repl_save.upnb")
+    sess = ReplSession(nb, tmpReplPath, ".")
     assert(sess.evalLine(":help").contains(":runall"))
     assert(sess.evalLine(":dag").contains("waves="))
     assert(sess.evalLine(":cells").contains("[c1]"))
     assert(sess.evalLine(":ls").contains("README.md"))
+    assert(sess.evalLine(":md ## Notes").contains("added markdown"))
+    assert(sess.evalLine(":add print(\"from_add\")").contains("added "))
+    assert(sess.evalLine(":runall").contains("ran "))
+    assert(sess.evalLine(":profile").contains("Profile Timeline:"))
+    assert(sess.evalLine(":widget freq 4.0").contains("updated freq"))
+    assert(sess.evalLine(":widget missing 1").contains("not found"))
+    assert(sess.evalLine(":widget onlyone").contains("usage:"))
+    assert(sess.evalLine(":save").contains("saved "))
+    assert(sess.evalLine(":sh echo hi_repl").contains("hi_repl"))
+    assertEq(sess.evalLine(""), "")
+    _ = file.remove(tmpReplPath)
     evReply = sess.evalLine(evFrame)
     assert(evReply.contains("widget freq = 9.0"))
     addReply = sess.evalLine("print(\"repl_ok\")")
     assert(addReply.contains("repl_ok"))
 
+    # Range widget HTML rendering
+    rw = rangeWidget("rng", "Range", 0.0, 50.0, 5.0, 10.0, 30.0)
+    assert(wreg.renderWidgetHtml(rw).contains("un-range-input"))
+    assert(wreg.renderWidgetHtml(WidgetSpec("txt", "text", "Note", "hi", 0.0, 0.0, 1.0, List<str>())).contains("type=\"text\""))
+
     assertEq(runCli(["repl", "--cmd", ":dag"]), 0)
+}
+
+test "parallel wave kernel, dirty-cell reactivity, caching, profiling timeline, and bidirectional ipynb" {
+    # Build diamond DAG with 2 independent wave-1 code cells + unrelated branch + 6 widget kinds
+    nb = Notebook("Parallel Diamond Lab", "bench")
+    _ = nb.addCell(Cell("w_a", "control", "a = 3.0").withWidget(sliderWidget("a", "Alpha", 1.0, 10.0, 0.5, 3.0)))
+    _ = nb.addCell(Cell("w_r", "control", "band = \"10..20\"").withWidget(rangeWidget("band", "Band", 0.0, 100.0, 5.0, 10.0, 20.0)))
+    _ = nb.addCell(Cell("w_btn", "control", "clicks = 0").withWidget(buttonWidget("clicks", "Trigger")))
+    _ = nb.addCell(Cell("c_left", "code", "func dbl(v: float) -> float {\n    return v * 2.0\n}\nlv = dbl(a) + band_min\nprint(\"left=\", lv)"))
+    _ = nb.addCell(Cell("c_right", "code", "# comment mentioning a\nrv = a + band_max + float(clicks)\nprint(\"right=\", rv)"))
+    _ = nb.addCell(Cell("c_join", "code", "total = lv + rv\nprint(\"total=\", total)"))
+    _ = nb.addCell(Cell("c_indep", "code", "msg = \"a is in string literal\"\nprint(msg)"))
+
+    # Cell CRUD & reorder helpers
+    _ = nb.insertCell(0, Cell("m0", "markdown", "# Diamond Lab"))
+    assertEq(nb.findCell("m0"), 0)
+    assert(nb.moveCell("m0", 1))
+    assert(nb.moveCell("m0", 0))
+    assert(nb.moveCell("m0", 0))
+    assert(!nb.moveCell("missing", 0))
+    assert(nb.updateCellSource("m0", "# Updated Diamond Lab"))
+    assert(!nb.updateCellSource("missing", "x"))
+    nid = nb.nextCellId()
+    assert(nid.startsWith("c"))
+    _ = nb.addCell(Cell(nid, "markdown", "temp"))
+    assert(nb.removeCell(nid))
+    assert(!nb.removeCell("missing"))
+    assert(nb.setWidgetValue("clicks", "click"))
+    assertEq(nb.cells[nb.findWidgetCell("clicks")].widget.value, "1")
+
+    # Verify DAG waves, transitive upstream, sub-dag, and JSON serialization
+    plan = buildNotebookDag(nb)
+    assert(!plan.hasCycle)
+    djson = dagToJson(nb, plan)
+    assert(djson.contains("\"hasCycle\":false"))
+    assert(djson.contains("\"waves\""))
+    ups = transitiveUpstream(plan, nb.findCell("c_join"))
+    assert(len(ups) >= 4)
+
+    # First run executes parallel wave (c_left and c_right concurrently via UpFlow!)
+    s1 = runNotebook(nb)
+    assertEq(s1.cellsFailed, 0)
+    assert(s1.cellsExecuted >= 5)
+    assertEq(s1.cellsCached, 0)
+    assert(s1.peakRssBytes > 0)
+    assert(len(s1.events) > 0)
+    assert(nb.cells[nb.findCell("c_join")].outputs[0].data.contains("total="))
+
+    # Second run with no edits hits content-hash cache for every cell
+    s2 = runNotebook(nb)
+    assertEq(s2.cellsFailed, 0)
+    assertEq(s2.cellsExecuted, 0)
+    assert(s2.cellsCached >= 5)
+
+    # Reactive widget update only re-executes dirty downstream cells (c_indep stays untouched)
+    s3 = runReactiveWidget(nb, "a", "5.0")
+    assertEq(s3.cellsFailed, 0)
+    assert(s3.cellsExecuted >= 3)
+    assert(nb.cells[nb.findCell("c_left")].outputs[0].data.contains("20"))
+
+    # Fresh run & single-cell execution
+    s4 = runNotebookFresh(nb)
+    assertEq(s4.cellsCached, 0)
+    s5 = runSingleCell(nb, "c_indep")
+    assertEq(s5.cellsExecuted, 1)
+
+    # Direct executeCodeCell + widgetDeclLine variants
+    assert(widgetDeclLine(rangeWidget("r", "R", 0.0, 50.0, 1.0, 5.0, 15.0)).contains("r_min"))
+    assert(widgetDeclLine(WidgetSpec("r2", "range", "R2", "2,8", 0.0, 10.0, 1.0, List<str>())).contains("r2_max"))
+    assertEq(widgetDeclLine(buttonWidget("bt", "Go")), "bt = 0")
+    dc = Cell("direct1", "code", "print(\"ok_direct\")")
+    assert(executeCodeCell(List<str>(), List<str>(), dc, 1))
+    assert(dc.wallUs > 0)
+
+    # Profiling summary, JSON, and timeline (both ANSI and plain)
+    prof = buildNotebookProfile(nb, plan, s1.totalWallUs)
+    pjson = profileToJson(prof)
+    assert(pjson.contains("\"parallelSpeedup\""))
+    assert(pjson.contains("\"peakRssBytes\""))
+    tlAnsi = renderProfileTimeline(prof, true)
+    assert(tlAnsi.contains("Profile Timeline:"))
+    tlPlain = renderProfileTimeline(prof, false)
+    assert(tlPlain.contains("legend:"))
+    assertEq(formatMemoryBytes(0), "0 B")
+    assert(formatMemoryBytes(2048).contains("KB"))
+    assert(formatMemoryBytes(2097152).contains("MB"))
+
+    # Bidirectional .ipynb export -> import roundtrip (including widgets, outputs, errors)
+    ipy = nb.toIpynbJson()
+    reimp = parseIpynbJson(ipy)
+    assertEq(reimp.title, nb.title)
+    assertEq(len(reimp.cells), len(nb.cells))
+    assert(reimp.cells[reimp.findWidgetCell("band")].hasWidget)
+
+    # External Jupyter .ipynb with string source, execute_result, and error output
+    extIpy = "{\"nbformat\":4,\"nbformat_minor\":5,\"metadata\":{\"title\":\"Ext\",\"kernelspec\":{\"language\":\"up\"}},\"cells\":[{\"id\":\"e1\",\"cell_type\":\"code\",\"metadata\":{},\"source\":\"print(1)\",\"execution_count\":1,\"outputs\":[{\"output_type\":\"execute_result\",\"data\":{\"text/plain\":[\"1\"]}},{\"output_type\":\"error\",\"ename\":\"ValueError\",\"evalue\":\"bad\"}]}]}"
+    extNb = parseIpynbJson(extIpy)
+    assertEq(extNb.cells[0].status, "error")
+    assertEq(len(extNb.cells[0].outputs), 2)
+
+    # Error paths for missing cell/widget/invalid ipynb
+    caughtMissing = 0
+    try { _ = runReactiveFromCell(nb, "nope") } catch e { caughtMissing += 1 }
+    try { _ = runReactiveWidget(nb, "nope", "1") } catch e { caughtMissing += 1 }
+    try { _ = runSingleCell(nb, "nope") } catch e { caughtMissing += 1 }
+    try { _ = parseIpynbJson("{}") } catch e { caughtMissing += 1 }
+    assertEq(caughtMissing, 4)
+}
+
+test "terminal protocols (kitty, iterm2, sixel, upterm, unicode), uptrans webview API, and gallery notebooks" {
+    # Terminal protocol detection & encoders
+    assertEq(detectTerminalProtocol("kitty"), "kitty")
+    assertEq(detectTerminalProtocol("iterm2"), "iterm2")
+    assertEq(detectTerminalProtocol("sixel"), "sixel")
+    assertEq(detectTerminalProtocol("upterm"), "upterm")
+    assertEq(detectTerminalProtocol("unicode"), "unicode")
+    _ = detectTerminalProtocol("auto")
+
+    kSeq = encodeKittyBase64("data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==")
+    assert(kSeq.contains("_Ga=T,f=100"))
+    assertEq(encodeKittyBase64(""), "")
+    itSeq = encodeIterm2Osc1337("fig.png", "image/png", "AAAA")
+    assert(itSeq.contains("]1337;File=inline=1"))
+    sxSeq = encodeSixelWaveform([0.0, 0.5, 1.0, 0.2], 24)
+    assert(sxSeq.contains("Pq#0"))
+
+    # Braille chart & audio waveform bars
+    br = renderBrailleChart([0.0, 1.0, 0.5, 2.0, 1.5], 24, 6)
+    assert(br.contains("└"))
+    wf1 = renderAudioWaveformBars(List<float>(), 16)
+    assert(len(wf1) > 0)
+    wf2 = renderAudioWaveformBars([0.1, 0.9, -0.5, 0.3], 12)
+    assert(len(wf2) > 0)
+
+    # Table, Plot, Image, Audio, Video, Tensor, ML terminal renderers across protocols
+    tblJson = "{\"mime\":\"application/vnd.up.table+json\",\"columns\":[{\"name\":\"k\",\"dtype\":\"str\"},{\"name\":\"v\",\"dtype\":\"f64\"},{\"name\":\"ok\",\"dtype\":\"bool\"},{\"name\":\"n\",\"dtype\":\"i64\"}],\"rows\":[{\"k\":\"a\",\"v\":1.5,\"ok\":true,\"n\":7},{\"k\":\"b\",\"v\":2.5,\"ok\":false,\"n\":9}]}"
+    tOut = renderTerminalTableJson(tblJson, 1, true)
+    assert(tOut.contains("shape: (2, 4)"))
+    assert(renderTerminalTableJson("{}", 5, false).contains("invalid"))
+    assert(renderTerminalTableJson("{\"columns\":[]}", 5, false).contains("empty"))
+
+    pltJson = "{\"mime\":\"application/vnd.up.plot+json\",\"title\":\"Wave\",\"ys\":[0.1,0.8,0.4],\"pngBase64\":\"iVBORw0KGgo=\"}"
+    assert(renderTerminalPlotJson(pltJson, "kitty", true).contains("_Ga=T"))
+    assert(renderTerminalPlotJson(pltJson, "iterm2", false).contains("1337"))
+    assert(renderTerminalPlotJson(pltJson, "sixel", false).contains("Pq#0"))
+    assert(renderTerminalPlotJson(pltJson, "upterm", false).contains("7770"))
+    assert(renderTerminalPlotJson("{\"title\":\"OnlySvg\"}", "unicode", false).contains("OnlySvg"))
+
+    assert(renderTerminalImageOutput("image/png", "AAAA", "kitty").contains("_Ga=T"))
+    assert(renderTerminalImageOutput("image/webp", "AAAA", "iterm2").contains("1337"))
+    assert(renderTerminalImageOutput("image/png", "AAAA", "unicode").contains("inline raster"))
+    assert(renderTerminalImageOutput("image/svg+xml", "<svg/>", "upterm").contains("7770"))
+
+    audJson = "{\"title\":\"Tone\",\"summary\":\"440Hz\",\"waveform\":[0.1,0.8,0.2]}"
+    assert(renderTerminalAudioOutput("application/vnd.up.audio+json", audJson, "upterm").contains("7770"))
+    assert(renderTerminalAudioOutput("audio/wav", "AAAA", "iterm2").contains("1337"))
+    assert(renderTerminalCellOutput(CellOutput("video/mp4", "AAAA"), "iterm2", false).contains("1337"))
+    assert(renderTerminalCellOutput(CellOutput("video/webm", "AAAA"), "unicode", false).contains("video/webm"))
+    assert(renderTerminalCellOutput(CellOutput("application/vnd.up.ml+json", "{\"title\":\"ML\",\"summary\":\"ok\"}"), "upterm", false).contains("7770"))
+    assert(renderTerminalCellOutput(CellOutput("application/octet-stream", "123"), "unicode", false).contains("octet-stream"))
+
+    # Full rich terminal notebook with profile footer
+    rnb = createStarterNotebook("Render Pro")
+    _ = rnb.addCell(Cell("p1", "code", "print(1)").addOutput("application/vnd.up.table+json", tblJson))
+    richOut = renderRichTerminalNotebook(rnb, "upterm", true, true)
+    assert(richOut.contains("Profile Timeline:"))
+    assert(richOut.contains("7771"))
+
+    # uptrans-compiled webview assets & full server REST + SSE API
+    assert(liveWebUiJs().contains("upnoteRunAll"))
+    assert(liveWebUiCss().contains("--accent"))
+    snb = createStarterNotebook("Webview API")
+    ctx = NoteServerContext(snb, ".", AuthConfig("", ""))
+    assertEq(routeNoteContext(ctx, "GET", "/assets/upnote-app.js", "", "").statusCode, 200)
+    assertEq(routeNoteContext(ctx, "GET", "/assets/upnote-app.css", "", "").statusCode, 200)
+    assertEq(routeNoteContext(ctx, "GET", "/api/dag", "", "").statusCode, 200)
+    assertEq(routeNoteContext(ctx, "GET", "/api/profile", "", "").statusCode, 200)
+    assertEq(routeNoteContext(ctx, "GET", "/api/export/html", "", "").statusCode, 200)
+    assertEq(routeNoteContext(ctx, "GET", "/api/export/md", "", "").statusCode, 200)
+    assertEq(routeNoteContext(ctx, "GET", "/api/export/up", "", "").statusCode, 200)
+    assertEq(routeNoteContext(ctx, "GET", "/api/export/ipynb", "", "").statusCode, 200)
+    assertEq(routeNoteContext(ctx, "GET", "/api/export/upnb", "", "").statusCode, 200)
+    assertEq(routeNoteContext(ctx, "POST", "/api/run", "", "{\"force\":true}").statusCode, 200)
+    sseResp = routeNoteContext(ctx, "GET", "/api/events?since=0", "", "")
+    assertEq(sseResp.statusCode, 200)
+    assert(sseResp.body.contains("data: "))
+
+    # Cell CRUD + cell run + ipynb import + files + console + logout
+    addCode = routeNoteContext(ctx, "POST", "/api/cell/add", "", "{\"kind\":\"code\",\"source\":\"print(42)\",\"index\":1}")
+    assertEq(addCode.statusCode, 200)
+    assertEq(routeNoteContext(ctx, "POST", "/api/cell/add", "", "{\"kind\":\"markdown\",\"source\":\"hi\"}").statusCode, 200)
+    assertEq(routeNoteContext(ctx, "POST", "/api/cell/add", "", "{\"kind\":\"control\",\"source\":\"x = 1\"}").statusCode, 200)
+    assertEq(routeNoteContext(ctx, "POST", "/api/cell/add", "", "{}").statusCode, 400)
+    assertEq(routeNoteContext(ctx, "POST", "/api/cell/update", "", "{\"id\":\"c3\",\"source\":\"peak = freq * 3.0\\nprint(peak)\"}").statusCode, 200)
+    assertEq(routeNoteContext(ctx, "POST", "/api/cell/update", "", "{\"id\":\"missing\",\"source\":\"x\"}").statusCode, 404)
+    assertEq(routeNoteContext(ctx, "POST", "/api/cell/update", "", "{}").statusCode, 400)
+    assertEq(routeNoteContext(ctx, "POST", "/api/cell/move", "", "{\"id\":\"c3\",\"targetIdx\":2}").statusCode, 200)
+    assertEq(routeNoteContext(ctx, "POST", "/api/cell/move", "", "{\"id\":\"missing\",\"targetIdx\":0}").statusCode, 404)
+    assertEq(routeNoteContext(ctx, "POST", "/api/cell/move", "", "{}").statusCode, 400)
+    assertEq(routeNoteContext(ctx, "POST", "/api/cell/run", "", "{\"id\":\"c3\",\"reactive\":false}").statusCode, 200)
+    assertEq(routeNoteContext(ctx, "POST", "/api/cell/run", "", "{\"id\":\"missing\"}").statusCode, 404)
+    assertEq(routeNoteContext(ctx, "POST", "/api/cell/run", "", "{}").statusCode, 400)
+    assertEq(routeNoteContext(ctx, "POST", "/api/cell/delete", "", "{\"id\":\"c4\"}").statusCode, 200)
+    assertEq(routeNoteContext(ctx, "POST", "/api/cell/delete", "", "{\"id\":\"missing\"}").statusCode, 404)
+    assertEq(routeNoteContext(ctx, "POST", "/api/cell/delete", "", "{}").statusCode, 400)
+    assertEq(routeNoteContext(ctx, "POST", "/api/import/ipynb", "", snb.toIpynbJson()).statusCode, 200)
+    assertEq(routeNoteContext(ctx, "POST", "/api/import/ipynb", "", "{}").statusCode, 400)
+    assertEq(routeNoteContext(ctx, "GET", "/api/files?dir=examples", "", "").statusCode, 200)
+    assertEq(routeNoteContext(ctx, "GET", "/api/files?dir=../bad", "", "").statusCode, 400)
+    assertEq(routeNoteContext(ctx, "POST", "/api/files/read", "", "{\"path\":\"README.md\"}").statusCode, 200)
+    assertEq(routeNoteContext(ctx, "POST", "/api/files/read", "", "{\"path\":\"nope.txt\"}").statusCode, 404)
+    assertEq(routeNoteContext(ctx, "POST", "/api/files/read", "", "{}").statusCode, 400)
+    assertEq(routeNoteContext(ctx, "POST", "/api/console", "", "{\"command\":\":profile\"}").statusCode, 200)
+    assertEq(routeNoteContext(ctx, "POST", "/api/console", "", "{}").statusCode, 400)
+    assertEq(routeNoteContext(ctx, "POST", "/api/logout", "", "").statusCode, 200)
+
+    # File write/read + CLI profile/render/import/run flags + gallery notebooks validation
+    tmpDir = file.tempDir()
+    writeWorkspaceFile(tmpDir, "upnote_ws_note.txt", "hello workspace")
+    assertEq(readWorkspaceFile(tmpDir, "upnote_ws_note.txt"), "hello workspace")
+    _ = file.remove(path.join(tmpDir, "upnote_ws_note.txt"))
+
+    nbPath = path.join(tmpDir, "upnote_pro_cli.upnb")
+    ipyPath = path.join(tmpDir, "upnote_pro_cli.ipynb")
+    reNbPath = path.join(tmpDir, "upnote_pro_re.upnb")
+    assertEq(runCli(["init", nbPath]), 0)
+    assertEq(runCli(["profile", nbPath, "--json", "--no-cache"]), 0)
+    assertEq(runCli(["profile", nbPath, "--no-color"]), 0)
+    assertEq(runCli(["run", nbPath, "--profile", "--render", "--protocol", "unicode", "--no-color", "--set", "freq=4.5"]), 0)
+    assertEq(runCli(["run", nbPath, "--cell", "c3"]), 0)
+    assertEq(runCli(["render", nbPath, "--protocol", "unicode", "--profile", "--no-color"]), 0)
+    assertEq(runCli(["export", nbPath, "--to", "ipynb", "-o", ipyPath]), 0)
+    assertEq(runCli(["import", ipyPath, "-o", reNbPath]), 0)
+    assertEq(runCli(["import", ipyPath]), 0)
+    assertEq(runCli(["import"]), 1)
+    assertEq(runCli(["repl", nbPath]), 0)
+    reLoaded = readNotebook(ipyPath)
+    assertEq(len(reLoaded.cells), 3)
+    _ = file.remove(nbPath)
+    _ = file.remove(ipyPath)
+    _ = file.remove(reNbPath)
+
+    # Validate all 6 gallery notebooks parse, pass DAG cycle checks, and roundtrip .ipynb
+    gallery = [
+        "examples/01_signal_explorer.upnb",
+        "examples/02_data_analytics.upnb",
+        "examples/03_tensor_lab.upnb",
+        "examples/04_audio_synth.upnb",
+        "examples/05_image_pipeline.upnb",
+        "examples/06_ml_training.upnb"
+    ]
+    for gi in range(len(gallery)) {
+        gnb = readNotebook(gallery[gi])
+        gplan = buildNotebookDag(gnb)
+        assert(!gplan.hasCycle)
+        gipy = parseIpynbJson(gnb.toIpynbJson())
+        assertEq(len(gipy.cells), len(gnb.cells))
+    }
 }

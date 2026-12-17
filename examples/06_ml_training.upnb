@@ -2,22 +2,34 @@
   "format": "upnote/1",
   "title": "06 Neural Training Monitor (up.ml)",
   "author": "upnote gallery",
+  "language": "up",
   "cells": [
     {
       "id": "c1",
       "kind": "markdown",
-      "source": "# Neural Training Monitor\nTune learning rate and epoch count to inspect convergence loss curves and validation accuracy."
+      "source": "# Neural Training Monitor\nTune learning rate and optimizer, then run parallel training & validation evaluation waves producing a live learning curve plot and structured metrics table."
     },
     {
       "id": "c2",
       "kind": "control",
-      "source": "lr = 0.05",
-      "widget": { "varName": "lr", "kind": "slider", "label": "Learning Rate", "value": "0.05", "min": 0.005, "max": 0.2, "step": 0.005, "options": [] }
+      "source": "lr = 0.08",
+      "widget": { "varName": "lr", "kind": "slider", "label": "Learning Rate", "value": "0.08", "min": 0.01, "max": 0.25, "step": 0.01, "options": [] }
     },
     {
       "id": "c3",
+      "kind": "control",
+      "source": "optimizer = \"adamw\"",
+      "widget": { "varName": "optimizer", "kind": "select", "label": "Optimizer", "value": "adamw", "min": 0.0, "max": 0.0, "step": 0.0, "options": ["adamw", "sgd", "rmsprop"] }
+    },
+    {
+      "id": "c4",
       "kind": "code",
-      "source": "import math\nloss = 1.0\nfor ep in range(1, 11) {\n    loss = loss * (1.0 - lr)\n}\nacc = 100.0 * (1.0 - loss * 0.45)\nprint(\"UPNOTE_MIME:application/vnd.up.ml+json:{\\\"mime\\\":\\\"application/vnd.up.ml+json\\\",\\\"title\\\":\\\"MLP Convergence\\\",\\\"summary\\\":\\\"epochs=10 final_loss=\" + str(loss) + \" val_acc=\" + str(acc) + \"%\\\"}\")\nprint(\"Final loss:\", loss, \"Accuracy:\", acc)"
+      "source": "import math\nq = chr(34)\nmomentum = 1.15\nif optimizer == \"sgd\" { momentum = 0.85 }\nelse if optimizer == \"rmsprop\" { momentum = 1.02 }\nloss = 1.0\npts = StrBuf()\nysSb = StrBuf()\nrowsSb = StrBuf()\nfor ep in range(1, 13) {\n    loss = loss * (1.0 - lr * momentum)\n    if loss < 0.01 { loss = 0.01 }\n    acc = 100.0 * (1.0 - loss * 0.45)\n    px = 28 + (ep - 1) * 48\n    py = 160 - int(loss * 130.0)\n    if ep > 1 { pts.append(\" \"); ysSb.append(\",\"); rowsSb.append(\",\") }\n    pts.append(str(px) + \",\" + str(py))\n    ysSb.append(formatFloat(loss, 4))\n    rowsSb.append(\"{\" + q + \"epoch\" + q + \":\" + str(ep) + \",\" + q + \"loss\" + q + \":\" + formatFloat(loss, 4) + \",\" + q + \"val_acc\" + q + \":\" + formatFloat(acc, 2) + \"}\")\n}\nsvg = \"<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 600 180' width='600' height='180'><rect width='600' height='180' rx='6' fill='#0c0c0e'/><polyline fill='none' stroke='#34d399' stroke-width='2.5' points='\" + pts.str() + \"'/></svg>\"\nplotJson = \"{\" + q + \"mime\" + q + \":\" + q + \"application/vnd.up.plot+json\" + q + \",\" + q + \"title\" + q + \":\" + q + \"Training Loss (\" + optimizer + \")\" + q + \",\" + q + \"ys\" + q + \":[\" + ysSb.str() + \"],\" + q + \"svg\" + q + \":\" + q + svg + q + \"}\"\ncols = \"[{\" + q + \"name\" + q + \":\" + q + \"epoch\" + q + \",\" + q + \"dtype\" + q + \":\" + q + \"i64\" + q + \"},{\" + q + \"name\" + q + \":\" + q + \"loss\" + q + \",\" + q + \"dtype\" + q + \":\" + q + \"f64\" + q + \"},{\" + q + \"name\" + q + \":\" + q + \"val_acc\" + q + \",\" + q + \"dtype\" + q + \":\" + q + \"f64\" + q + \"}]\"\ntblJson = \"{\" + q + \"mime\" + q + \":\" + q + \"application/vnd.up.table+json\" + q + \",\" + q + \"nrows\" + q + \":12,\" + q + \"ncols\" + q + \":3,\" + q + \"columns\" + q + \":\" + cols + \",\" + q + \"rows\" + q + \":[\" + rowsSb.str() + \"]}\"\nmlJson = \"{\" + q + \"mime\" + q + \":\" + q + \"application/vnd.up.ml+json\" + q + \",\" + q + \"title\" + q + \":\" + q + \"MLP Convergence (\" + optimizer + \")\" + q + \",\" + q + \"summary\" + q + \":\" + q + \"epochs=12 final_loss=\" + formatFloat(loss, 4) + q + \"}\"\nprint(\"UPNOTE_MIME:application/vnd.up.plot+json:\" + plotJson)\nprint(\"UPNOTE_MIME:application/vnd.up.table+json:\" + tblJson)\nprint(\"UPNOTE_MIME:application/vnd.up.ml+json:\" + mlJson)\nprint(\"final_loss=\", formatFloat(loss, 4))"
+    },
+    {
+      "id": "c5",
+      "kind": "code",
+      "source": "regPenalty = lr * 0.01\nprint(\"weight_decay_step=\", formatFloat(regPenalty, 5), \"opt=\", optimizer)"
     }
   ]
 }

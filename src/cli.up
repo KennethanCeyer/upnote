@@ -1,11 +1,13 @@
-# upnote: Command-line dispatcher for init, run, profile, repl, render, export, check, serve, and version
+# upnote: Command-line dispatcher for init, run, profile, repl, render, export, import, check, serve, and version
 
 import file
 import os
 import model
 import dag
+import profiler
 import kernel
 import export
+import terminal
 import server
 import repl
 
@@ -23,15 +25,17 @@ func upnoteHelpText() -> str {
     return """upnote 0.2.0 - Reactive notebooks for up
 
 Usage:
-  upnote init [file.upnb]                                Create a starter interactive notebook
-  upnote run <file.upnb> [--save] [--profile]            Execute notebook in reactive DAG order
-  upnote profile <file.upnb>                             Run notebook and print per-cell timing breakdown
-  upnote repl [file.upnb] [--cmd "..."]                  Interactive cell-by-cell console REPL
-  upnote render <file.upnb> [--no-color]                 Render notebook and outputs in terminal or upterm
-  upnote export <file.upnb> --to <fmt> [-o file]         Export to html, md, up, or ipynb
-  upnote check <file.upnb>                               Validate schema and reactive DAG
-  upnote serve <file.upnb> [--port 8888] [--password p]  Launch interactive web notebook server
-  upnote version                                         Print version
+  upnote init [file.upnb]                                       Create a starter interactive notebook
+  upnote run <file.upnb> [--save] [--profile] [--no-cache]      Execute notebook in parallel reactive DAG waves
+                         [--render] [--cell id] [--set k=v]
+  upnote profile <file.upnb> [--json] [--no-color] [--no-cache] Run notebook and render profiling timeline
+  upnote repl [file.upnb] [--cmd "..."]                         Interactive cell-by-cell console REPL
+  upnote render <file.upnb> [--protocol auto|kitty|iterm2|sixel|unicode] [--no-color] [--profile]
+  upnote export <file.upnb> --to <html|md|up|ipynb> [-o file]   Export notebook to target format
+  upnote import <file.ipynb> [-o file.upnb]                     Convert Jupyter .ipynb to native .upnb
+  upnote check <file.upnb>                                      Validate schema and reactive DAG
+  upnote serve <file.upnb> [--port 8888] [--password p]         Launch uptrans live interactive webview server
+  upnote version                                                Print version
 """
 }
 
@@ -70,21 +74,64 @@ func runCli(args: List<str>) -> int {
     }
     if cmd == "run" || cmd == "profile" {
         if len(args) < 2 { print("upnote " + cmd + ": missing notebook path"); return 1 }
-        path = args[1]
+        nbPath = args[1]
         saveOut = false
         showProfile = cmd == "profile"
-        for i in range(2, len(args)) {
-            if args[i] == "--save" { saveOut = true }
-            if args[i] == "--profile" { showProfile = true }
+        noCache = false
+        asJson = false
+        ansi = true
+        doRender = false
+        proto = "auto"
+        targetCell = ""
+        setVar = ""
+        setVal = ""
+        i = 2
+        while i < len(args) {
+            if args[i] == "--save" { saveOut = true; i += 1 }
+            else if args[i] == "--profile" { showProfile = true; i += 1 }
+            else if args[i] == "--no-cache" { noCache = true; i += 1 }
+            else if args[i] == "--json" { asJson = true; i += 1 }
+            else if args[i] == "--no-color" { ansi = false; i += 1 }
+            else if args[i] == "--render" { doRender = true; i += 1 }
+            else if args[i] == "--protocol" && i + 1 < len(args) { proto = args[i + 1]; i += 2 }
+            else if args[i] == "--cell" && i + 1 < len(args) { targetCell = args[i + 1]; i += 2 }
+            else if args[i] == "--set" && i + 1 < len(args) {
+                kv = args[i + 1]
+                eq = kv.indexOf("=")
+                if eq > 0 {
+                    setVar = dagSubstr(kv, 0, eq)
+                    setVal = dagSubstr(kv, eq + 1, len(kv) - eq - 1)
+                }
+                i += 2
+            } else {
+                i += 1
+            }
         }
-        nb = readNotebook(path)
-        summ = runNotebook(nb)
-        if saveOut { writeNotebook(path, nb) }
-        print("ran " + str(summ.cellsExecuted) + " cells (" + str(summ.cellsFailed) + " failed) in " + str(summ.totalDurationMs) + "ms across " + str(summ.waves) + " waves")
-        if showProfile {
-            for ci in range(len(nb.cells)) {
-                c = nb.cells[ci]
-                print("  [" + c.id + "] " + c.kind + " status=" + c.status + " duration=" + str(c.durationMs) + "ms")
+        nb = readNotebook(nbPath)
+        summ = RunSummary(0, 0, 0, 0, 0, 0, 1.0, 0, List<KernelEvent>())
+        if len(setVar) > 0 {
+            summ = runReactiveWidget(nb, setVar, setVal)
+        } else if len(targetCell) > 0 {
+            summ = runReactiveFromCell(nb, targetCell)
+        } else if noCache {
+            summ = runNotebookFresh(nb)
+        } else {
+            summ = runNotebook(nb)
+        }
+        if saveOut { writeNotebook(nbPath, nb) }
+        if asJson {
+            plan = buildNotebookDag(nb)
+            prof = buildNotebookProfile(nb, plan, summ.totalWallUs)
+            print(profileToJson(prof))
+        } else {
+            print("ran " + str(summ.cellsExecuted) + " cells (" + str(summ.cellsCached) + " cached, " + str(summ.cellsFailed) + " failed) in " + formatDurationUs(summ.totalWallUs) + " across " + str(summ.waves) + " waves (" + formatFloat(summ.parallelSpeedup, 2) + "x speedup, peak RSS " + formatMemoryBytes(summ.peakRssBytes) + ")")
+            if doRender {
+                print(renderRichTerminalNotebook(nb, proto, ansi, false))
+            }
+            if showProfile {
+                plan = buildNotebookDag(nb)
+                prof = buildNotebookProfile(nb, plan, summ.totalWallUs)
+                print(renderProfileTimeline(prof, ansi))
             }
         }
         if summ.cellsFailed > 0 { return 1 }
@@ -118,11 +165,39 @@ func runCli(args: List<str>) -> int {
     if cmd == "render" {
         if len(args) < 2 { print("upnote render: missing notebook path"); return 1 }
         ansi = true
-        for i in range(2, len(args)) {
-            if args[i] == "--no-color" { ansi = false }
+        showProf = false
+        proto = "auto"
+        i = 2
+        while i < len(args) {
+            if args[i] == "--no-color" { ansi = false; i += 1 }
+            else if args[i] == "--profile" { showProf = true; i += 1 }
+            else if args[i] == "--protocol" && i + 1 < len(args) { proto = args[i + 1]; i += 2 }
+            else { i += 1 }
         }
         nb = readNotebook(args[1])
-        print(renderTerminalNotebook(nb, ansi))
+        print(renderRichTerminalNotebook(nb, proto, ansi, showProf))
+        return 0
+    }
+    if cmd == "import" {
+        if len(args) < 2 { print("upnote import: missing .ipynb path"); return 1 }
+        inPath = args[1]
+        outFile = ""
+        i = 2
+        while i < len(args) {
+            if args[i] == "-o" && i + 1 < len(args) {
+                outFile = args[i + 1]
+                i += 2
+            } else {
+                i += 1
+            }
+        }
+        nb = parseIpynbJson(file.readAll(inPath))
+        if len(outFile) > 0 {
+            writeNotebook(outFile, nb)
+            print("imported " + outFile + " (" + str(len(nb.cells)) + " cells)")
+        } else {
+            print(nb.toUpnbJson())
+        }
         return 0
     }
     if cmd == "export" {

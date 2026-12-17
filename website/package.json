@@ -1,6 +1,6 @@
 {
   "name": "note-uplang-dev",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "Reactive native notebooks for up with DAG cell scheduling, interactive widgets, live charts, tables, media outputs, and HTML/ipynb export.",

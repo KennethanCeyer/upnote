@@ -76,6 +76,9 @@ class WidgetRegistry {
         if spec.kind == "slider" || spec.kind == "number" {
             sb.append("<input type=\"range\" min=\"" + formatFloat(spec.minVal, 4) + "\" max=\"" + formatFloat(spec.maxVal, 4) + "\" step=\"" + formatFloat(spec.step, 4) + "\" value=\"" + spec.value + "\" oninput=\"upnoteSetWidget('" + spec.varName + "', this.value)\" />")
             sb.append("<span class=\"un-wval\">" + spec.value + "</span>")
+        } else if spec.kind == "range" {
+            sb.append("<input type=\"text\" class=\"un-range-input\" value=\"" + spec.value + "\" placeholder=\"" + formatFloat(spec.minVal, 2) + ".." + formatFloat(spec.maxVal, 2) + "\" onchange=\"upnoteSetWidget('" + spec.varName + "', this.value)\" />")
+            sb.append("<span class=\"un-wval\">[" + formatFloat(spec.minVal, 2) + " .. " + formatFloat(spec.maxVal, 2) + "]</span>")
         } else if spec.kind == "select" || spec.kind == "tabs" {
             sb.append("<select onchange=\"upnoteSetWidget('" + spec.varName + "', this.value)\">")
             for i in range(len(spec.options)) {
@@ -110,6 +113,21 @@ class WidgetRegistry {
 ## @return Configured WidgetSpec.
 func sliderWidget(varName: str, label: str, minVal: float, maxVal: float, stepVal: float, initial: float) -> WidgetSpec {
     return WidgetSpec(varName, "slider", label, formatFloat(initial, 4), minVal, maxVal, stepVal, List<str>())
+}
+
+## Create a dual-bound range WidgetSpec bound to varName (injects varName_min, varName_max, and varName).
+##
+## @param varName Target up variable name.
+## @param label Visible UI label.
+## @param minVal Minimum allowed bound.
+## @param maxVal Maximum allowed bound.
+## @param stepVal Step increment.
+## @param initialLo Initial lower bound.
+## @param initialHi Initial upper bound.
+## @return Configured WidgetSpec.
+func rangeWidget(varName: str, label: str, minVal: float, maxVal: float, stepVal: float, initialLo: float, initialHi: float) -> WidgetSpec {
+    val = formatFloat(initialLo, 4) + ".." + formatFloat(initialHi, 4)
+    return WidgetSpec(varName, "range", label, val, minVal, maxVal, stepVal, List<str>())
 }
 
 ## Create a dropdown select WidgetSpec bound to varName.

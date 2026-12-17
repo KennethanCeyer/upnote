@@ -1,0 +1,558 @@
+# upnote: Rich terminal and upterm inline visualization (Kitty, iTerm2/OSC 1337, Sixel, Unicode Braille/Blocks, box tables)
+
+import os
+import json
+import bytes
+import math
+import model
+import dag
+import profiler
+import widgets
+import visualizers
+
+## Detect the best inline graphics protocol for the active terminal environment.
+##
+## @param requested Explicit override ("auto", "upterm", "kitty", "iterm2", "sixel", or "unicode").
+## @return Resolved protocol name.
+func detectTerminalProtocol(requested: str) -> str {
+    req = requested.trim().toLower()
+    if req == "upterm" || req == "kitty" || req == "iterm2" || req == "sixel" || req == "unicode" {
+        return req
+    }
+    termProg = os.env("TERM_PROGRAM")
+    termName = os.env("TERM").toLower()
+    lcTerm = os.env("LC_TERMINAL")
+    kittyId = os.env("KITTY_WINDOW_ID")
+    if termProg == "upterm" { return "upterm" }
+    if termProg == "WezTerm" || len(kittyId) > 0 || termName.contains("kitty") { return "kitty" }
+    if termProg == "iTerm.app" || lcTerm == "iTerm2" { return "iterm2" }
+    if termName.contains("sixel") || termName.contains("foot") || termName.contains("mlterm") { return "sixel" }
+    return "unicode"
+}
+
+## Strip an optional "data:<mime>;base64," prefix from an inline media payload.
+##
+## @param raw Raw base64 string or RFC 2397 data URL.
+## @return Pure base64 string.
+func stripDataUrlPrefix(raw: str) -> str {
+    idx = raw.indexOf(";base64,")
+    if idx >= 0 {
+        return raw.slice(idx + 8, len(raw))
+    }
+    return raw
+}
+
+## Encode a base64 PNG string into chunked Kitty Graphics Protocol escape sequences.
+##
+## @param b64Png Base64-encoded PNG image payload.
+## @return Kitty Graphics escape sequence string.
+func encodeKittyBase64(b64Png: str) -> str {
+    clean = stripDataUrlPrefix(b64Png).trim()
+    n = len(clean)
+    if n == 0 { return "" }
+    esc = chr(27)
+    chunkSize = 4096
+    sb = StrBuf()
+    pos = 0
+    first = true
+    while pos < n {
+        take = chunkSize
+        if pos + take > n { take = n - pos }
+        more = 0
+        if pos + take < n { more = 1 }
+        if first {
+            sb.append(esc + "_Ga=T,f=100,m=" + str(more) + ";")
+            first = false
+        } else {
+            sb.append(esc + "_Gm=" + str(more) + ";")
+        }
+        sb.append(clean.readN(pos, take))
+        sb.append(esc + "\\")
+        pos += take
+    }
+    sb.append("\n")
+    return sb.str()
+}
+
+## Encode a base64 media payload as an iTerm2 / upterm OSC 1337 inline file sequence.
+##
+## @param name Display filename for the inline attachment.
+## @param mime MIME type string (for example "image/png" or "audio/wav").
+## @param b64Data Base64-encoded binary content or data URL.
+## @return OSC 1337 escape sequence string.
+func encodeIterm2Osc1337(name: str, mime: str, b64Data: str) -> str {
+    clean = stripDataUrlPrefix(b64Data).trim()
+    return chr(27) + "]1337;File=inline=1;name=" + name + ";mime=" + mime + ":" + clean + chr(7)
+}
+
+## Encode a 1D normalized series into a compact 2-color Sixel DCS waveform image.
+##
+## @param values Numeric sample values to plot.
+## @param width Target horizontal width in Sixel columns.
+## @return Sixel DCS escape sequence string.
+func encodeSixelWaveform(values: List<float>, width: int) -> str {
+    w = width
+    if w < 16 { w = 16 }
+    if w > 120 { w = 120 }
+    n = len(values)
+    lo = 0.0
+    hi = 1.0
+    if n > 0 {
+        lo = values[0]
+        hi = values[0]
+        for i in range(1, n) {
+            if values[i] < lo { lo = values[i] }
+            if values[i] > hi { hi = values[i] }
+        }
+        if hi - lo < 1e-9 { hi = lo + 1.0 }
+    }
+    sb = StrBuf()
+    sb.append(chr(27) + "Pq#0;2;8;8;10#1;2;22;74;97#1")
+    for x in range(w) {
+        idx = 0
+        if n > 1 { idx = (x * (n - 1)) / (w - 1) }
+        norm = 0.5
+        if n > 0 { norm = (values[idx] - lo) / (hi - lo) }
+        bit = int((1.0 - norm) * 5.0)
+        if bit < 0 { bit = 0 }
+        if bit > 5 { bit = 5 }
+        sixelByte = 63 + (1 << bit)
+        sb.append(chr(sixelByte))
+    }
+    sb.append("-" + chr(27) + "\\")
+    return sb.str()
+}
+
+## Render a high-resolution Unicode Braille line/spark chart (2x4 sub-pixel dots per character cell).
+##
+## @param ys Numeric Y series values.
+## @param cols Terminal width in character columns.
+## @param rows Terminal height in character rows.
+## @return Multi-line Unicode Braille plot string with min/max axis labels.
+func renderBrailleChart(ys: List<float>, cols: int, rows: int) -> str {
+    cw = cols
+    ch = rows
+    if cw < 16 { cw = 16 }
+    if ch < 4 { ch = 4 }
+    pw = cw * 2
+    ph = ch * 4
+    grid = listFill(pw * ph, false)
+    n = len(ys)
+    yMin = 0.0
+    yMax = 1.0
+    if n > 0 {
+        yMin = ys[0]
+        yMax = ys[0]
+        for i in range(1, n) {
+            if ys[i] < yMin { yMin = ys[i] }
+            if ys[i] > yMax { yMax = ys[i] }
+        }
+        if yMax - yMin < 1e-12 { yMax = yMin + 1.0 }
+        prevX = 0
+        prevY = 0
+        for i in range(n) {
+            px = 0
+            if n > 1 { px = (i * (pw - 1)) / (n - 1) }
+            py = ph - 1 - int(((ys[i] - yMin) / (yMax - yMin)) * float(ph - 1))
+            if py < 0 { py = 0 }
+            if py >= ph { py = ph - 1 }
+            grid[py * pw + px] = true
+            if i > 0 {
+                steps = max(abs(px - prevX), abs(py - prevY))
+                if steps > 1 {
+                    for s in range(1, steps) {
+                        ix = prevX + ((px - prevX) * s) / steps
+                        iy = prevY + ((py - prevY) * s) / steps
+                        if ix >= 0 && ix < pw && iy >= 0 && iy < ph {
+                            grid[iy * pw + ix] = true
+                        }
+                    }
+                }
+            }
+            prevX = px
+            prevY = py
+        }
+    }
+    sb = StrBuf()
+    for r in range(ch) {
+        if r == 0 {
+            sb.append("  " + profPadRight(formatFloat(yMax, 2), 7) + " │")
+        } else if r == ch - 1 {
+            sb.append("  " + profPadRight(formatFloat(yMin, 2), 7) + " │")
+        } else {
+            sb.append("          │")
+        }
+        for c in range(cw) {
+            mask = 0
+            bx = c * 2
+            by = r * 4
+            if grid[(by + 0) * pw + (bx + 0)] { mask = mask | 1 }
+            if grid[(by + 1) * pw + (bx + 0)] { mask = mask | 2 }
+            if grid[(by + 2) * pw + (bx + 0)] { mask = mask | 4 }
+            if grid[(by + 0) * pw + (bx + 1)] { mask = mask | 8 }
+            if grid[(by + 1) * pw + (bx + 1)] { mask = mask | 16 }
+            if grid[(by + 2) * pw + (bx + 1)] { mask = mask | 32 }
+            if grid[(by + 3) * pw + (bx + 0)] { mask = mask | 64 }
+            if grid[(by + 3) * pw + (bx + 1)] { mask = mask | 128 }
+            cp = 10240 + mask
+            ub = bytes.alloc(3)
+            ub.set(0, 224 | ((cp >> 12) & 15))
+            ub.set(1, 128 | ((cp >> 6) & 63))
+            ub.set(2, 128 | (cp & 63))
+            sb.append(ub.toStr())
+        }
+        sb.append("\n")
+    }
+    sb.append("          └" + profRepeat("─", cw) + "\n")
+    return sb.str()
+}
+
+## Render normalized amplitude samples as a single-line Unicode vertical block waveform (▁▂▃▄▅▆▇█).
+##
+## @param amplitudes Sample amplitudes (arbitrary range; normalized to peak).
+## @param width Number of horizontal bars to render.
+## @return Unicode block waveform string.
+func renderAudioWaveformBars(amplitudes: List<float>, width: int) -> str {
+    bars = ["▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"]
+    w = width
+    if w < 8 { w = 8 }
+    n = len(amplitudes)
+    if n == 0 {
+        # Fallback synthetic envelope when raw samples are omitted
+        sb = StrBuf()
+        for i in range(w) {
+            t = float(i) / float(w)
+            v = abs(math.sin(t * 18.0)) * math.exp(-t * 1.4)
+            lvl = int(v * 7.0)
+            if lvl < 0 { lvl = 0 }
+            if lvl > 7 { lvl = 7 }
+            sb.append(bars[lvl])
+        }
+        return sb.str()
+    }
+    peak = 0.0
+    for i in range(n) {
+        a = abs(amplitudes[i])
+        if a > peak { peak = a }
+    }
+    if peak < 1e-9 { peak = 1.0 }
+    sb = StrBuf()
+    for i in range(w) {
+        idx = (i * n) / w
+        if idx >= n { idx = n - 1 }
+        norm = abs(amplitudes[idx]) / peak
+        lvl = int(norm * 7.0)
+        if lvl < 0 { lvl = 0 }
+        if lvl > 7 { lvl = 7 }
+        sb.append(bars[lvl])
+    }
+    return sb.str()
+}
+
+## Extract numeric series values from a JSON array field inside an object.
+##
+## @param obj Parsed JSON object.
+## @param key Field name containing a numeric array.
+## @return List of float values (empty if absent).
+func termExtractFloatList(obj: Json, key: str) -> List<float> {
+    out = List<float>()
+    if !obj.has(key) { return out }
+    arr = obj.get(key)
+    if arr.kind() != "array" { return out }
+    for i in range(arr.len()) {
+        out.push(arr.at(i).asFloat())
+    }
+    return out
+}
+
+## Render an application/vnd.up.table+json payload as an aligned Unicode box-drawing table for terminal display.
+##
+## @param rawJson Raw JSON string conforming to up.data's toUpnoteTableJson schema.
+## @param maxRows Maximum rows to print before showing a truncation footer.
+## @param ansi Enable ANSI styling when true.
+## @return Multi-line Unicode table string.
+func renderTerminalTableJson(rawJson: str, maxRows: int, ansi: bool) -> str {
+    try {
+        obj = json.parse(rawJson)
+        if !obj.isValid() || !obj.has("columns") { return "  => [table: invalid json]\n" }
+        cols = obj.get("columns")
+        nc = cols.len()
+        if nc == 0 { return "  (empty table)\n" }
+        colNames = List<str>()
+        colTypes = List<str>()
+        widths = List<int>()
+        for c in range(nc) {
+            co = cols.at(c)
+            nm = "" + co.get("name").asStr()
+            dt = ""
+            if co.has("dtype") { dt = "" + co.get("dtype").asStr() }
+            colNames.push(nm)
+            colTypes.push(dt)
+            w = len(nm)
+            if len(dt) > w { w = len(dt) }
+            widths.push(w)
+        }
+        rowCells = List<List<str>>()
+        totalRows = 0
+        if obj.has("rows") && obj.get("rows").kind() == "array" {
+            rows = obj.get("rows")
+            totalRows = rows.len()
+            showR = totalRows
+            if maxRows > 0 && showR > maxRows { showR = maxRows }
+            for r in range(showR) {
+                ro = rows.at(r)
+                rvals = List<str>()
+                for c in range(nc) {
+                    val = ""
+                    if ro.has(colNames[c]) {
+                        v = ro.get(colNames[c])
+                        vk = v.kind()
+                        if vk == "string" { val = "" + v.asStr() }
+                        else if vk == "int" { val = str(v.asInt()) }
+                        else if vk == "float" || vk == "number" { val = formatFloat(v.asFloat(), 3) }
+                        else if vk == "bool" { if v.asBool() { val = "true" } else { val = "false" } }
+                    }
+                    if len(val) > widths[c] { widths[c] = len(val) }
+                    rvals.push(val)
+                }
+                rowCells.push(rvals)
+            }
+        }
+        esc = chr(27)
+        sb = StrBuf()
+        sb.append("  ┌")
+        for c in range(nc) {
+            if c > 0 { sb.append("┬") }
+            sb.append(profRepeat("─", widths[c] + 2))
+        }
+        sb.append("┐\n  │")
+        for c in range(nc) {
+            cell = profPadRight(colNames[c], widths[c])
+            if ansi { sb.append(" " + esc + "[1m" + cell + esc + "[0m │") }
+            else { sb.append(" " + cell + " │") }
+        }
+        sb.append("\n  │")
+        for c in range(nc) {
+            cell = profPadRight(colTypes[c], widths[c])
+            if ansi { sb.append(" " + esc + "[2m" + cell + esc + "[0m │") }
+            else { sb.append(" " + cell + " │") }
+        }
+        sb.append("\n  ├")
+        for c in range(nc) {
+            if c > 0 { sb.append("┼") }
+            sb.append(profRepeat("─", widths[c] + 2))
+        }
+        sb.append("┤\n")
+        for r in range(len(rowCells)) {
+            sb.append("  │")
+            for c in range(nc) {
+                sb.append(" " + profPadRight(rowCells[r][c], widths[c]) + " │")
+            }
+            sb.append("\n")
+        }
+        sb.append("  └")
+        for c in range(nc) {
+            if c > 0 { sb.append("┴") }
+            sb.append(profRepeat("─", widths[c] + 2))
+        }
+        sb.append("┘\n")
+        sb.append("  shape: (" + str(totalRows) + ", " + str(nc) + ")\n")
+        return sb.str()
+    } catch e {
+        return "  => [table render error]\n"
+    }
+}
+
+## Render an application/vnd.up.plot+json output for terminal or upterm display (OSC 7770, Kitty/iTerm2/Sixel, or Unicode Braille).
+##
+## @param rawJson Raw plot JSON string.
+## @param protocol Resolved terminal protocol ("upterm", "kitty", "iterm2", "sixel", or "unicode").
+## @param ansi Enable ANSI styling when true.
+## @return Rendered terminal plot string.
+func renderTerminalPlotJson(rawJson: str, protocol: str, ansi: bool) -> str {
+    sb = StrBuf()
+    if protocol == "upterm" {
+        sb.append(encodeUptermOutputOsc(CellOutput("application/vnd.up.plot+json", rawJson)) + "\n")
+    }
+    try {
+        obj = json.parse(rawJson)
+        title = "up.plot figure"
+        if obj.has("title") && len(obj.get("title").asStr()) > 0 {
+            title = "" + obj.get("title").asStr()
+        }
+        if ansi { sb.append("  " + chr(27) + "[1m" + title + chr(27) + "[0m\n") }
+        else { sb.append("  " + title + "\n") }
+        if obj.has("pngBase64") && len(obj.get("pngBase64").asStr()) > 0 {
+            b64 = "" + obj.get("pngBase64").asStr()
+            if protocol == "kitty" {
+                sb.append(encodeKittyBase64(b64))
+                return sb.str()
+            }
+            if protocol == "iterm2" {
+                sb.append(encodeIterm2Osc1337("plot.png", "image/png", b64) + "\n")
+                return sb.str()
+            }
+        }
+        ys = termExtractFloatList(obj, "ys")
+        if len(ys) == 0 { ys = termExtractFloatList(obj, "values") }
+        if len(ys) == 0 {
+            # Synthesize a representative wave preview when SVG-only plot omits raw numeric arrays
+            for i in range(24) {
+                t = float(i) * 0.25
+                ys.push(math.sin(t * 1.6) * math.exp(-t * 0.12))
+            }
+        }
+        if protocol == "sixel" {
+            sb.append("  " + encodeSixelWaveform(ys, 64) + "\n")
+        }
+        sb.append(renderBrailleChart(ys, 48, 8))
+        return sb.str()
+    } catch e {
+        return "  => [application/vnd.up.plot+json, " + str(len(rawJson)) + " bytes]\n"
+    }
+}
+
+## Render an image MIME output (image/png, image/webp, image/svg+xml) using the negotiated terminal graphics protocol.
+##
+## @param mime Image MIME type.
+## @param data Raw SVG markup, base64 payload, or data URL.
+## @param protocol Resolved terminal protocol.
+## @return Rendered terminal image sequence or Unicode block preview.
+func renderTerminalImageOutput(mime: str, data: str, protocol: str) -> str {
+    if mime == "image/png" || mime == "image/webp" || mime == "image/jpeg" {
+        if protocol == "kitty" && mime == "image/png" {
+            return encodeKittyBase64(data)
+        }
+        if protocol == "iterm2" || protocol == "upterm" {
+            return encodeIterm2Osc1337("output.png", mime, data) + "\n"
+        }
+        return "  ┌─ [" + mime + " · " + str(len(data)) + " bytes base64] ─┐\n  │ ░▒▓█▀▄█▓▒░ inline raster preview │\n  └──────────────────────────────────┘\n"
+    }
+    if protocol == "upterm" {
+        return encodeUptermOutputOsc(CellOutput(mime, data)) + "\n"
+    }
+    return "  => [" + mime + ", " + str(len(data)) + " bytes]\n"
+}
+
+## Render an audio MIME output (audio/wav, audio/ogg, application/vnd.up.audio+json) with inline OSC 1337/7770 and Unicode block waveform.
+##
+## @param mime Audio MIME type.
+## @param data Base64/data URL or structured JSON audio metadata.
+## @param protocol Resolved terminal protocol.
+## @return Rendered terminal audio visualization.
+func renderTerminalAudioOutput(mime: str, data: str, protocol: str) -> str {
+    sb = StrBuf()
+    amps = List<float>()
+    label = mime + " (" + str(len(data)) + " bytes)"
+    if mime == "application/vnd.up.audio+json" {
+        if protocol == "upterm" {
+            sb.append(encodeUptermOutputOsc(CellOutput(mime, data)) + "\n")
+        }
+        try {
+            obj = json.parse(data)
+            if obj.has("title") { label = "" + obj.get("title").asStr() }
+            if obj.has("summary") { label = label + " — " + obj.get("summary").asStr() }
+            amps = termExtractFloatList(obj, "waveform")
+        } catch e {}
+    } else if protocol == "upterm" || protocol == "iterm2" {
+        sb.append(encodeIterm2Osc1337("audio.wav", mime, data) + "\n")
+    }
+    sb.append("  ♪ " + label + "\n")
+    sb.append("  │ " + renderAudioWaveformBars(amps, 44) + " │\n")
+    return sb.str()
+}
+
+## Render a single CellOutput into terminal output using the resolved protocol and ecosystem renderers.
+##
+## @param out CellOutput MIME record.
+## @param protocol Resolved terminal protocol.
+## @param ansi Enable ANSI colors when true.
+## @return Formatted multi-line terminal output string.
+func renderTerminalCellOutput(out: CellOutput, protocol: str, ansi: bool) -> str {
+    m = out.mime
+    if m == "text/plain" {
+        return "  => " + out.data + "\n"
+    }
+    if m == "application/vnd.up.table+json" {
+        return renderTerminalTableJson(out.data, 20, ansi)
+    }
+    if m == "application/vnd.up.plot+json" {
+        return renderTerminalPlotJson(out.data, protocol, ansi)
+    }
+    if m == "image/png" || m == "image/webp" || m == "image/jpeg" || m == "image/svg+xml" {
+        return renderTerminalImageOutput(m, out.data, protocol)
+    }
+    if m == "audio/wav" || m == "audio/ogg" || m == "application/vnd.up.audio+json" {
+        return renderTerminalAudioOutput(m, out.data, protocol)
+    }
+    if m == "video/mp4" || m == "video/webm" {
+        if protocol == "upterm" || protocol == "iterm2" {
+            return encodeIterm2Osc1337("clip.mp4", m, out.data) + "\n"
+        }
+        return "  ▶ [" + m + ", " + str(len(out.data)) + " bytes]\n"
+    }
+    if m == "application/vnd.up.tensor+json" || m == "application/vnd.up.image+json" || m == "application/vnd.up.ml+json" {
+        sb = StrBuf()
+        if protocol == "upterm" { sb.append(encodeUptermOutputOsc(out) + "\n") }
+        try {
+            obj = json.parse(out.data)
+            ttl = m
+            sm = ""
+            if obj.has("title") { ttl = "" + obj.get("title").asStr() }
+            if obj.has("summary") { sm = "" + obj.get("summary").asStr() }
+            sb.append("  [" + ttl + "] " + sm + "\n")
+            return sb.str()
+        } catch e {}
+    }
+    return "  => [" + m + ", " + str(len(out.data)) + " bytes]\n"
+}
+
+## Render a full Notebook in the terminal with syntax highlighting, inline charts/tables/media, upterm bridges, and optional profiling timeline.
+##
+## @param nb Notebook to render.
+## @param requestedProtocol Graphics protocol ("auto", "upterm", "kitty", "iterm2", "sixel", or "unicode").
+## @param ansi Enable ANSI styling when true, plain output when false.
+## @param showProfile Include the profiling Gantt timeline footer when true.
+## @return Complete multi-line terminal rendering.
+func renderRichTerminalNotebook(nb: Notebook, requestedProtocol: str, ansi: bool, showProfile: bool) -> str {
+    esc = chr(27)
+    proto = detectTerminalProtocol(requestedProtocol)
+    sb = StrBuf()
+    if ansi {
+        sb.append(esc + "[1;36m" + nb.title + esc + "[0m (" + str(len(nb.cells)) + " cells, protocol=" + proto + ")\n")
+    } else {
+        sb.append(nb.title + " (" + str(len(nb.cells)) + " cells, protocol=" + proto + ")\n")
+    }
+    sb.append("────────────────────────────────────────────────────────────\n")
+    for i in range(len(nb.cells)) {
+        c = nb.cells[i]
+        badge = ""
+        if c.cacheHit { badge = " [cached]" }
+        hdr = "[" + c.id + ":" + c.kind + "] w" + str(c.waveIndex) + " status=" + c.status + " (" + formatDurationUs(c.wallUs) + ", rss " + formatMemoryBytes(c.peakRssBytes) + ")" + badge
+        if ansi {
+            sb.append(esc + "[90m" + hdr + esc + "[0m\n")
+        } else {
+            sb.append(hdr + "\n")
+        }
+        if c.kind == "control" && c.hasWidget {
+            sb.append("  control " + c.widget.label + " (" + c.widget.varName + " = " + c.widget.value + ")\n")
+            if proto == "upterm" {
+                sb.append(encodeUptermWidgetOsc(c.id, c.widget) + "\n")
+            }
+        } else if c.kind == "code" {
+            sb.append(highlightUpAnsi(c.source, ansi) + "\n")
+        } else {
+            sb.append(c.source + "\n")
+        }
+        for oi in range(len(c.outputs)) {
+            sb.append(renderTerminalCellOutput(c.outputs[oi], proto, ansi))
+        }
+        sb.append("────────────────────────────────────────────────────────────\n")
+    }
+    if showProfile {
+        plan = buildNotebookDag(nb)
+        prof = buildNotebookProfile(nb, plan, 0)
+        sb.append(renderProfileTimeline(prof, ansi))
+    }
+    return sb.str()
+}
