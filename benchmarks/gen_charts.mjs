@@ -171,12 +171,13 @@ function buildRows(data) {
     });
   }
   if (s.cold_exec) {
+    const expSum = data.verification?.nb3_expected_sum;
     rows.push({
       metric: "Cold Cell Execution (3 cells)",
       upnote: fmtMs(s.cold_exec.upnote?.median_ms),
       jupyter: fmtMs(s.cold_exec.jupyter?.median_ms),
       marimo: fmtMs(s.cold_exec.marimo?.median_ms),
-      notes: "Full process & kernel boot; verified sum=151.3164",
+      notes: expSum !== undefined ? `Full process & kernel boot; verified sum=${expSum}` : "Full process & kernel boot; verified output parity",
     });
   }
   if (s.warm_exec) {

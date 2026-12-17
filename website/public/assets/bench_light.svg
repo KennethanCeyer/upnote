@@ -1,56 +1,68 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 490" width="840" height="490" role="img" aria-label="upnote vs Jupyter and Marimo Benchmark Comparison">
-<rect width="840" height="490" rx="10" fill="#ffffff" stroke="#e4e4e7" stroke-width="1" />
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 554" width="840" height="554" role="img" aria-label="upnote vs Jupyter and Marimo Benchmark Comparison">
+<rect width="840" height="554" rx="10" fill="#ffffff" stroke="#e4e4e7" stroke-width="1" />
 <text x="28" y="34" fill="#101216" font-family="'Plus Jakarta Sans', -apple-system, sans-serif" font-size="17" font-weight="700">upnote vs Jupyter &amp; Marimo — Reactive Notebook Benchmarks</text>
-<text x="28" y="54" fill="#6e6e73" font-family="'Roboto Mono', ui-monospace, monospace" font-size="11">Isolated GCP n2-standard-8 (Intel Ice Lake, 8 vCPU) · Run #49937953105 · Median latency (ms, lower is faster)</text>
+<text x="28" y="54" fill="#6e6e73" font-family="'Roboto Mono', ui-monospace, monospace" font-size="11">Isolated GCP n2-standard-8 (Intel Ice Lake, 8 vCPU) · Run #49959477225 · Median latency (ms, lower is faster)</text>
 <rect x="28" y="68" width="10" height="10" rx="2" fill="#0284c7" /><text x="43" y="77" fill="#6e6e73" font-family="'Roboto Mono', monospace" font-size="10">upnote (-O3)</text>
 <rect x="136" y="68" width="10" height="10" rx="2" fill="#059669" /><text x="151" y="77" fill="#6e6e73" font-family="'Roboto Mono', monospace" font-size="10">upnote (cached)</text>
 <rect x="268" y="68" width="10" height="10" rx="2" fill="#71717a" /><text x="283" y="77" fill="#6e6e73" font-family="'Roboto Mono', monospace" font-size="10">Jupyter</text>
 <rect x="352" y="68" width="10" height="10" rx="2" fill="#7c3aed" /><text x="367" y="77" fill="#6e6e73" font-family="'Roboto Mono', monospace" font-size="10">Marimo</text>
-<rect x="188" y="94" width="530" height="320" rx="4" fill="#fafafa" stroke="#e4e4e7" stroke-width="1" />
-<line x1="188.0" y1="94" x2="188.0" y2="414" stroke="#ededf0" stroke-width="1" />
-<text x="188.0" y="432" text-anchor="middle" fill="#6e6e73" font-family="'Roboto Mono', monospace" font-size="10">0</text>
-<line x1="320.5" y1="94" x2="320.5" y2="414" stroke="#ededf0" stroke-width="1" />
-<text x="320.5" y="432" text-anchor="middle" fill="#6e6e73" font-family="'Roboto Mono', monospace" font-size="10">450</text>
-<line x1="453.0" y1="94" x2="453.0" y2="414" stroke="#ededf0" stroke-width="1" />
-<text x="453.0" y="432" text-anchor="middle" fill="#6e6e73" font-family="'Roboto Mono', monospace" font-size="10">900</text>
-<line x1="585.5" y1="94" x2="585.5" y2="414" stroke="#ededf0" stroke-width="1" />
-<text x="585.5" y="432" text-anchor="middle" fill="#6e6e73" font-family="'Roboto Mono', monospace" font-size="10">1,350</text>
-<line x1="718.0" y1="94" x2="718.0" y2="414" stroke="#ededf0" stroke-width="1" />
-<text x="718.0" y="432" text-anchor="middle" fill="#6e6e73" font-family="'Roboto Mono', monospace" font-size="10">1,800</text>
+<rect x="188" y="94" width="530" height="384" rx="4" fill="#fafafa" stroke="#e4e4e7" stroke-width="1" />
+<line x1="188.0" y1="94" x2="188.0" y2="478" stroke="#ededf0" stroke-width="1" />
+<text x="188.0" y="496" text-anchor="middle" fill="#6e6e73" font-family="'Roboto Mono', monospace" font-size="10">0</text>
+<line x1="320.5" y1="94" x2="320.5" y2="478" stroke="#ededf0" stroke-width="1" />
+<text x="320.5" y="496" text-anchor="middle" fill="#6e6e73" font-family="'Roboto Mono', monospace" font-size="10">475</text>
+<line x1="453.0" y1="94" x2="453.0" y2="478" stroke="#ededf0" stroke-width="1" />
+<text x="453.0" y="496" text-anchor="middle" fill="#6e6e73" font-family="'Roboto Mono', monospace" font-size="10">950</text>
+<line x1="585.5" y1="94" x2="585.5" y2="478" stroke="#ededf0" stroke-width="1" />
+<text x="585.5" y="496" text-anchor="middle" fill="#6e6e73" font-family="'Roboto Mono', monospace" font-size="10">1,425</text>
+<line x1="718.0" y1="94" x2="718.0" y2="478" stroke="#ededf0" stroke-width="1" />
+<text x="718.0" y="496" text-anchor="middle" fill="#6e6e73" font-family="'Roboto Mono', monospace" font-size="10">1,900</text>
 <text x="174" y="130.0" text-anchor="end" fill="#101216" font-family="'Roboto Mono', monospace" font-size="11">DAG Plan (24 cells)</text>
 <rect x="188" y="101.0" width="3.0" height="14" rx="2" fill="#0284c7" />
-<text x="197.0" y="113.0" fill="#6e6e73" font-family="'Roboto Mono', monospace" font-size="10">1.8 ms</text>
-<rect x="188" y="119.0" width="6.9" height="14" rx="2" fill="#71717a" />
-<text x="200.9" y="131.0" fill="#6e6e73" font-family="'Roboto Mono', monospace" font-size="10">23.4 ms</text>
-<rect x="188" y="137.0" width="218.8" height="14" rx="2" fill="#7c3aed" />
-<text x="412.8" y="149.0" fill="#6e6e73" font-family="'Roboto Mono', monospace" font-size="10">743 ms</text>
+<text x="197.0" y="113.0" fill="#6e6e73" font-family="'Roboto Mono', monospace" font-size="10">2.1 ms</text>
+<rect x="188" y="119.0" width="7.2" height="14" rx="2" fill="#71717a" />
+<text x="201.2" y="131.0" fill="#6e6e73" font-family="'Roboto Mono', monospace" font-size="10">25.6 ms</text>
+<rect x="188" y="137.0" width="222.4" height="14" rx="2" fill="#7c3aed" />
+<text x="416.4" y="149.0" fill="#6e6e73" font-family="'Roboto Mono', monospace" font-size="10">797 ms</text>
 <line x1="188" y1="158.0" x2="718" y2="158.0" stroke="#ededf0" stroke-width="1" />
 <text x="174" y="194.0" text-anchor="end" fill="#101216" font-family="'Roboto Mono', monospace" font-size="11">Cold Exec (3 cells)</text>
-<rect x="188" y="165.0" width="10.3" height="14" rx="2" fill="#0284c7" />
-<text x="204.3" y="177.0" fill="#6e6e73" font-family="'Roboto Mono', monospace" font-size="10">35.1 ms</text>
-<rect x="188" y="183.0" width="423.3" height="14" rx="2" fill="#71717a" />
-<text x="617.3" y="195.0" fill="#6e6e73" font-family="'Roboto Mono', monospace" font-size="10">1,438 ms</text>
-<rect x="188" y="201.0" width="450.3" height="14" rx="2" fill="#7c3aed" />
-<text x="644.3" y="213.0" fill="#6e6e73" font-family="'Roboto Mono', monospace" font-size="10">1,529 ms</text>
+<rect x="188" y="165.0" width="10.4" height="14" rx="2" fill="#0284c7" />
+<text x="204.4" y="177.0" fill="#6e6e73" font-family="'Roboto Mono', monospace" font-size="10">37.1 ms</text>
+<rect x="188" y="183.0" width="407.1" height="14" rx="2" fill="#71717a" />
+<text x="601.1" y="195.0" fill="#6e6e73" font-family="'Roboto Mono', monospace" font-size="10">1,459 ms</text>
+<rect x="188" y="201.0" width="190.6" height="14" rx="2" fill="#7c3aed" />
+<text x="384.6" y="213.0" fill="#6e6e73" font-family="'Roboto Mono', monospace" font-size="10">683 ms</text>
 <line x1="188" y1="222.0" x2="718" y2="222.0" stroke="#ededf0" stroke-width="1" />
-<text x="174" y="258.0" text-anchor="end" fill="#101216" font-family="'Roboto Mono', monospace" font-size="11">8-Cell Cascade</text>
-<rect x="188" y="238.0" width="10.3" height="14" rx="2" fill="#0284c7" />
-<text x="204.3" y="250.0" fill="#6e6e73" font-family="'Roboto Mono', monospace" font-size="10">35.0 ms</text>
-<rect x="188" y="256.0" width="420.8" height="14" rx="2" fill="#71717a" />
-<text x="614.8" y="268.0" fill="#6e6e73" font-family="'Roboto Mono', monospace" font-size="10">1,429 ms</text>
+<text x="174" y="258.0" text-anchor="end" fill="#101216" font-family="'Roboto Mono', monospace" font-size="11">Warm Exec (3 cells)</text>
+<rect x="188" y="229.0" width="3.0" height="14" rx="2" fill="#059669" />
+<text x="197.0" y="241.0" fill="#6e6e73" font-family="'Roboto Mono', monospace" font-size="10">2.3 ms</text>
+<rect x="188" y="247.0" width="3.0" height="14" rx="2" fill="#71717a" />
+<text x="197.0" y="259.0" fill="#6e6e73" font-family="'Roboto Mono', monospace" font-size="10">8.4 ms</text>
+<rect x="188" y="265.0" width="40.4" height="14" rx="2" fill="#7c3aed" />
+<text x="234.4" y="277.0" fill="#6e6e73" font-family="'Roboto Mono', monospace" font-size="10">145 ms</text>
 <line x1="188" y1="286.0" x2="718" y2="286.0" stroke="#ededf0" stroke-width="1" />
-<text x="174" y="322.0" text-anchor="end" fill="#101216" font-family="'Roboto Mono', monospace" font-size="11">4-Way Parallel Wave</text>
-<rect x="188" y="302.0" width="32.4" height="14" rx="2" fill="#0284c7" />
-<text x="226.4" y="314.0" fill="#6e6e73" font-family="'Roboto Mono', monospace" font-size="10">110 ms</text>
-<rect x="188" y="320.0" width="460.4" height="14" rx="2" fill="#71717a" />
-<text x="654.4" y="332.0" fill="#6e6e73" font-family="'Roboto Mono', monospace" font-size="10">1,564 ms</text>
+<text x="174" y="322.0" text-anchor="end" fill="#101216" font-family="'Roboto Mono', monospace" font-size="11">8-Cell Cascade</text>
+<rect x="188" y="293.0" width="29.6" height="14" rx="2" fill="#0284c7" />
+<text x="223.6" y="305.0" fill="#6e6e73" font-family="'Roboto Mono', monospace" font-size="10">106 ms</text>
+<rect x="188" y="311.0" width="17.8" height="14" rx="2" fill="#71717a" />
+<text x="211.8" y="323.0" fill="#6e6e73" font-family="'Roboto Mono', monospace" font-size="10">63.8 ms</text>
+<rect x="188" y="329.0" width="48.1" height="14" rx="2" fill="#7c3aed" />
+<text x="242.1" y="341.0" fill="#6e6e73" font-family="'Roboto Mono', monospace" font-size="10">172 ms</text>
 <line x1="188" y1="350.0" x2="718" y2="350.0" stroke="#ededf0" stroke-width="1" />
-<text x="174" y="386.0" text-anchor="end" fill="#101216" font-family="'Roboto Mono', monospace" font-size="11">Export HTML (24 cells)</text>
-<rect x="188" y="357.0" width="3.0" height="14" rx="2" fill="#0284c7" />
-<text x="197.0" y="369.0" fill="#6e6e73" font-family="'Roboto Mono', monospace" font-size="10">2.2 ms</text>
-<rect x="188" y="375.0" width="277.2" height="14" rx="2" fill="#71717a" />
-<text x="471.2" y="387.0" fill="#6e6e73" font-family="'Roboto Mono', monospace" font-size="10">942 ms</text>
-<rect x="188" y="393.0" width="436.2" height="14" rx="2" fill="#7c3aed" />
-<text x="630.2" y="405.0" fill="#6e6e73" font-family="'Roboto Mono', monospace" font-size="10">1,482 ms</text>
-<text x="453.0" y="480" text-anchor="middle" fill="#6e6e73" font-family="'Plus Jakarta Sans', sans-serif" font-size="11">Median Wall Latency (ms) — Warmup + Median of ≥5 Verified Runs</text>
+<text x="174" y="386.0" text-anchor="end" fill="#101216" font-family="'Roboto Mono', monospace" font-size="11">4-Way Parallel Wave</text>
+<rect x="188" y="357.0" width="31.7" height="14" rx="2" fill="#0284c7" />
+<text x="225.7" y="369.0" fill="#6e6e73" font-family="'Roboto Mono', monospace" font-size="10">114 ms</text>
+<rect x="188" y="375.0" width="36.0" height="14" rx="2" fill="#71717a" />
+<text x="230.0" y="387.0" fill="#6e6e73" font-family="'Roboto Mono', monospace" font-size="10">129 ms</text>
+<rect x="188" y="393.0" width="69.0" height="14" rx="2" fill="#7c3aed" />
+<text x="263.0" y="405.0" fill="#6e6e73" font-family="'Roboto Mono', monospace" font-size="10">247 ms</text>
+<line x1="188" y1="414.0" x2="718" y2="414.0" stroke="#ededf0" stroke-width="1" />
+<text x="174" y="450.0" text-anchor="end" fill="#101216" font-family="'Roboto Mono', monospace" font-size="11">Export HTML (24 cells)</text>
+<rect x="188" y="421.0" width="3.0" height="14" rx="2" fill="#0284c7" />
+<text x="197.0" y="433.0" fill="#6e6e73" font-family="'Roboto Mono', monospace" font-size="10">3.0 ms</text>
+<rect x="188" y="439.0" width="308.1" height="14" rx="2" fill="#71717a" />
+<text x="502.1" y="451.0" fill="#6e6e73" font-family="'Roboto Mono', monospace" font-size="10">1,104 ms</text>
+<rect x="188" y="457.0" width="455.2" height="14" rx="2" fill="#7c3aed" />
+<text x="649.2" y="469.0" fill="#6e6e73" font-family="'Roboto Mono', monospace" font-size="10">1,632 ms</text>
+<text x="453.0" y="544" text-anchor="middle" fill="#6e6e73" font-family="'Plus Jakarta Sans', sans-serif" font-size="11">Median Wall Latency (ms) — Warmup + Median of ≥5 Verified Runs</text>
 </svg>
