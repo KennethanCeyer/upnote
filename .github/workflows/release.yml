@@ -2,79 +2,354 @@ name: Release
 
 on:
   push:
-    tags: ['v*']
+    tags:
+      - 'v*'
   workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to package and publish (e.g. v0.1.0)'
+        required: true
+        default: 'v0.1.0'
 
 permissions:
   contents: write
+  id-token: write
+  attestations: write
 
 jobs:
-  build:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-latest
-            asset: upnote-linux-x86_64
-          - os: macos-15
-            asset: upnote-macos-arm64
-          - os: windows-latest
-            asset: upnote-windows-x86_64.exe
-    runs-on: ${{ matrix.os }}
+  build-binaries:
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
-      - name: Install up (Unix)
-        if: runner.os != 'Windows'
-        shell: bash
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve release tag and semver
+        id: meta
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ github.event.inputs.tag }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          VER="${TAG#v}"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+
+      - name: Install Zig 0.13.0
+        run: |
+          mkdir -p "$HOME/.local/opt" "$HOME/.local/bin"
+          curl -fsSL https://ziglang.org/download/0.13.0/zig-linux-x86_64-0.13.0.tar.xz \
+            | tar -xJ -C "$HOME/.local/opt"
+          ln -sf "$HOME/.local/opt/zig-linux-x86_64-0.13.0/zig" "$HOME/.local/bin/zig"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Install up compiler
         run: |
           curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/main/install.sh | sh
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-          export PATH="$HOME/.local/bin:$PATH"
-          if ! up version --verbose | grep -q "libLLVM 18 in-process"; then
-            mkdir -p "$HOME/.local/opt" "$HOME/.local/bin"
-            curl -fsSL "https://ziglang.org/download/0.13.0/zig-macos-aarch64-0.13.0.tar.xz" | tar -xJ -C "$HOME/.local/opt"
-            ln -sf "$HOME/.local/opt/zig-macos-aarch64-0.13.0/zig" "$HOME/.local/bin/zig"
-          fi
-      - name: Install up (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $Script = Join-Path $env:RUNNER_TEMP "install-up.ps1"
-          Invoke-WebRequest -Uri "https://raw.githubusercontent.com/KennethanCeyer/up/main/install.ps1" -OutFile $Script -UseBasicParsing
-          pwsh -NoProfile -File $Script
-          Add-Content -Path $env:GITHUB_PATH -Value (Join-Path $env:LOCALAPPDATA "up\bin")
-      - name: Build native binary (Unix)
-        if: runner.os != 'Windows'
-        shell: bash
-        run: |
-          mkdir -p dist
-          UP_PATH=src up build -O3 -o "dist/${{ matrix.asset }}" src/main.up
-          chmod +x "dist/${{ matrix.asset }}"
-      - name: Build native binary (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force -Path dist | Out-Null
-          $env:UP_PATH = "src"
-          & up.exe build -O3 -o "dist/${{ matrix.asset }}" src/main.up
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ${{ matrix.asset }}
-          path: dist/${{ matrix.asset }}
+          "$HOME/.local/bin/up" version
 
-  publish:
-    needs: build
-    if: startsWith(github.ref, 'refs/tags/v')
+      - name: Cross-compile all platform binaries and package Linux installers
+        run: |
+          set -euo pipefail
+          TAG="${{ steps.meta.outputs.tag }}"
+          VER="${{ steps.meta.outputs.version }}"
+
+          UP_PATH=src up build -O3 --no-cache -o /tmp/upnote-linux-x86_64 src/main.up
+          /tmp/upnote-linux-x86_64 version || true
+
+          UP_PATH=src up build -O3 --no-cache --target aarch64-linux-gnu -o /tmp/upnote-linux-aarch64 src/main.up
+          UP_PATH=src up build -O3 --no-cache --target aarch64-macos -o /tmp/upnote-darwin-arm64 src/main.up
+          UP_PATH=src up build -O3 --no-cache --target x86_64-macos -o /tmp/upnote-darwin-x86_64 src/main.up
+          UP_PATH=src up build -O3 --no-cache --target x86_64-windows-gnu -o /tmp/upnote-windows-x86_64.exe src/main.up
+
+          mkdir -p dist/release \
+            dist/staging/darwin-arm64/bin \
+            dist/staging/darwin-x86_64/bin \
+            dist/staging/windows-x86_64/bin
+
+          # Preserve raw binary names for install.sh / install.ps1 compatibility
+          cp /tmp/upnote-linux-x86_64 dist/release/upnote-linux-x86_64
+          cp /tmp/upnote-darwin-arm64 dist/release/upnote-macos-arm64
+          cp /tmp/upnote-windows-x86_64.exe dist/release/upnote-windows-x86_64.exe
+
+          pkg_linux() {
+            local stage="$1"
+            local deb_stage="$2"
+            local bin_src="$3"
+            local arch_label="$4"
+            local deb_arch="$5"
+            mkdir -p "$stage/bin" "$deb_stage/DEBIAN" "$deb_stage/usr/local/bin"
+            cp "$bin_src" "$stage/bin/upnote"
+            chmod 755 "$stage/bin/upnote"
+
+            tar -czf "dist/release/upnote-${TAG}-${arch_label}.tar.gz" -C "$stage" bin
+            cp "$bin_src" "$deb_stage/usr/local/bin/upnote"
+            chmod 755 "$deb_stage/usr/local/bin/upnote"
+
+            cat > "$deb_stage/DEBIAN/control" <<EOF
+          Package: upnote
+          Version: ${VER}
+          Section: utils
+          Priority: optional
+          Architecture: ${deb_arch}
+          Maintainer: Up Language <dev@uplang.dev>
+          Homepage: https://upnote.uplang.dev
+          Description: Reactive interactive notebooks for the up programming language
+          EOF
+            dpkg-deb --build --root-owner-group "$deb_stage" "dist/release/upnote-${TAG}-${arch_label}.deb"
+          }
+
+          pkg_linux dist/pkg-linux-x86_64 dist/deb-amd64 /tmp/upnote-linux-x86_64 linux-x86_64 amd64
+          pkg_linux dist/pkg-linux-aarch64 dist/deb-arm64 /tmp/upnote-linux-aarch64 linux-aarch64 arm64
+
+          cp /tmp/upnote-darwin-arm64 dist/staging/darwin-arm64/bin/upnote
+          chmod 755 dist/staging/darwin-arm64/bin/upnote
+          cp /tmp/upnote-darwin-x86_64 dist/staging/darwin-x86_64/bin/upnote
+          chmod 755 dist/staging/darwin-x86_64/bin/upnote
+          cp /tmp/upnote-windows-x86_64.exe dist/staging/windows-x86_64/bin/upnote.exe
+          ls -lh dist/release/
+
+      - name: Upload Linux release packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-linux
+          path: dist/release/*
+
+      - name: Upload macOS staging
+        uses: actions/upload-artifact@v4
+        with:
+          name: staging-macos
+          path: |
+            dist/staging/darwin-arm64
+            dist/staging/darwin-x86_64
+
+      - name: Upload Windows staging
+        uses: actions/upload-artifact@v4
+        with:
+          name: staging-windows
+          path: dist/staging/windows-x86_64
+
+  package-macos-dmg:
+    needs: build-binaries
+    runs-on: macos-latest
+    steps:
+      - name: Download macOS staging
+        uses: actions/download-artifact@v4
+        with:
+          name: staging-macos
+          path: staging
+
+      - name: Package macOS .tar.gz and .dmg installers
+        env:
+          APPLE_CERT_P12_BASE64: ${{ secrets.APPLE_CERT_P12_BASE64 }}
+          APPLE_CERT_PASSWORD: ${{ secrets.APPLE_CERT_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          TAG="${{ needs.build-binaries.outputs.tag }}"
+          chmod +x staging/darwin-arm64/bin/upnote staging/darwin-x86_64/bin/upnote
+          staging/darwin-arm64/bin/upnote version || true
+
+          SIGN_READY=0
+          if [ -n "$APPLE_CERT_P12_BASE64" ] && [ -n "$APPLE_CERT_PASSWORD" ] && [ -n "$APPLE_SIGNING_IDENTITY" ]; then
+            echo "$APPLE_CERT_P12_BASE64" | base64 --decode > /tmp/devid.p12
+            security create-keychain -p "build-temp" build.keychain
+            security default-keychain -s build.keychain
+            security unlock-keychain -p "build-temp" build.keychain
+            security import /tmp/devid.p12 -k build.keychain -P "$APPLE_CERT_PASSWORD" -T /usr/bin/codesign
+            security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "build-temp" build.keychain
+            SIGN_READY=1
+          fi
+
+          mkdir -p out
+          for ARCH in arm64 x86_64; do
+            STAGE="dmg-${ARCH}"
+            mkdir -p "$STAGE/bin"
+            cp "staging/darwin-${ARCH}/bin/upnote" "$STAGE/bin/upnote"
+            chmod 755 "$STAGE/bin/upnote"
+            tar -czf "out/upnote-${TAG}-darwin-${ARCH}.tar.gz" -C "$STAGE" bin
+            if [ "$SIGN_READY" = "1" ]; then
+              codesign --force --options runtime --timestamp --sign "$APPLE_SIGNING_IDENTITY" "$STAGE/bin/upnote"
+            fi
+
+            cat > "$STAGE/Install upnote.command" <<'INSTALL_EOF'
+          #!/bin/bash
+          set -euo pipefail
+          SRC_DIR="$(cd "$(dirname "$0")" && pwd)"
+          TARGET_BIN="$HOME/.local/bin"
+          mkdir -p "$TARGET_BIN"
+          cp -f "$SRC_DIR/bin/upnote" "$TARGET_BIN/upnote"
+          chmod 755 "$TARGET_BIN/upnote"
+          echo "Installed upnote to $TARGET_BIN/upnote"
+          if [[ ":$PATH:" != *":$TARGET_BIN:"* ]]; then
+            echo 'export PATH="$HOME/.local/bin:$PATH"' >> "$HOME/.zshrc"
+          fi
+          "$TARGET_BIN/upnote" version || true
+          INSTALL_EOF
+            chmod 755 "$STAGE/Install upnote.command"
+
+            DMG_PATH="out/upnote-${TAG}-darwin-${ARCH}.dmg"
+            hdiutil create \
+              -volname "upnote ${TAG} (${ARCH})" \
+              -srcfolder "$STAGE" \
+              -ov \
+              -format UDZO \
+              "$DMG_PATH"
+
+            if [ "$SIGN_READY" = "1" ]; then
+              codesign --force --timestamp --sign "$APPLE_SIGNING_IDENTITY" "$DMG_PATH"
+              if [ -n "$APPLE_ID" ] && [ -n "$APPLE_APP_SPECIFIC_PASSWORD" ] && [ -n "$APPLE_TEAM_ID" ]; then
+                xcrun notarytool submit "$DMG_PATH" \
+                  --apple-id "$APPLE_ID" \
+                  --password "$APPLE_APP_SPECIFIC_PASSWORD" \
+                  --team-id "$APPLE_TEAM_ID" \
+                  --wait
+                xcrun stapler staple "$DMG_PATH"
+              fi
+            fi
+          done
+          ls -lh out/
+
+      - name: Upload macOS release packages (.tar.gz + .dmg)
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-macos
+          path: out/*
+
+  package-windows-msi:
+    needs: build-binaries
+    runs-on: windows-latest
+    steps:
+      - name: Checkout packaging assets
+        uses: actions/checkout@v4
+
+      - name: Download Windows staging
+        uses: actions/download-artifact@v4
+        with:
+          name: staging-windows
+          path: staging
+
+      - name: Build Windows .zip, branded WiX v4 .msi
+        shell: pwsh
+        env:
+          WINDOWS_CERT_PFX_BASE64: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
+          WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $Tag = "${{ needs.build-binaries.outputs.tag }}"
+          $Ver = "${{ needs.build-binaries.outputs.version }}"
+          New-Item -ItemType Directory -Path out -Force | Out-Null
+
+          & ".\staging\bin\upnote.exe" version
+
+          $SignTool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" -ErrorAction SilentlyContinue | Sort-Object FullName -Descending | Select-Object -First 1
+          $PfxPath = "$env:TEMP\upnote-codesign.pfx"
+          $CanSign = $false
+          if ($env:WINDOWS_CERT_PFX_BASE64 -and $env:WINDOWS_CERT_PASSWORD -and $SignTool) {
+            [IO.File]::WriteAllBytes($PfxPath, [Convert]::FromBase64String($env:WINDOWS_CERT_PFX_BASE64))
+            $CanSign = $true
+            & $SignTool.FullName sign /f $PfxPath /p $env:WINDOWS_CERT_PASSWORD /fd sha256 /tr http://timestamp.digicert.com /td sha256 "staging\bin\upnote.exe"
+          }
+
+          Compress-Archive -Path "staging\bin" -DestinationPath "out\upnote-$Tag-windows-x86_64.zip" -Force
+
+          dotnet tool install --global wix --version 4.0.5
+          $env:PATH = "$env:USERPROFILE\.dotnet\tools;$env:PATH"
+          wix extension add -g WixToolset.UI.wixext/4.0.5
+
+          $Wxs = @(
+            '<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">',
+            "  <Package Name=`"upnote`" Manufacturer=`"Up Language`" Version=`"$Ver`" UpgradeCode=`"1A7E92C4-6B3D-4F18-9E21-5C84B2A7D301`" Scope=`"perMachine`">",
+            '    <MajorUpgrade DowngradeErrorMessage="A newer version of upnote is already installed." />',
+            '    <MediaTemplate EmbedCab="yes" />',
+            '    <Icon Id="AppIcon.ico" SourceFile="packaging\windows\upnote.ico" />',
+            '    <Property Id="ARPPRODUCTICON" Value="AppIcon.ico" />',
+            '    <Property Id="ARPURLINFOABOUT" Value="https://upnote.uplang.dev" />',
+            '    <WixVariable Id="WixUIBannerBmp" Value="packaging\windows\banner.bmp" />',
+            '    <WixVariable Id="WixUIDialogBmp" Value="packaging\windows\dialog.bmp" />',
+            '    <WixVariable Id="WixUILicenseRtf" Value="packaging\windows\License.rtf" />',
+            '    <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER" />',
+            '    <StandardDirectory Id="ProgramFiles64Folder">',
+            '      <Directory Id="INSTALLFOLDER" Name="upnote">',
+            '        <Directory Id="BINDIR" Name="bin" />',
+            '      </Directory>',
+            '    </StandardDirectory>',
+            '    <ComponentGroup Id="AppFiles">',
+            '      <Component Id="MainExeComp" Directory="BINDIR" Guid="2B8F03D5-7C4E-4A29-8F32-6D95C3B8E402">',
+            '        <File Id="MainExe" Source="staging\bin\upnote.exe" KeyPath="yes" />',
+            '        <Environment Id="AppPath" Name="PATH" Value="[BINDIR]" Permanent="no" Part="last" Action="set" System="yes" />',
+            '      </Component>',
+            '    </ComponentGroup>',
+            '    <Feature Id="MainFeature" Title="upnote" Level="1">',
+            '      <ComponentGroupRef Id="AppFiles" />',
+            '    </Feature>',
+            '  </Package>',
+            '</Wix>'
+          ) -join "`n"
+
+          Set-Content -Path "upnote.wxs" -Value $Wxs -Encoding UTF8
+          wix build -arch x64 -ext WixToolset.UI.wixext -o "out\upnote-$Tag-windows-x86_64.msi" "upnote.wxs"
+
+          if ($CanSign) {
+            & $SignTool.FullName sign /f $PfxPath /p $env:WINDOWS_CERT_PASSWORD /fd sha256 /tr http://timestamp.digicert.com /td sha256 "out\upnote-$Tag-windows-x86_64.msi"
+            Remove-Item $PfxPath -Force -ErrorAction SilentlyContinue
+          }
+
+          $MsiPath = (Resolve-Path "out\upnote-$Tag-windows-x86_64.msi").Path
+          $p2 = Start-Process msiexec.exe -ArgumentList "/i `"$MsiPath`" /qn /l*v msi_test.log" -Wait -PassThru
+          if ($p2.ExitCode -ne 0) {
+            Get-Content msi_test.log | Select-Object -Last 60
+            throw "msiexec silent install failed with exit code $($p2.ExitCode)"
+          }
+          & "C:\Program Files\upnote\bin\upnote.exe" version
+          Get-ChildItem out\
+
+      - name: Upload Windows release packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: |
+            out/*.zip
+            out/*.msi
+
+  publish-release:
+    needs: [build-binaries, package-macos-dmg, package-windows-msi]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - name: Download all release artifacts
+        uses: actions/download-artifact@v4
         with:
-          path: artifacts
-          merge-multiple: true
-      - name: Generate SHA256SUMS and publish release
+          pattern: release-*
+          path: collected
+
+      - name: Generate SHA256SUMS.txt and publish GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          cd artifacts
-          sha256sum * > SHA256SUMS.txt
-          gh release create "${GITHUB_REF_NAME}" * -R "${GITHUB_REPOSITORY}" --title "upnote ${GITHUB_REF_NAME}" --generate-notes || gh release upload "${GITHUB_REF_NAME}" * -R "${GITHUB_REPOSITORY}" --clobber
+          TAG="${{ needs.build-binaries.outputs.tag }}"
+          mkdir -p final
+          find collected -type f -exec mv {} final/ \;
+          (cd final && sha256sum upnote-* | sort -k2 > SHA256SUMS.txt)
+          cat final/SHA256SUMS.txt
+          ls -lh final/
+
+          if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$TAG" final/* --repo "${{ github.repository }}" --clobber
+          else
+            gh release create "$TAG" final/* \
+              --repo "${{ github.repository }}" \
+              --title "upnote ${TAG}" \
+              --generate-notes
+          fi
+
+      - name: Attest build provenance for all release packages
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: 'final/upnote-*'
