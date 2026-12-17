@@ -256,6 +256,75 @@ func renderCellOutputHtml(out: CellOutput) -> str {
             }
         } catch e {}
     }
+    if m == "application/vnd.upnote.metric+json" {
+        try {
+            obj = json.parse(out.data)
+            sb = StrBuf()
+            sb.append("<div class=\"un-metric-grid\">")
+            if obj.has("metrics") && obj.get("metrics").kind() == "array" {
+                arr = obj.get("metrics")
+                for mi in range(arr.len()) {
+                    it = arr.at(mi)
+                    lbl = "Metric"
+                    val = "-"
+                    delta = ""
+                    if it.has("label") { lbl = "" + it.get("label").asStr() }
+                    if it.has("value") {
+                        vk = it.get("value").kind()
+                        if vk == "string" { val = "" + it.get("value").asStr() }
+                        else if vk == "int" { val = str(it.get("value").asInt()) }
+                        else if vk == "float" || vk == "number" { val = formatFloat(it.get("value").asFloat(), 3) }
+                    }
+                    if it.has("delta") { delta = "" + it.get("delta").asStr() }
+                    sb.append("<div class=\"un-metric-card\"><div class=\"un-metric-lbl\">" + visEscapeHtml(lbl) + "</div><div class=\"un-metric-val\">" + visEscapeHtml(val) + "</div>")
+                    if len(delta) > 0 { sb.append("<div class=\"un-metric-delta\">" + visEscapeHtml(delta) + "</div>") }
+                    sb.append("</div>")
+                }
+            } else {
+                lbl = "Metric"
+                val = "-"
+                delta = ""
+                if obj.has("label") { lbl = "" + obj.get("label").asStr() }
+                if obj.has("value") {
+                    vk = obj.get("value").kind()
+                    if vk == "string" { val = "" + obj.get("value").asStr() }
+                    else if vk == "int" { val = str(obj.get("value").asInt()) }
+                    else if vk == "float" || vk == "number" { val = formatFloat(obj.get("value").asFloat(), 3) }
+                }
+                if obj.has("delta") { delta = "" + obj.get("delta").asStr() }
+                sb.append("<div class=\"un-metric-card\"><div class=\"un-metric-lbl\">" + visEscapeHtml(lbl) + "</div><div class=\"un-metric-val\">" + visEscapeHtml(val) + "</div>")
+                if len(delta) > 0 { sb.append("<div class=\"un-metric-delta\">" + visEscapeHtml(delta) + "</div>") }
+                sb.append("</div>")
+            }
+            sb.append("</div>")
+            return sb.str()
+        } catch e {}
+    }
+    if m == "text/markdown" || m == "application/vnd.up.markdown+text" {
+        mdLines = out.data.split("\n")
+        sb = StrBuf()
+        sb.append("<div class=\"un-rich-md\">")
+        for li in range(len(mdLines)) {
+            ln = mdLines[li].trim()
+            if ln.startsWith("### ") {
+                seg = StrBuf(); seg.append(ln.readN(4, len(ln) - 4))
+                sb.append("<h4>" + visEscapeHtml(seg.str()) + "</h4>")
+            } else if ln.startsWith("## ") {
+                seg = StrBuf(); seg.append(ln.readN(3, len(ln) - 3))
+                sb.append("<h3>" + visEscapeHtml(seg.str()) + "</h3>")
+            } else if ln.startsWith("# ") {
+                seg = StrBuf(); seg.append(ln.readN(2, len(ln) - 2))
+                sb.append("<h2>" + visEscapeHtml(seg.str()) + "</h2>")
+            } else if len(ln) > 0 {
+                sb.append("<p>" + visEscapeHtml(ln) + "</p>")
+            }
+        }
+        sb.append("</div>")
+        return sb.str()
+    }
+    if m == "application/json" {
+        return "<div class=\"un-json-card\"><pre class=\"un-out-text\">" + visEscapeHtml(out.data) + "</pre></div>"
+    }
     if m == "application/vnd.up.tensor+json" || m == "application/vnd.up.audio+json" || m == "application/vnd.up.image+json" || m == "application/vnd.up.ml+json" {
         try {
             obj = json.parse(out.data)
@@ -269,6 +338,8 @@ func renderCellOutputHtml(out: CellOutput) -> str {
             }
             if obj.has("summary") {
                 sb.append("<div class=\"un-eco-meta\">" + visEscapeHtml("" + obj.get("summary").asStr()) + "</div>")
+            } else if obj.has("dtype") {
+                sb.append("<div class=\"un-eco-meta\">dtype=" + visEscapeHtml("" + obj.get("dtype").asStr()) + "</div>")
             }
             sb.append("</div>")
             return sb.str()

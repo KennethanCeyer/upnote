@@ -2,8 +2,8 @@
 
 export const REFERENCE_STATS = {
     "moduleCount": 16,
-    "totalSymbols": 202,
-    "documentedSymbols": 202,
+    "totalSymbols": 217,
+    "documentedSymbols": 217,
     "coveragePct": 100
 }
 
@@ -34,7 +34,7 @@ export const REFERENCE_MODULES = [
         "file": "src/kernel.up",
         "title": "Native up Kernel",
         "summary": "Cell evaluation with widget injection, session prelude accumulation, rich UPNOTE_MIME capture, and timing profiler.",
-        "count": 22
+        "count": 33
     },
     {
         "id": "profiler",
@@ -83,7 +83,7 @@ export const REFERENCE_MODULES = [
         "file": "src/extensions.up",
         "title": "Third-Party Extension Host",
         "summary": "Workspace extension discovery, manifest validation, static asset serving, and CLI scaffolding.",
-        "count": 11
+        "count": 14
     },
     {
         "id": "widgets",
@@ -111,7 +111,7 @@ export const REFERENCE_MODULES = [
         "file": "src/server.up",
         "title": "Interactive HTTP Server",
         "summary": "Authenticated local web notebook workspace with file explorer, cell CRUD, embedded console, and REST API.",
-        "count": 19
+        "count": 20
     },
     {
         "id": "cli",
@@ -1484,7 +1484,7 @@ export const REFERENCE_ITEMS = [
         "module": "kernel",
         "moduleTitle": "Native up Kernel",
         "file": "src/kernel.up",
-        "line": 13,
+        "line": 14,
         "kind": "class",
         "name": "KernelEvent",
         "signature": "class KernelEvent",
@@ -1524,7 +1524,7 @@ export const REFERENCE_ITEMS = [
         "module": "kernel",
         "moduleTitle": "Native up Kernel",
         "file": "src/kernel.up",
-        "line": 29,
+        "line": 30,
         "kind": "method",
         "name": "KernelEvent.init",
         "signature": "func KernelEvent.init(seq: int, kind: str, cellId: str, waveIndex: int, durationUs: int, detail: str) -> KernelEvent",
@@ -1564,7 +1564,7 @@ export const REFERENCE_ITEMS = [
         "module": "kernel",
         "moduleTitle": "Native up Kernel",
         "file": "src/kernel.up",
-        "line": 41,
+        "line": 42,
         "kind": "method",
         "name": "KernelEvent.toJson",
         "signature": "func KernelEvent.toJson() -> str",
@@ -1575,15 +1575,35 @@ export const REFERENCE_ITEMS = [
         "fields": []
     },
     {
+        "id": "kernel-hexencodearg",
+        "module": "kernel",
+        "moduleTitle": "Native up Kernel",
+        "file": "src/kernel.up",
+        "line": 51,
+        "kind": "func",
+        "name": "hexEncodeArg",
+        "signature": "func hexEncodeArg(s: str) -> str",
+        "summary": "Hex-encode a UTF-8 string into lowercase ASCII hex digits for shell-safe cross-platform widget argument transport.",
+        "params": [
+            {
+                "name": "s",
+                "desc": "Raw string value."
+            }
+        ],
+        "returns": "Lowercase hexadecimal string containing only [0-9a-f].",
+        "example": "",
+        "fields": []
+    },
+    {
         "id": "kernel-widgetdeclline",
         "module": "kernel",
         "moduleTitle": "Native up Kernel",
         "file": "src/kernel.up",
-        "line": 50,
+        "line": 68,
         "kind": "func",
         "name": "widgetDeclLine",
         "signature": "func widgetDeclLine(w: WidgetSpec) -> str",
-        "summary": "Format a widget control binding as typed up variable declaration(s) for kernel injection.",
+        "summary": "Format a widget control binding as typed up variable declaration(s) for static export and direct injection.",
         "params": [
             {
                 "name": "w",
@@ -1595,11 +1615,100 @@ export const REFERENCE_ITEMS = [
         "fields": []
     },
     {
+        "id": "kernel-widgetparamdeclline",
+        "module": "kernel",
+        "moduleTitle": "Native up Kernel",
+        "file": "src/kernel.up",
+        "line": 106,
+        "kind": "func",
+        "name": "widgetParamDeclLine",
+        "signature": "func widgetParamDeclLine(w: WidgetSpec) -> str",
+        "summary": "Format a widget control binding as a value-invariant parameterized declaration reading UPW:<varName>=<hex> args at runtime. Because the generated source does not embed mutable widget values, compiled native binaries can be reused across widget updates.",
+        "params": [
+            {
+                "name": "w",
+                "desc": "WidgetSpec descriptor."
+            }
+        ],
+        "returns": "One or more lines of valid up code binding the widget variable(s) from runtime args.",
+        "example": "",
+        "fields": []
+    },
+    {
+        "id": "kernel-resolvebincachedir",
+        "module": "kernel",
+        "moduleTitle": "Native up Kernel",
+        "file": "src/kernel.up",
+        "line": 129,
+        "kind": "func",
+        "name": "resolveBinCacheDir",
+        "signature": "func resolveBinCacheDir() -> str",
+        "summary": "Resolve the directory used for persistent content-addressed native cell binary caching.",
+        "params": [],
+        "returns": "Path to the binary cache directory.",
+        "example": "",
+        "fields": []
+    },
+    {
+        "id": "kernel-bincachekey",
+        "module": "kernel",
+        "moduleTitle": "Native up Kernel",
+        "file": "src/kernel.up",
+        "line": 140,
+        "kind": "func",
+        "name": "binCacheKey",
+        "signature": "func binCacheKey(upBin: str, src: str) -> str",
+        "summary": "Compute a content-addressed SHA-256 cache key for a compiled parameterized cell binary.",
+        "params": [
+            {
+                "name": "upBin",
+                "desc": "Compiler path or identifier."
+            },
+            {
+                "name": "src",
+                "desc": "Complete generated .up source code for the cell."
+            }
+        ],
+        "returns": "32-character hex cache key.",
+        "example": "",
+        "fields": []
+    },
+    {
+        "id": "kernel-bincachestatsjson",
+        "module": "kernel",
+        "moduleTitle": "Native up Kernel",
+        "file": "src/kernel.up",
+        "line": 148,
+        "kind": "func",
+        "name": "binCacheStatsJson",
+        "signature": "func binCacheStatsJson() -> str",
+        "summary": "Return JSON statistics about the native cell binary cache (directory, entry count, and total bytes).",
+        "params": [],
+        "returns": "JSON object string describing current cache occupancy.",
+        "example": "",
+        "fields": []
+    },
+    {
+        "id": "kernel-clearbincache",
+        "module": "kernel",
+        "moduleTitle": "Native up Kernel",
+        "file": "src/kernel.up",
+        "line": 169,
+        "kind": "func",
+        "name": "clearBinCache",
+        "signature": "func clearBinCache() -> int",
+        "summary": "Remove all cached native cell binaries from the binary cache directory.",
+        "params": [],
+        "returns": "Number of cached binary files removed.",
+        "example": "",
+        "fields": []
+    },
+    {
         "id": "kernel-parserichoutputs",
         "module": "kernel",
         "moduleTitle": "Native up Kernel",
         "file": "src/kernel.up",
-        "line": 87,
+        "line": 191,
         "kind": "func",
         "name": "parseRichOutputs",
         "signature": "func parseRichOutputs(rawOut: str) -> List<CellOutput>",
@@ -1619,7 +1728,7 @@ export const REFERENCE_ITEMS = [
         "module": "kernel",
         "moduleTitle": "Native up Kernel",
         "file": "src/kernel.up",
-        "line": 121,
+        "line": 225,
         "kind": "class",
         "name": "CellProfMarker",
         "signature": "class CellProfMarker",
@@ -1655,7 +1764,7 @@ export const REFERENCE_ITEMS = [
         "module": "kernel",
         "moduleTitle": "Native up Kernel",
         "file": "src/kernel.up",
-        "line": 135,
+        "line": 239,
         "kind": "method",
         "name": "CellProfMarker.init",
         "signature": "func CellProfMarker.init(found: bool, execUs: int, cpuUs: int, peakRssBytes: int, allocCount: int) -> CellProfMarker",
@@ -1691,7 +1800,7 @@ export const REFERENCE_ITEMS = [
         "module": "kernel",
         "moduleTitle": "Native up Kernel",
         "file": "src/kernel.up",
-        "line": 148,
+        "line": 252,
         "kind": "func",
         "name": "parseProfMarker",
         "signature": "func parseProfMarker(rawOut: str) -> CellProfMarker",
@@ -1711,7 +1820,7 @@ export const REFERENCE_ITEMS = [
         "module": "kernel",
         "moduleTitle": "Native up Kernel",
         "file": "src/kernel.up",
-        "line": 168,
+        "line": 272,
         "kind": "class",
         "name": "RunSummary",
         "signature": "class RunSummary",
@@ -1763,7 +1872,7 @@ export const REFERENCE_ITEMS = [
         "module": "kernel",
         "moduleTitle": "Native up Kernel",
         "file": "src/kernel.up",
-        "line": 190,
+        "line": 294,
         "kind": "method",
         "name": "RunSummary.init",
         "signature": "func RunSummary.init(cellsExecuted: int, cellsCached: int, cellsFailed: int, totalDurationMs: int, totalWallUs: int, waves: int, parallelSpeedup: float, peakRssBytes: int, events: List<KernelEvent>) -> RunSummary",
@@ -1815,7 +1924,7 @@ export const REFERENCE_ITEMS = [
         "module": "kernel",
         "moduleTitle": "Native up Kernel",
         "file": "src/kernel.up",
-        "line": 206,
+        "line": 310,
         "kind": "func",
         "name": "resolveUpCompiler",
         "signature": "func resolveUpCompiler() -> str",
@@ -1830,7 +1939,7 @@ export const REFERENCE_ITEMS = [
         "module": "kernel",
         "moduleTitle": "Native up Kernel",
         "file": "src/kernel.up",
-        "line": 219,
+        "line": 323,
         "kind": "func",
         "name": "buildCellSource",
         "signature": "func buildCellSource(preludeImports: List<str>, preludeTopDecls: List<str>, preludeBody: List<str>, cell: Cell) -> str",
@@ -1853,7 +1962,47 @@ export const REFERENCE_ITEMS = [
                 "desc": "Target Cell to evaluate."
             }
         ],
-        "returns": "Complete compilable .up source string with lightweight UPNOTE_PROF instrumentation.",
+        "returns": "Complete compilable .up source string with lightweight UPNOTE_PROF instrumentation and runtime widget arg decoding.",
+        "example": "",
+        "fields": []
+    },
+    {
+        "id": "kernel-kernelexecworkercached",
+        "module": "kernel",
+        "moduleTitle": "Native up Kernel",
+        "file": "src/kernel.up",
+        "line": 467,
+        "kind": "func",
+        "name": "kernelExecWorkerCached",
+        "signature": "func kernelExecWorkerCached(upBin: str, srcPath: str, binPath: str, outPath: str, argStr: str, useBinCache: bool) -> str",
+        "summary": "Sendable worker function supporting parameterized native binary caching and runtime widget arguments. Returns a pipe-delimited telemetry header \"rc|compileUs|execWallUs|totalWallUs|binHit\".",
+        "params": [
+            {
+                "name": "upBin",
+                "desc": "Path to up compiler executable."
+            },
+            {
+                "name": "srcPath",
+                "desc": "Temporary .up source path (may be empty on binary cache hit)."
+            },
+            {
+                "name": "binPath",
+                "desc": "Target compiled executable path (cached path when useBinCache is true, temp path otherwise)."
+            },
+            {
+                "name": "outPath",
+                "desc": "Temporary combined stdout/stderr capture path."
+            },
+            {
+                "name": "argStr",
+                "desc": "Shell-safe preformatted runtime widget argument string (e.g. \" UPW:gain=322e35\")."
+            },
+            {
+                "name": "useBinCache",
+                "desc": "When true, reuse existing binPath or atomically publish newly built binary to binPath."
+            }
+        ],
+        "returns": "Compact telemetry string \"rc|compileUs|execWallUs|totalWallUs|binHit\".",
         "example": "",
         "fields": []
     },
@@ -1862,7 +2011,7 @@ export const REFERENCE_ITEMS = [
         "module": "kernel",
         "moduleTitle": "Native up Kernel",
         "file": "src/kernel.up",
-        "line": 322,
+        "line": 526,
         "kind": "func",
         "name": "kernelExecWorker",
         "signature": "func kernelExecWorker(upBin: str, srcPath: str, binPath: str, outPath: str) -> str",
@@ -1894,7 +2043,7 @@ export const REFERENCE_ITEMS = [
         "module": "kernel",
         "moduleTitle": "Native up Kernel",
         "file": "src/kernel.up",
-        "line": 355,
+        "line": 539,
         "kind": "func",
         "name": "applyWorkerResult",
         "signature": "func applyWorkerResult(cell: Cell, workerRes: str, outPath: str, runNum: int, waveIdx: int, fingerprint: str) -> bool",
@@ -1906,7 +2055,7 @@ export const REFERENCE_ITEMS = [
             },
             {
                 "name": "workerRes",
-                "desc": "Pipe-delimited result string from kernelExecWorker."
+                "desc": "Pipe-delimited result string from kernelExecWorker or kernelExecWorkerCached."
             },
             {
                 "name": "outPath",
@@ -1930,11 +2079,47 @@ export const REFERENCE_ITEMS = [
         "fields": []
     },
     {
+        "id": "kernel-collectupstreampreludemode",
+        "module": "kernel",
+        "moduleTitle": "Native up Kernel",
+        "file": "src/kernel.up",
+        "line": 595,
+        "kind": "func",
+        "name": "collectUpstreamPreludeMode",
+        "signature": "func collectUpstreamPreludeMode(cell: Cell, imports: List<str>, topDecls: List<str>, body: List<str>, parameterized: bool) -> nil",
+        "summary": "Collect imports, top-level declarations, and non-print body lines from an upstream cell with optional widget parameterization.",
+        "params": [
+            {
+                "name": "cell",
+                "desc": "Upstream Cell instance."
+            },
+            {
+                "name": "imports",
+                "desc": "Accumulator for import statements."
+            },
+            {
+                "name": "topDecls",
+                "desc": "Accumulator for top-level func/class/struct/enum definitions."
+            },
+            {
+                "name": "body",
+                "desc": "Accumulator for variable and widget binding statements."
+            },
+            {
+                "name": "parameterized",
+                "desc": "When true, emit value-invariant widget declarations reading runtime UPW args."
+            }
+        ],
+        "returns": "",
+        "example": "",
+        "fields": []
+    },
+    {
         "id": "kernel-collectupstreamprelude",
         "module": "kernel",
         "moduleTitle": "Native up Kernel",
         "file": "src/kernel.up",
-        "line": 410,
+        "line": 642,
         "kind": "func",
         "name": "collectUpstreamPrelude",
         "signature": "func collectUpstreamPrelude(cell: Cell, imports: List<str>, topDecls: List<str>, body: List<str>) -> nil",
@@ -1962,11 +2147,35 @@ export const REFERENCE_ITEMS = [
         "fields": []
     },
     {
+        "id": "kernel-buildwidgetargstring",
+        "module": "kernel",
+        "moduleTitle": "Native up Kernel",
+        "file": "src/kernel.up",
+        "line": 651,
+        "kind": "func",
+        "name": "buildWidgetArgString",
+        "signature": "func buildWidgetArgString(nb: Notebook, ups: List<int>) -> str",
+        "summary": "Build the shell-safe runtime widget argument string for all control cells in an upstream dependency list.",
+        "params": [
+            {
+                "name": "nb",
+                "desc": "Notebook containing the cells."
+            },
+            {
+                "name": "ups",
+                "desc": "Transitive upstream cell indices."
+            }
+        ],
+        "returns": "Leading-space argument string of \" UPW:<var>=<hex>\" pairs (empty when no upstream widgets).",
+        "example": "",
+        "fields": []
+    },
+    {
         "id": "kernel-executecodecell",
         "module": "kernel",
         "moduleTitle": "Native up Kernel",
         "file": "src/kernel.up",
-        "line": 456,
+        "line": 672,
         "kind": "func",
         "name": "executeCodeCell",
         "signature": "func executeCodeCell(preludeImports: List<str>, preludeBody: List<str>, cell: Cell, runNum: int) -> bool",
@@ -1994,11 +2203,47 @@ export const REFERENCE_ITEMS = [
         "fields": []
     },
     {
+        "id": "kernel-runnotebookwavescached",
+        "module": "kernel",
+        "moduleTitle": "Native up Kernel",
+        "file": "src/kernel.up",
+        "line": 694,
+        "kind": "func",
+        "name": "runNotebookWavesCached",
+        "signature": "func runNotebookWavesCached(nb: Notebook, plan: DagPlan, targetWaves: List<List<int>>, forceResult: bool, useBinCache: bool) -> RunSummary",
+        "summary": "Execute specified parallel DAG waves of a Notebook with explicit control over result caching and native binary caching.",
+        "params": [
+            {
+                "name": "nb",
+                "desc": "Notebook to execute in place."
+            },
+            {
+                "name": "plan",
+                "desc": "Precomputed DagPlan for nb."
+            },
+            {
+                "name": "targetWaves",
+                "desc": "Ordered list of parallel waves (cell index lists) to run."
+            },
+            {
+                "name": "forceResult",
+                "desc": "When true, bypass per-cell result content-hash cache and evaluate every targeted cell."
+            },
+            {
+                "name": "useBinCache",
+                "desc": "When true, compile parameterized native binaries and reuse cached binaries across widget/reactive runs."
+            }
+        ],
+        "returns": "RunSummary telemetry including parallel speedup, peak RSS, and stream events.",
+        "example": "",
+        "fields": []
+    },
+    {
         "id": "kernel-runnotebookwaves",
         "module": "kernel",
         "moduleTitle": "Native up Kernel",
         "file": "src/kernel.up",
-        "line": 477,
+        "line": 860,
         "kind": "func",
         "name": "runNotebookWaves",
         "signature": "func runNotebookWaves(nb: Notebook, plan: DagPlan, targetWaves: List<List<int>>, force: bool) -> RunSummary",
@@ -2018,7 +2263,7 @@ export const REFERENCE_ITEMS = [
             },
             {
                 "name": "force",
-                "desc": "When true, bypass content-hash cache and re-execute every targeted cell."
+                "desc": "When true, bypass both content-hash result cache and compiled native binary cache."
             }
         ],
         "returns": "RunSummary telemetry including parallel speedup, peak RSS, and stream events.",
@@ -2030,11 +2275,11 @@ export const REFERENCE_ITEMS = [
         "module": "kernel",
         "moduleTitle": "Native up Kernel",
         "file": "src/kernel.up",
-        "line": 615,
+        "line": 868,
         "kind": "func",
         "name": "runNotebook",
         "signature": "func runNotebook(nb: Notebook) -> RunSummary",
-        "summary": "Execute all cells in a Notebook in parallel reactive DAG waves, reusing cached outputs for unchanged cells.",
+        "summary": "Execute all cells in a Notebook in parallel reactive DAG waves, reusing cached outputs and compiled native binaries.",
         "params": [
             {
                 "name": "nb",
@@ -2050,11 +2295,11 @@ export const REFERENCE_ITEMS = [
         "module": "kernel",
         "moduleTitle": "Native up Kernel",
         "file": "src/kernel.up",
-        "line": 627,
+        "line": 880,
         "kind": "func",
         "name": "runNotebookFresh",
         "signature": "func runNotebookFresh(nb: Notebook) -> RunSummary",
-        "summary": "Force fresh execution of all cells in a Notebook, bypassing the content-hash cache.",
+        "summary": "Force fresh compilation and execution of all cells in a Notebook, bypassing both result cache and native binary cache.",
         "params": [
             {
                 "name": "nb",
@@ -2070,11 +2315,11 @@ export const REFERENCE_ITEMS = [
         "module": "kernel",
         "moduleTitle": "Native up Kernel",
         "file": "src/kernel.up",
-        "line": 640,
+        "line": 893,
         "kind": "func",
         "name": "runReactiveFromCell",
         "signature": "func runReactiveFromCell(nb: Notebook, cellId: str) -> RunSummary",
-        "summary": "Execute only a modified cell and its affected reactive downstream cells in parallel DAG waves.",
+        "summary": "Execute only a modified cell and its affected reactive downstream cells in parallel DAG waves, reusing parameterized native binaries.",
         "params": [
             {
                 "name": "nb",
@@ -2094,7 +2339,7 @@ export const REFERENCE_ITEMS = [
         "module": "kernel",
         "moduleTitle": "Native up Kernel",
         "file": "src/kernel.up",
-        "line": 663,
+        "line": 916,
         "kind": "func",
         "name": "runReactiveWidget",
         "signature": "func runReactiveWidget(nb: Notebook, varName: str, newValue: str) -> RunSummary",
@@ -2118,11 +2363,39 @@ export const REFERENCE_ITEMS = [
         "fields": []
     },
     {
+        "id": "kernel-runreactivewidgets",
+        "module": "kernel",
+        "moduleTitle": "Native up Kernel",
+        "file": "src/kernel.up",
+        "line": 931,
+        "kind": "func",
+        "name": "runReactiveWidgets",
+        "signature": "func runReactiveWidgets(nb: Notebook, varNames: List<str>, newValues: List<str>) -> RunSummary",
+        "summary": "Atomically apply multiple widget updates and execute the union of all affected reactive downstream cells in a single DAG pass.",
+        "params": [
+            {
+                "name": "nb",
+                "desc": "Notebook to update in place."
+            },
+            {
+                "name": "varNames",
+                "desc": "Ordered list of widget variable names to update."
+            },
+            {
+                "name": "newValues",
+                "desc": "Corresponding serialized widget values."
+            }
+        ],
+        "returns": "RunSummary telemetry record for the batched reactive run.",
+        "example": "",
+        "fields": []
+    },
+    {
         "id": "kernel-runsinglecell",
         "module": "kernel",
         "moduleTitle": "Native up Kernel",
         "file": "src/kernel.up",
-        "line": 677,
+        "line": 967,
         "kind": "func",
         "name": "runSingleCell",
         "signature": "func runSingleCell(nb: Notebook, cellId: str) -> RunSummary",
@@ -3924,6 +4197,82 @@ export const REFERENCE_ITEMS = [
         "fields": []
     },
     {
+        "id": "extensions-findextensiondir",
+        "module": "extensions",
+        "moduleTitle": "Third-Party Extension Host",
+        "file": "src/extensions.up",
+        "line": 387,
+        "kind": "func",
+        "name": "findExtensionDir",
+        "signature": "func findExtensionDir(rootDir: str, extId: str) -> str",
+        "summary": "Resolve the folder path of a discovered extension by directory name or manifest id.",
+        "params": [
+            {
+                "name": "rootDir",
+                "desc": "Workspace root directory."
+            },
+            {
+                "name": "extId",
+                "desc": "Extension folder name or manifest ID."
+            }
+        ],
+        "returns": "Absolute/relative directory path to the extension folder, or empty string when not found.",
+        "example": "",
+        "fields": []
+    },
+    {
+        "id": "extensions-validateextensionmanifest",
+        "module": "extensions",
+        "moduleTitle": "Third-Party Extension Host",
+        "file": "src/extensions.up",
+        "line": 417,
+        "kind": "func",
+        "name": "validateExtensionManifest",
+        "signature": "func validateExtensionManifest(rootDir: str, extId: str) -> List<str>",
+        "summary": "Validate an extension's manifest and referenced entry/style assets, returning a list of issue messages (empty when valid).",
+        "params": [
+            {
+                "name": "rootDir",
+                "desc": "Workspace root directory."
+            },
+            {
+                "name": "extId",
+                "desc": "Extension identifier or directory name."
+            }
+        ],
+        "returns": "List of human-readable diagnostic strings (empty list means valid).",
+        "example": "",
+        "fields": []
+    },
+    {
+        "id": "extensions-toggleextensionenabled",
+        "module": "extensions",
+        "moduleTitle": "Third-Party Extension Host",
+        "file": "src/extensions.up",
+        "line": 455,
+        "kind": "func",
+        "name": "toggleExtensionEnabled",
+        "signature": "func toggleExtensionEnabled(rootDir: str, extId: str, enabled: bool) -> bool",
+        "summary": "Persist the enabled/disabled toggle for a workspace extension inside its extension.json manifest.",
+        "params": [
+            {
+                "name": "rootDir",
+                "desc": "Workspace root directory."
+            },
+            {
+                "name": "extId",
+                "desc": "Extension identifier or directory name."
+            },
+            {
+                "name": "enabled",
+                "desc": "New enabled boolean state."
+            }
+        ],
+        "returns": "True when updated and written, false when extension was not found.",
+        "example": "",
+        "fields": []
+    },
+    {
         "id": "widgets-customwidgetdef",
         "module": "widgets",
         "moduleTitle": "Controllable & Custom Widgets",
@@ -4562,7 +4911,7 @@ export const REFERENCE_ITEMS = [
         "module": "visualizers",
         "moduleTitle": "Ecosystem Visualizers & Syntax Highlighting",
         "file": "src/visualizers.up",
-        "line": 284,
+        "line": 355,
         "kind": "func",
         "name": "encodeUptermOutputOsc",
         "signature": "func encodeUptermOutputOsc(out: CellOutput) -> str",
@@ -4666,7 +5015,7 @@ export const REFERENCE_ITEMS = [
         "module": "repl",
         "moduleTitle": "Interactive Console REPL",
         "file": "src/repl.up",
-        "line": 157,
+        "line": 163,
         "kind": "func",
         "name": "execEmbeddedConsole",
         "signature": "func execEmbeddedConsole(cmd: str) -> str",
@@ -5001,7 +5350,7 @@ export const REFERENCE_ITEMS = [
         "module": "server",
         "moduleTitle": "Interactive HTTP Server",
         "file": "src/server.up",
-        "line": 793,
+        "line": 857,
         "kind": "func",
         "name": "routeNoteRequest",
         "signature": "func routeNoteRequest(nb: Notebook, method: str, path: str, body: str) -> NoteHttpResponse",
@@ -5033,7 +5382,7 @@ export const REFERENCE_ITEMS = [
         "module": "server",
         "moduleTitle": "Interactive HTTP Server",
         "file": "src/server.up",
-        "line": 803,
+        "line": 867,
         "kind": "func",
         "name": "handleRawHttpContext",
         "signature": "func handleRawHttpContext(ctx: NoteServerContext, rawReq: str) -> str",
@@ -5057,7 +5406,7 @@ export const REFERENCE_ITEMS = [
         "module": "server",
         "moduleTitle": "Interactive HTTP Server",
         "file": "src/server.up",
-        "line": 826,
+        "line": 890,
         "kind": "func",
         "name": "handleRawHttp",
         "signature": "func handleRawHttp(nb: Notebook, rawReq: str) -> str",
@@ -5077,11 +5426,31 @@ export const REFERENCE_ITEMS = [
         "fields": []
     },
     {
+        "id": "server-parsehttpcontentlength",
+        "module": "server",
+        "moduleTitle": "Interactive HTTP Server",
+        "file": "src/server.up",
+        "line": 899,
+        "kind": "func",
+        "name": "parseHttpContentLength",
+        "signature": "func parseHttpContentLength(headers: str) -> int",
+        "summary": "Extract the integer Content-Length header from an HTTP header block, or 0 when absent.",
+        "params": [
+            {
+                "name": "headers",
+                "desc": "Raw HTTP header block before CRLFCRLF."
+            }
+        ],
+        "returns": "Declared Content-Length in bytes.",
+        "example": "",
+        "fields": []
+    },
+    {
         "id": "server-servenotebooksession",
         "module": "server",
         "moduleTitle": "Interactive HTTP Server",
         "file": "src/server.up",
-        "line": 841,
+        "line": 923,
         "kind": "func",
         "name": "serveNotebookSession",
         "signature": "func serveNotebookSession(nb: Notebook, activePath: str, rootDir: str, port: int, password: str, token: str, maxRequests: int) -> int",
@@ -5125,7 +5494,7 @@ export const REFERENCE_ITEMS = [
         "module": "server",
         "moduleTitle": "Interactive HTTP Server",
         "file": "src/server.up",
-        "line": 880,
+        "line": 969,
         "kind": "func",
         "name": "serveNotebookSecure",
         "signature": "func serveNotebookSecure(nb: Notebook, rootDir: str, port: int, password: str, token: str, maxRequests: int) -> int",
@@ -5165,7 +5534,7 @@ export const REFERENCE_ITEMS = [
         "module": "server",
         "moduleTitle": "Interactive HTTP Server",
         "file": "src/server.up",
-        "line": 890,
+        "line": 979,
         "kind": "func",
         "name": "serveNotebook",
         "signature": "func serveNotebook(nb: Notebook, port: int, maxRequests: int) -> int",
@@ -5193,7 +5562,7 @@ export const REFERENCE_ITEMS = [
         "module": "server",
         "moduleTitle": "Interactive HTTP Server",
         "file": "src/server.up",
-        "line": 900,
+        "line": 989,
         "kind": "func",
         "name": "serveNotebookFile",
         "signature": "func serveNotebookFile(path: str, port: int, maxRequests: int) -> int",
@@ -5251,7 +5620,7 @@ export const REFERENCE_ITEMS = [
         "module": "cli",
         "moduleTitle": "CLI Commands",
         "file": "src/cli.up",
-        "line": 49,
+        "line": 52,
         "kind": "func",
         "name": "runCli",
         "signature": "func runCli(args: List<str>) -> int",

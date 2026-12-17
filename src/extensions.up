@@ -378,3 +378,88 @@ func scaffoldExtension(rootDir: str, extId: str, displayName: str) -> str {
     _ = file.writeAll(path.join(extDir, "style.css"), styleCss)
     return extDir
 }
+
+## Resolve the folder path of a discovered extension by directory name or manifest id.
+##
+## @param rootDir Workspace root directory.
+## @param extId Extension folder name or manifest ID.
+## @return Absolute/relative directory path to the extension folder, or empty string when not found.
+func findExtensionDir(rootDir: str, extId: str) -> str {
+    if !isSafeExtensionId(extId) { return "" }
+    roots = [
+        path.join(path.join(rootDir, ".upnote"), "extensions"),
+        path.join(path.join(rootDir, "examples"), "extensions")
+    ]
+    for ri in range(len(roots)) {
+        base = roots[ri]
+        if !file.exists(base) || !file.isDir(base) { continue }
+        direct = path.join(base, extId)
+        if file.exists(path.join(direct, "extension.json")) { return direct }
+        subs = file.listDir(base)
+        for si in range(len(subs)) {
+            sdir = path.join(base, subs[si])
+            mp = path.join(sdir, "extension.json")
+            if !file.exists(mp) { continue }
+            try {
+                m = parseExtensionManifest(file.readAll(mp), subs[si], "workspace")
+                if m.id == extId { return sdir }
+            } catch e {}
+        }
+    }
+    return ""
+}
+
+## Validate an extension's manifest and referenced entry/style assets, returning a list of issue messages (empty when valid).
+##
+## @param rootDir Workspace root directory.
+## @param extId Extension identifier or directory name.
+## @return List of human-readable diagnostic strings (empty list means valid).
+func validateExtensionManifest(rootDir: str, extId: str) -> List<str> {
+    issues = List<str>()
+    if !isSafeExtensionId(extId) {
+        issues.push("Unsafe extension id: " + extId)
+        return issues
+    }
+    extDir = findExtensionDir(rootDir, extId)
+    if len(extDir) == 0 {
+        issues.push("Extension not found: " + extId)
+        return issues
+    }
+    mp = path.join(extDir, "extension.json")
+    try {
+        m = parseExtensionManifest(file.readAll(mp), extId, "workspace")
+        if len(m.id.trim()) == 0 { issues.push("Manifest field 'id' must not be empty") }
+        if len(m.name.trim()) == 0 { issues.push("Manifest field 'name' must not be empty") }
+        if len(m.entry.trim()) == 0 {
+            issues.push("Manifest field 'entry' must not be empty")
+        } else if !isSafeWorkspaceRelPath(m.entry) || !file.exists(path.join(extDir, m.entry)) {
+            issues.push("Entry script not found: " + m.entry)
+        }
+        if len(m.style.trim()) > 0 {
+            if !isSafeWorkspaceRelPath(m.style) || !file.exists(path.join(extDir, m.style)) {
+                issues.push("Stylesheet not found: " + m.style)
+            }
+        }
+    } catch e {
+        issues.push("Invalid JSON in extension.json")
+    }
+    return issues
+}
+
+## Persist the enabled/disabled toggle for a workspace extension inside its extension.json manifest.
+##
+## @param rootDir Workspace root directory.
+## @param extId Extension identifier or directory name.
+## @param enabled New enabled boolean state.
+## @return True when updated and written, false when extension was not found.
+func toggleExtensionEnabled(rootDir: str, extId: str, enabled: bool) -> bool {
+    extDir = findExtensionDir(rootDir, extId)
+    if len(extDir) == 0 { return false }
+    mp = path.join(extDir, "extension.json")
+    if !file.exists(mp) { return false }
+    m = parseExtensionManifest(file.readAll(mp), extId, "workspace")
+    m.enabled = enabled
+    _ = file.writeAll(mp, m.toJson() + "\n")
+    return true
+}
+

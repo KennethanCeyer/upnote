@@ -2,11 +2,43 @@ import fs from "node:fs";
 import path from "node:path";
 
 const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
+const srcDir = path.join(rootDir, "src");
 const distDir = path.join(rootDir, "dist");
 
 const failures = [];
 function check(cond, msg) {
   if (!cond) failures.push(msg);
+}
+
+function walkFiles(dir, exts) {
+  const out = [];
+  if (!fs.existsSync(dir)) return out;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      out.push(...walkFiles(p, exts));
+    } else if (exts.some((ext) => p.endsWith(ext))) {
+      out.push(p);
+    }
+  }
+  return out;
+}
+
+const RAW_ENTITY_RE = /&(amp|lt|gt|quot|apos|nbsp|mdash|ndash|hellip|copy|reg|trade|#[0-9]+|#x[0-9a-fA-F]+);/g;
+const DOUBLE_ESCAPED_ENTITY_RE = /&amp;(amp|lt|gt|quot|apos|nbsp|mdash|ndash|hellip|copy|reg|trade|#[0-9]+|#x[0-9a-fA-F]+);/g;
+const LITERAL_JS_ENTITY_RE = /["'][^"'\n]{0,120}&(?:amp|lt|gt|quot|apos|nbsp|mdash|ndash|hellip|copy|reg|trade|#[0-9]+|#x[0-9a-fA-F]+);[^"'\n]{0,120}["']/g;
+
+// 1. Source guard: zero raw HTML entities inside website/src/**/*.upx
+const upxSources = walkFiles(srcDir, [".upx"]);
+check(upxSources.length > 0, "Missing .upx sources under website/src");
+for (const fp of upxSources) {
+  const rel = path.relative(rootDir, fp);
+  const src = fs.readFileSync(fp, "utf8");
+  const hits = [...src.matchAll(RAW_ENTITY_RE)].map((m) => m[0]);
+  check(
+    hits.length === 0,
+    `${rel}: contains raw HTML entities in .upx source (${hits.slice(0, 5).join(", ")}); use UTF-8 or JS string expressions instead`
+  );
 }
 
 const requiredRoutes = [
@@ -61,8 +93,14 @@ for (const { route, expectedNav } of requiredRoutes) {
   check(/wu-footer-eco-link is-current"[^>]*title="upnote"/.test(html), `${route}: upnote not highlighted as current in SiteFooter`);
   check(html.includes("Powered by"), `${route}: missing Powered by @wrapup attribution`);
 
-  // No literal double-escaped HTML entities in rendered markup
-  check(!html.includes("&amp;amp;") && !html.includes("&amp;lt;") && !html.includes("&amp;gt;"), `${route}: double-escaped HTML entity leaked into SSR output`);
+  // No literal double-escaped HTML entities or broken [object Object] renderings in SSR markup
+  const dblHits = [...html.matchAll(DOUBLE_ESCAPED_ENTITY_RE)].map((m) => m[0]);
+  check(
+    dblHits.length === 0,
+    `${route}: double-escaped HTML entity leaked into SSR output (${dblHits.slice(0, 5).join(", ")})`
+  );
+  const textOnly = html.replace(/<[^>]+>/g, "");
+  check(!textOnly.includes("[object Object]"), `${route}: rendered literal "[object Object]" in SSR HTML`);
 
   // Verify every referenced local asset exists
   const refs = [
@@ -74,6 +112,21 @@ for (const { route, expectedNav } of requiredRoutes) {
     const fp = path.join(distDir, ref.replace(/^\/+/, ""));
     check(fs.existsSync(fp), `${route}: broken local asset reference ${ref}`);
   }
+}
+
+// Verify zero literal HTML entities in built JS bundles (outside HTML escaping tables)
+const jsFiles = walkFiles(path.join(distDir, "assets"), [".js"]);
+check(jsFiles.length > 0, "Missing bundled JS in dist/assets");
+for (const fp of jsFiles) {
+  const rel = path.relative(distDir, fp);
+  const js = fs.readFileSync(fp, "utf8");
+  const hits = [...js.matchAll(LITERAL_JS_ENTITY_RE)]
+    .map((m) => m[0])
+    .filter((s) => !/^["']&(?:amp|lt|gt|quot|#39|apos);["']$/.test(s));
+  check(
+    hits.length === 0,
+    `${rel}: contains literal HTML entity in JS string (${hits.slice(0, 5).join(", ")})`
+  );
 }
 
 // Verify zero box-shadow / drop-shadow in built CSS
@@ -93,4 +146,4 @@ if (failures.length > 0) {
   process.exit(1);
 }
 
-console.log(`[verify-site] PASS (${requiredRoutes.length} routes verified, header/footer/nav/assets/CSS clean)`);
+console.log(`[verify-site] PASS (${requiredRoutes.length} routes, ${upxSources.length} .upx sources, ${jsFiles.length} JS bundles, ${cssFiles.length} CSS bundles clean — 0 raw/double-escaped entities)`);

@@ -1,5 +1,6 @@
-# upnote: Parallel reactive up notebook kernel with UpFlow wave concurrency, dirty-cell caching, and strict profiling
+# upnote: Parallel reactive up notebook kernel with UpFlow wave concurrency, parameterized native binary caching, dirty-cell reactivity, and strict profiling
 
+import crypto
 import file
 import path
 import os
@@ -43,7 +44,24 @@ class KernelEvent {
     }
 }
 
-## Format a widget control binding as typed up variable declaration(s) for kernel injection.
+## Hex-encode a UTF-8 string into lowercase ASCII hex digits for shell-safe cross-platform widget argument transport.
+##
+## @param s Raw string value.
+## @return Lowercase hexadecimal string containing only [0-9a-f].
+func hexEncodeArg(s: str) -> str {
+    digits = "0123456789abcdef"
+    sb = StrBuf()
+    for i in range(len(s)) {
+        b = s.byteAt(i)
+        hi = (b / 16) % 16
+        lo = b % 16
+        sb.append(digits.readN(hi, 1))
+        sb.append(digits.readN(lo, 1))
+    }
+    return sb.str()
+}
+
+## Format a widget control binding as typed up variable declaration(s) for static export and direct injection.
 ##
 ## @param w WidgetSpec descriptor.
 ## @return One or more lines of valid up code declaring the bound variable(s).
@@ -78,6 +96,92 @@ func widgetDeclLine(w: WidgetSpec) -> str {
         return w.varName + " = " + str(cnt)
     }
     return w.varName + " = \"" + noteJsonEscape(w.value) + "\""
+}
+
+## Format a widget control binding as a value-invariant parameterized declaration reading UPW:<varName>=<hex> args at runtime.
+## Because the generated source does not embed mutable widget values, compiled native binaries can be reused across widget updates.
+##
+## @param w WidgetSpec descriptor.
+## @return One or more lines of valid up code binding the widget variable(s) from runtime args.
+func widgetParamDeclLine(w: WidgetSpec) -> str {
+    vn = w.varName
+    if w.kind == "slider" || w.kind == "number" {
+        return "__uw_" + vn + " = __upnote_widget_arg(\"" + vn + "\", \"0.0\")\n" + vn + " = __uw_" + vn + ".toFloat()"
+    }
+    if w.kind == "range" {
+        loStr = formatFloat(w.minVal, 6)
+        hiStr = formatFloat(w.maxVal, 6)
+        defRange = formatFloat(w.minVal, 4) + ".." + formatFloat(w.maxVal, 4)
+        return "__uw_" + vn + " = __upnote_widget_arg(\"" + vn + "\", \"" + defRange + "\")\n" + vn + "_min = " + loStr + "\n" + vn + "_max = " + hiStr + "\n__uw_s_" + vn + " = __uw_" + vn + ".indexOf(\"..\")\nif __uw_s_" + vn + " > 0 {\n    " + vn + "_min = __uw_" + vn + ".slice(0, __uw_s_" + vn + ").trim().toFloat()\n    " + vn + "_max = __uw_" + vn + ".slice(__uw_s_" + vn + " + 2, len(__uw_" + vn + ")).trim().toFloat()\n} else {\n    __uw_c_" + vn + " = __uw_" + vn + ".indexOf(\",\")\n    if __uw_c_" + vn + " > 0 {\n        " + vn + "_min = __uw_" + vn + ".slice(0, __uw_c_" + vn + ").trim().toFloat()\n        " + vn + "_max = __uw_" + vn + ".slice(__uw_c_" + vn + " + 1, len(__uw_" + vn + ")).trim().toFloat()\n    }\n}\n" + vn + " = formatFloat(" + vn + "_min, 4) + \"..\" + formatFloat(" + vn + "_max, 4)"
+    }
+    if w.kind == "checkbox" || w.kind == "toggle" {
+        return "__uw_" + vn + " = __upnote_widget_arg(\"" + vn + "\", \"false\").trim().toLower()\n" + vn + " = __uw_" + vn + " == \"true\" || __uw_" + vn + " == \"1\""
+    }
+    if w.kind == "button" {
+        return "__uw_" + vn + " = __upnote_widget_arg(\"" + vn + "\", \"0\").trim()\n" + vn + " = 0\nif len(__uw_" + vn + ") > 0 { " + vn + " = __uw_" + vn + ".toInt() }"
+    }
+    return vn + " = __upnote_widget_arg(\"" + vn + "\", \"\")"
+}
+
+## Resolve the directory used for persistent content-addressed native cell binary caching.
+##
+## @return Path to the binary cache directory.
+func resolveBinCacheDir() -> str {
+    custom = os.env("UPNOTE_CACHE_DIR")
+    if len(custom) > 0 { return custom }
+    return path.join(file.tempDir(), "upnote_bincache")
+}
+
+## Compute a content-addressed SHA-256 cache key for a compiled parameterized cell binary.
+##
+## @param upBin Compiler path or identifier.
+## @param src Complete generated .up source code for the cell.
+## @return 32-character hex cache key.
+func binCacheKey(upBin: str, src: str) -> str {
+    h = crypto.sha256("upnote-bin-v2|" + upBin + "|" + src)
+    return dagSubstr(h, 0, 32)
+}
+
+## Return JSON statistics about the native cell binary cache (directory, entry count, and total bytes).
+##
+## @return JSON object string describing current cache occupancy.
+func binCacheStatsJson() -> str {
+    dir = resolveBinCacheDir()
+    entries = 0
+    totalBytes = 0
+    if file.exists(dir) && file.isDir(dir) {
+        files = file.listDir(dir)
+        for i in range(len(files)) {
+            fn = files[i]
+            if fn.startsWith("upnote_cbin_") && !fn.endsWith(".tmp") {
+                fp = path.join(dir, fn)
+                entries += 1
+                totalBytes += file.size(fp)
+            }
+        }
+    }
+    return "{\"dir\":\"" + noteJsonEscape(dir) + "\",\"entries\":" + str(entries) + ",\"bytes\":" + str(totalBytes) + "}"
+}
+
+## Remove all cached native cell binaries from the binary cache directory.
+##
+## @return Number of cached binary files removed.
+func clearBinCache() -> int {
+    dir = resolveBinCacheDir()
+    removed = 0
+    if !file.exists(dir) || !file.isDir(dir) { return 0 }
+    files = file.listDir(dir)
+    for i in range(len(files)) {
+        fn = files[i]
+        if fn.startsWith("upnote_cbin_") {
+            fp = path.join(dir, fn)
+            if file.exists(fp) && !file.isDir(fp) {
+                _ = file.remove(fp)
+                removed += 1
+            }
+        }
+    }
+    return removed
 }
 
 ## Parse raw stdout lines from a cell execution into rich MIME CellOutput entries, stripping hidden UPNOTE_PROF markers.
@@ -215,11 +319,11 @@ func resolveUpCompiler() -> str {
 ## @param preludeTopDecls Top-level func/class/struct/enum/const declarations from upstream cells.
 ## @param preludeBody Variable and widget statements from upstream cells.
 ## @param cell Target Cell to evaluate.
-## @return Complete compilable .up source string with lightweight UPNOTE_PROF instrumentation.
+## @return Complete compilable .up source string with lightweight UPNOTE_PROF instrumentation and runtime widget arg decoding.
 func buildCellSource(preludeImports: List<str>, preludeTopDecls: List<str>, preludeBody: List<str>, cell: Cell) -> str {
     sb = StrBuf()
     seenImp = Map<str, bool>()
-    # Required telemetry imports for strict profiling instrumentation
+    # Required telemetry and runtime widget arg imports
     baseImps = ["import time", "import os", "import file"]
     for bi in range(len(baseImps)) {
         seenImp.set(baseImps[bi], true)
@@ -264,6 +368,45 @@ func buildCellSource(preludeImports: List<str>, preludeTopDecls: List<str>, prel
         } else {
             cellBody.push(ln)
         }
+    }
+    needsWidgetHelper = false
+    for i in range(len(preludeBody)) {
+        if preludeBody[i].contains("__upnote_widget_arg(") {
+            needsWidgetHelper = true
+            break
+        }
+    }
+    if needsWidgetHelper {
+        sb.append("""
+func __upnote_hex_nib(c: int) -> int {
+    if c >= 48 && c <= 57 { return c - 48 }
+    if c >= 97 && c <= 102 { return c - 87 }
+    if c >= 65 && c <= 70 { return c - 55 }
+    return 0
+}
+
+func __upnote_hex_decode(h: str) -> str {
+    sb = StrBuf()
+    i = 0
+    while i + 1 < len(h) {
+        sb.appendByte(__upnote_hex_nib(h.byteAt(i)) * 16 + __upnote_hex_nib(h.byteAt(i + 1)))
+        i += 2
+    }
+    return sb.str()
+}
+
+func __upnote_widget_arg(name: str, fallback: str) -> str {
+    prefix = "UPW:" + name + "="
+    argv = os.args()
+    for ai in range(len(argv)) {
+        a = argv[ai]
+        if a.startsWith(prefix) {
+            return __upnote_hex_decode(a.slice(len(prefix), len(a)))
+        }
+    }
+    return fallback
+}
+""")
     }
     sb.append("""
 func __upnote_cpu_us(fallbackUs: int) -> int {
@@ -311,6 +454,67 @@ func main() {
     return sb.str()
 }
 
+## Sendable worker function supporting parameterized native binary caching and runtime widget arguments.
+## Returns a pipe-delimited telemetry header "rc|compileUs|execWallUs|totalWallUs|binHit".
+##
+## @param upBin Path to up compiler executable.
+## @param srcPath Temporary .up source path (may be empty on binary cache hit).
+## @param binPath Target compiled executable path (cached path when useBinCache is true, temp path otherwise).
+## @param outPath Temporary combined stdout/stderr capture path.
+## @param argStr Shell-safe preformatted runtime widget argument string (e.g. " UPW:gain=322e35").
+## @param useBinCache When true, reuse existing binPath or atomically publish newly built binary to binPath.
+## @return Compact telemetry string "rc|compileUs|execWallUs|totalWallUs|binHit".
+func kernelExecWorkerCached(upBin: str, srcPath: str, binPath: str, outPath: str, argStr: str, useBinCache: bool) -> str {
+    t0 = time.nowUs()
+    compileUs = 0
+    binHit = 0
+    execBin = binPath
+    if useBinCache && file.exists(binPath) {
+        binHit = 1
+    } else {
+        targetBin = binPath
+        if useBinCache {
+            targetBin = binPath + "." + str(os.pid()) + "_" + str(time.nowNs()) + ".tmp"
+        }
+        buildCmd = upBin + " build -O0 -o \"" + targetBin + "\" \"" + srcPath + "\" > \"" + outPath + "\" 2>&1"
+        buildRc = process.exec(buildCmd)
+        t1 = time.nowUs()
+        compileUs = t1 - t0
+        if len(srcPath) > 0 && file.exists(srcPath) { _ = file.remove(srcPath) }
+        if buildRc != 0 {
+            if file.exists(targetBin) { _ = file.remove(targetBin) }
+            return str(buildRc) + "|" + str(compileUs) + "|0|" + str(compileUs) + "|0"
+        }
+        if useBinCache {
+            if !file.exists(binPath) {
+                _ = file.rename(targetBin, binPath)
+            }
+            if file.exists(binPath) {
+                if file.exists(targetBin) { _ = file.remove(targetBin) }
+                execBin = binPath
+            } else {
+                execBin = targetBin
+            }
+        }
+    }
+    tRun0 = time.nowUs()
+    runCmd = "\"" + execBin + "\"" + argStr + " > \"" + outPath + "\" 2>&1"
+    if os.platform() == "windows" {
+        runCmd = "call \"" + execBin + "\"" + argStr + " > \"" + outPath + "\" 2>&1"
+    }
+    runRc = process.exec(runCmd)
+    tRun1 = time.nowUs()
+    execWallUs = tRun1 - tRun0
+    totalWallUs = tRun1 - t0
+    if len(srcPath) > 0 && file.exists(srcPath) { _ = file.remove(srcPath) }
+    if !useBinCache {
+        if file.exists(execBin) { _ = file.remove(execBin) }
+    } else if execBin != binPath && file.exists(execBin) {
+        _ = file.remove(execBin)
+    }
+    return str(runRc) + "|" + str(compileUs) + "|" + str(execWallUs) + "|" + str(totalWallUs) + "|" + str(binHit)
+}
+
 ## Sendable worker function executed concurrently on UpFlow threads to compile and run one isolated cell.
 ## Returns a compact pipe-delimited telemetry header "rc|compileUs|execWallUs|totalWallUs".
 ##
@@ -320,33 +524,13 @@ func main() {
 ## @param outPath Temporary combined stdout/stderr capture path.
 ## @return Compact telemetry string "rc|compileUs|execWallUs|totalWallUs".
 func kernelExecWorker(upBin: str, srcPath: str, binPath: str, outPath: str) -> str {
-    t0 = time.nowUs()
-    buildCmd = upBin + " build -O0 -o \"" + binPath + "\" \"" + srcPath + "\" > \"" + outPath + "\" 2>&1"
-    buildRc = process.exec(buildCmd)
-    t1 = time.nowUs()
-    compileUs = t1 - t0
-    if buildRc != 0 {
-        _ = file.remove(srcPath)
-        if file.exists(binPath) { _ = file.remove(binPath) }
-        return str(buildRc) + "|" + str(compileUs) + "|0|" + str(compileUs)
-    }
-    runCmd = "\"" + binPath + "\" > \"" + outPath + "\" 2>&1"
-    if os.platform() == "windows" {
-        runCmd = "call \"" + binPath + "\" > \"" + outPath + "\" 2>&1"
-    }
-    runRc = process.exec(runCmd)
-    t2 = time.nowUs()
-    execWallUs = t2 - t1
-    totalWallUs = t2 - t0
-    _ = file.remove(srcPath)
-    if file.exists(binPath) { _ = file.remove(binPath) }
-    return str(runRc) + "|" + str(compileUs) + "|" + str(execWallUs) + "|" + str(totalWallUs)
+    return kernelExecWorkerCached(upBin, srcPath, binPath, outPath, "", false)
 }
 
 ## Apply worker execution results and parsed UPNOTE_PROF telemetry onto a target Cell.
 ##
 ## @param cell Target Cell to update in place.
-## @param workerRes Pipe-delimited result string from kernelExecWorker.
+## @param workerRes Pipe-delimited result string from kernelExecWorker or kernelExecWorkerCached.
 ## @param outPath Path to temporary captured stdout/stderr file.
 ## @param runNum Monotonic execution counter.
 ## @param waveIdx Zero-based DAG wave index.
@@ -401,15 +585,18 @@ func applyWorkerResult(cell: Cell, workerRes: str, outPath: str, runNum: int, wa
     return false
 }
 
-## Collect imports, top-level declarations, and non-print body lines from a cell for downstream preludes.
+## Collect imports, top-level declarations, and non-print body lines from an upstream cell with optional widget parameterization.
 ##
 ## @param cell Upstream Cell instance.
 ## @param imports Accumulator for import statements.
 ## @param topDecls Accumulator for top-level func/class/struct/enum definitions.
 ## @param body Accumulator for variable and widget binding statements.
-func collectUpstreamPrelude(cell: Cell, imports: List<str>, topDecls: List<str>, body: List<str>) -> nil {
+## @param parameterized When true, emit value-invariant widget declarations reading runtime UPW args.
+func collectUpstreamPreludeMode(cell: Cell, imports: List<str>, topDecls: List<str>, body: List<str>, parameterized: bool) -> nil {
     if cell.kind == "control" && cell.hasWidget {
-        dlns = widgetDeclLine(cell.widget).split("\n")
+        decl = widgetDeclLine(cell.widget)
+        if parameterized { decl = widgetParamDeclLine(cell.widget) }
+        dlns = decl.split("\n")
         for di in range(len(dlns)) {
             if len(dlns[di].trim()) > 0 { body.push(dlns[di]) }
         }
@@ -446,6 +633,35 @@ func collectUpstreamPrelude(cell: Cell, imports: List<str>, topDecls: List<str>,
     }
 }
 
+## Collect imports, top-level declarations, and non-print body lines from a cell for downstream preludes.
+##
+## @param cell Upstream Cell instance.
+## @param imports Accumulator for import statements.
+## @param topDecls Accumulator for top-level func/class/struct/enum definitions.
+## @param body Accumulator for variable and widget binding statements.
+func collectUpstreamPrelude(cell: Cell, imports: List<str>, topDecls: List<str>, body: List<str>) -> nil {
+    collectUpstreamPreludeMode(cell, imports, topDecls, body, false)
+}
+
+## Build the shell-safe runtime widget argument string for all control cells in an upstream dependency list.
+##
+## @param nb Notebook containing the cells.
+## @param ups Transitive upstream cell indices.
+## @return Leading-space argument string of " UPW:<var>=<hex>" pairs (empty when no upstream widgets).
+func buildWidgetArgString(nb: Notebook, ups: List<int>) -> str {
+    sb = StrBuf()
+    for ui in range(len(ups)) {
+        uc = nb.cells[ups[ui]]
+        if uc.kind == "control" && uc.hasWidget {
+            sb.append(" UPW:")
+            sb.append(uc.widget.varName)
+            sb.append("=")
+            sb.append(hexEncodeArg(uc.widget.value))
+        }
+    }
+    return sb.str()
+}
+
 ## Execute a single cell inside an isolated temporary native binary with the provided session prelude.
 ##
 ## @param preludeImports Import statements collected across upstream cells.
@@ -467,18 +683,23 @@ func executeCodeCell(preludeImports: List<str>, preludeBody: List<str>, cell: Ce
     return applyWorkerResult(cell, res, outPath, runNum, cell.waveIndex, "")
 }
 
-## Execute specified parallel DAG waves of a Notebook with UpFlow concurrency and content-hash caching.
+## Execute specified parallel DAG waves of a Notebook with explicit control over result caching and native binary caching.
 ##
 ## @param nb Notebook to execute in place.
 ## @param plan Precomputed DagPlan for nb.
 ## @param targetWaves Ordered list of parallel waves (cell index lists) to run.
-## @param force When true, bypass content-hash cache and re-execute every targeted cell.
+## @param forceResult When true, bypass per-cell result content-hash cache and evaluate every targeted cell.
+## @param useBinCache When true, compile parameterized native binaries and reuse cached binaries across widget/reactive runs.
 ## @return RunSummary telemetry including parallel speedup, peak RSS, and stream events.
-func runNotebookWaves(nb: Notebook, plan: DagPlan, targetWaves: List<List<int>>, force: bool) -> RunSummary {
+func runNotebookWavesCached(nb: Notebook, plan: DagPlan, targetWaves: List<List<int>>, forceResult: bool, useBinCache: bool) -> RunSummary {
     tStartUs = time.nowUs()
     fps = computeCellFingerprints(nb, plan)
     upBin = resolveUpCompiler()
     tmpDir = file.tempDir()
+    cacheDir = resolveBinCacheDir()
+    if useBinCache && !file.exists(cacheDir) {
+        _ = file.mkdirAll(cacheDir)
+    }
     binExt = ""
     if os.platform() == "windows" { binExt = ".exe" }
     pidStr = str(os.pid())
@@ -498,6 +719,7 @@ func runNotebookWaves(nb: Notebook, plan: DagPlan, targetWaves: List<List<int>>,
         batchSrcPaths = List<str>()
         batchBinPaths = List<str>()
         batchOutPaths = List<str>()
+        batchArgStrs = List<str>()
         batchRunNums = List<int>()
 
         for ci in range(len(wave)) {
@@ -518,7 +740,7 @@ func runNotebookWaves(nb: Notebook, plan: DagPlan, targetWaves: List<List<int>>,
                 c.cpuUs = 0
                 c.durationMs = 0
                 c.status = "ok"
-                c.cacheHit = !force && c.contentHash == fps[idx] && len(c.contentHash) > 0
+                c.cacheHit = !forceResult && c.contentHash == fps[idx] && len(c.contentHash) > 0
                 c.contentHash = fps[idx]
                 c.outputs = [CellOutput("text/plain", c.widget.label + " = " + c.widget.value)]
                 if c.cacheHit {
@@ -534,7 +756,7 @@ func runNotebookWaves(nb: Notebook, plan: DagPlan, targetWaves: List<List<int>>,
                 continue
             }
             if c.kind == "code" {
-                if !force && c.status == "ok" && len(c.contentHash) > 0 && c.contentHash == fps[idx] {
+                if !forceResult && c.status == "ok" && len(c.contentHash) > 0 && c.contentHash == fps[idx] {
                     c.cacheHit = true
                     cached += 1
                     evSeq += 1
@@ -547,19 +769,35 @@ func runNotebookWaves(nb: Notebook, plan: DagPlan, targetWaves: List<List<int>>,
                 pTopDecls = List<str>()
                 pBody = List<str>()
                 for ui in range(len(ups)) {
-                    collectUpstreamPrelude(nb.cells[ups[ui]], pImports, pTopDecls, pBody)
+                    collectUpstreamPreludeMode(nb.cells[ups[ui]], pImports, pTopDecls, pBody, useBinCache)
                 }
                 src = buildCellSource(pImports, pTopDecls, pBody, c)
+                argStr = ""
+                if useBinCache {
+                    argStr = buildWidgetArgString(nb, ups)
+                }
                 stamp = pidStr + "_" + str(wi) + "_" + str(idx) + "_" + str(time.nowNs())
-                srcPath = path.join(tmpDir, "upnote_w_" + c.id + "_" + stamp + ".up")
-                binPath = path.join(tmpDir, "upnote_b_" + c.id + "_" + stamp + binExt)
                 outPath = path.join(tmpDir, "upnote_o_" + c.id + "_" + stamp + ".txt")
-                _ = file.writeAll(srcPath, src)
+                srcPath = ""
+                binPath = ""
+                if useBinCache {
+                    bKey = binCacheKey(upBin, src)
+                    binPath = path.join(cacheDir, "upnote_cbin_" + bKey + binExt)
+                    if !file.exists(binPath) {
+                        srcPath = path.join(tmpDir, "upnote_w_" + c.id + "_" + stamp + ".up")
+                        _ = file.writeAll(srcPath, src)
+                    }
+                } else {
+                    srcPath = path.join(tmpDir, "upnote_w_" + c.id + "_" + stamp + ".up")
+                    binPath = path.join(tmpDir, "upnote_b_" + c.id + "_" + stamp + binExt)
+                    _ = file.writeAll(srcPath, src)
+                }
                 runSeq = nb.nextExecCount()
                 batchIndices.push(idx)
                 batchSrcPaths.push(srcPath)
                 batchBinPaths.push(binPath)
                 batchOutPaths.push(outPath)
+                batchArgStrs.push(argStr)
                 batchRunNums.push(runSeq)
                 evSeq += 1
                 events.push(KernelEvent(evSeq, "cell_start", c.id, wi, 0, "wave " + str(wi)))
@@ -570,12 +808,14 @@ func runNotebookWaves(nb: Notebook, plan: DagPlan, targetWaves: List<List<int>>,
         bn = len(batchIndices)
         if bn == 1 {
             idx0 = batchIndices[0]
-            res0 = kernelExecWorker(upBin, batchSrcPaths[0], batchBinPaths[0], batchOutPaths[0])
+            res0 = kernelExecWorkerCached(upBin, batchSrcPaths[0], batchBinPaths[0], batchOutPaths[0], batchArgStrs[0], useBinCache)
             ok0 = applyWorkerResult(nb.cells[idx0], res0, batchOutPaths[0], batchRunNums[0], wi, fps[idx0])
             executed += 1
             if ok0 {
+                detail0 = "ok"
+                if res0.endsWith("|1") { detail0 = "warm native hit" }
                 evSeq += 1
-                events.push(KernelEvent(evSeq, "cell_done", nb.cells[idx0].id, wi, nb.cells[idx0].wallUs, "ok"))
+                events.push(KernelEvent(evSeq, "cell_done", nb.cells[idx0].id, wi, nb.cells[idx0].wallUs, detail0))
             } else {
                 failed += 1
                 evSeq += 1
@@ -584,7 +824,7 @@ func runNotebookWaves(nb: Notebook, plan: DagPlan, targetWaves: List<List<int>>,
         } else if bn > 1 {
             flows = List<UpFlow<str>>()
             for bi in range(bn) {
-                flows.push(up kernelExecWorker(upBin, batchSrcPaths[bi], batchBinPaths[bi], batchOutPaths[bi]))
+                flows.push(up kernelExecWorkerCached(upBin, batchSrcPaths[bi], batchBinPaths[bi], batchOutPaths[bi], batchArgStrs[bi], useBinCache))
             }
             for bi in range(len(flows)) {
                 wRes = down flows[bi]
@@ -592,8 +832,10 @@ func runNotebookWaves(nb: Notebook, plan: DagPlan, targetWaves: List<List<int>>,
                 ok = applyWorkerResult(nb.cells[idx], wRes, batchOutPaths[bi], batchRunNums[bi], wi, fps[idx])
                 executed += 1
                 if ok {
+                    detail = "parallel ok"
+                    if wRes.endsWith("|1") { detail = "parallel warm hit" }
                     evSeq += 1
-                    events.push(KernelEvent(evSeq, "cell_done", nb.cells[idx].id, wi, nb.cells[idx].wallUs, "parallel ok"))
+                    events.push(KernelEvent(evSeq, "cell_done", nb.cells[idx].id, wi, nb.cells[idx].wallUs, detail))
                 } else {
                     failed += 1
                     evSeq += 1
@@ -608,7 +850,18 @@ func runNotebookWaves(nb: Notebook, plan: DagPlan, targetWaves: List<List<int>>,
     return RunSummary(executed, cached, failed, totalWallUs / 1000, totalWallUs, len(targetWaves), prof.parallelSpeedup, prof.peakRssBytes, events)
 }
 
-## Execute all cells in a Notebook in parallel reactive DAG waves, reusing cached outputs for unchanged cells.
+## Execute specified parallel DAG waves of a Notebook with UpFlow concurrency and content-hash caching.
+##
+## @param nb Notebook to execute in place.
+## @param plan Precomputed DagPlan for nb.
+## @param targetWaves Ordered list of parallel waves (cell index lists) to run.
+## @param force When true, bypass both content-hash result cache and compiled native binary cache.
+## @return RunSummary telemetry including parallel speedup, peak RSS, and stream events.
+func runNotebookWaves(nb: Notebook, plan: DagPlan, targetWaves: List<List<int>>, force: bool) -> RunSummary {
+    return runNotebookWavesCached(nb, plan, targetWaves, force, !force)
+}
+
+## Execute all cells in a Notebook in parallel reactive DAG waves, reusing cached outputs and compiled native binaries.
 ##
 ## @param nb Notebook to execute in place.
 ## @return RunSummary telemetry record.
@@ -617,10 +870,10 @@ func runNotebook(nb: Notebook) -> RunSummary {
     if plan.hasCycle {
         throw Error("Cannot execute notebook: circular reactive cell dependency detected")
     }
-    return runNotebookWaves(nb, plan, plan.waves, false)
+    return runNotebookWavesCached(nb, plan, plan.waves, false, true)
 }
 
-## Force fresh execution of all cells in a Notebook, bypassing the content-hash cache.
+## Force fresh compilation and execution of all cells in a Notebook, bypassing both result cache and native binary cache.
 ##
 ## @param nb Notebook to execute in place.
 ## @return RunSummary telemetry record.
@@ -629,10 +882,10 @@ func runNotebookFresh(nb: Notebook) -> RunSummary {
     if plan.hasCycle {
         throw Error("Cannot execute notebook: circular reactive cell dependency detected")
     }
-    return runNotebookWaves(nb, plan, plan.waves, true)
+    return runNotebookWavesCached(nb, plan, plan.waves, true, false)
 }
 
-## Execute only a modified cell and its affected reactive downstream cells in parallel DAG waves.
+## Execute only a modified cell and its affected reactive downstream cells in parallel DAG waves, reusing parameterized native binaries.
 ##
 ## @param nb Notebook to update in place.
 ## @param cellId Identifier of the modified cell.
@@ -651,7 +904,7 @@ func runReactiveFromCell(nb: Notebook, cellId: str) -> RunSummary {
         _ = nb.cells[dirty[di]].invalidateCache()
     }
     subWaves = buildSubDagWaves(plan, dirty)
-    return runNotebookWaves(nb, plan, subWaves, true)
+    return runNotebookWavesCached(nb, plan, subWaves, true, true)
 }
 
 ## Update a reactive widget value and incrementally re-execute only its dependent downstream cells.
@@ -667,6 +920,43 @@ func runReactiveWidget(nb: Notebook, varName: str, newValue: str) -> RunSummary 
     }
     _ = nb.setWidgetValue(varName, newValue)
     return runReactiveFromCell(nb, nb.cells[wIdx].id)
+}
+
+## Atomically apply multiple widget updates and execute the union of all affected reactive downstream cells in a single DAG pass.
+##
+## @param nb Notebook to update in place.
+## @param varNames Ordered list of widget variable names to update.
+## @param newValues Corresponding serialized widget values.
+## @return RunSummary telemetry record for the batched reactive run.
+func runReactiveWidgets(nb: Notebook, varNames: List<str>, newValues: List<str>) -> RunSummary {
+    if len(varNames) != len(newValues) || len(varNames) == 0 {
+        throw Error("Expected non-empty matching widget name and value lists")
+    }
+    plan = buildNotebookDag(nb)
+    if plan.hasCycle {
+        throw Error("Cannot execute notebook: circular reactive cell dependency detected")
+    }
+    dirtySet = Map<int, bool>()
+    dirtyList = List<int>()
+    for vi in range(len(varNames)) {
+        vn = varNames[vi]
+        wIdx = nb.findWidgetCell(vn)
+        if wIdx < 0 {
+            throw Error("Widget not found: " + vn)
+        }
+        _ = nb.setWidgetValue(vn, newValues[vi])
+        ds = reactiveDownstream(plan, wIdx)
+        for di in range(len(ds)) {
+            cIdx = ds[di]
+            if !dirtySet.has(cIdx) {
+                dirtySet.set(cIdx, true)
+                dirtyList.push(cIdx)
+                _ = nb.cells[cIdx].invalidateCache()
+            }
+        }
+    }
+    subWaves = buildSubDagWaves(plan, dirtyList)
+    return runNotebookWavesCached(nb, plan, subWaves, true, true)
 }
 
 ## Execute a single cell along with its required upstream prelude (without touching unrelated cells).
@@ -685,5 +975,5 @@ func runSingleCell(nb: Notebook, cellId: str) -> RunSummary {
     }
     _ = nb.cells[idx].invalidateCache()
     singleWave = [[idx]]
-    return runNotebookWaves(nb, plan, singleWave, true)
+    return runNotebookWavesCached(nb, plan, singleWave, true, true)
 }

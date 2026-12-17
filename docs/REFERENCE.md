@@ -1,6 +1,6 @@
 # upnote API Reference
 
-Complete API reference for `upnote` covering 202 exported symbols across 16 modules.
+Complete API reference for `upnote` covering 217 exported symbols across 16 modules.
 
 ## Modules
 
@@ -9,18 +9,18 @@ Complete API reference for `upnote` covering 202 exported symbols across 16 modu
 | [CLI Entry Point](#main) | `src/main.up` | 1 | Native binary entry point forwarding OS arguments to runCli. |
 | [Notebook Document Model](#model) | `src/model.up` | 41 | Notebook, Cell, CellOutput MIME records, interactive WidgetSpec controls, and .upnb/.ipynb codecs. |
 | [Reactive Dependency DAG](#dag) | `src/dag.up` | 17 | Symbol extraction, cycle detection, Kahn parallel wave scheduling, and downstream invalidation. |
-| [Native up Kernel](#kernel) | `src/kernel.up` | 22 | Cell evaluation with widget injection, session prelude accumulation, rich UPNOTE_MIME capture, and timing profiler. |
+| [Native up Kernel](#kernel) | `src/kernel.up` | 33 | Cell evaluation with widget injection, session prelude accumulation, rich UPNOTE_MIME capture, and timing profiler. |
 | [Execution Profiler & Timeline](#profiler) | `src/profiler.up` | 11 | Per-cell wall, compile, exec, CPU, peak RSS, and allocation telemetry with parallel speedup analysis and Gantt timelines. |
 | [Terminal & upterm Visualizers](#terminal) | `src/terminal.up` | 14 | Inline Kitty, iTerm2/OSC 1337, Sixel, upterm OSC 7770/7771, Unicode Braille charts, audio waveforms, and box-drawing tables. |
 | [Notebook Exporters](#export) | `src/export.up` | 5 | Standalone Light/Dark HTML with profiling panel, GitHub Markdown, runnable .up scripts, and upterm/terminal rendering. |
 | [Live Webview Assets (uptrans)](#webui_assets) | `src/webui_assets.up` | 4 | Embedded JavaScript and CSS assets compiled from webui/src/app.up via uptrans for self-contained live notebook serving. |
 | [Security & Authentication](#auth) | `src/auth.up` | 10 | Salted SHA-256 password verification, session cookies, and static bearer tokens. |
 | [Workspace File Explorer](#files) | `src/files.up` | 14 | Path-traversal-safe directory listing, folder and notebook creation, renaming, deletion, and file persistence for notebook workspaces. |
-| [Third-Party Extension Host](#extensions) | `src/extensions.up` | 11 | Workspace extension discovery, manifest validation, static asset serving, and CLI scaffolding. |
+| [Third-Party Extension Host](#extensions) | `src/extensions.up` | 14 | Workspace extension discovery, manifest validation, static asset serving, and CLI scaffolding. |
 | [Controllable & Custom Widgets](#widgets) | `src/widgets.up` | 17 | Widget builders, custom HTML widget registration, and upterm OSC 7771/7772 bidirectional events. |
 | [Ecosystem Visualizers & Syntax Highlighting](#visualizers) | `src/visualizers.up` | 9 | Rich HTML and upterm OSC 7770 visualizers for up.plot, up.data, up.num, up.audio, up.image, and up.ml plus up syntax highlighters. |
 | [Interactive Console REPL](#repl) | `src/repl.up` | 4 | Cell-by-cell console REPL, embedded command execution, and reactive upterm event handling. |
-| [Interactive HTTP Server](#server) | `src/server.up` | 19 | Authenticated local web notebook workspace with file explorer, cell CRUD, embedded console, and REST API. |
+| [Interactive HTTP Server](#server) | `src/server.up` | 20 | Authenticated local web notebook workspace with file explorer, cell CRUD, embedded console, and REST API. |
 | [CLI Commands](#cli) | `src/cli.up` | 3 | Subcommands for init, run, profile, repl, render, export, check, serve, and version. |
 
 <a id="main"></a>
@@ -842,18 +842,88 @@ Serialize this event as a JSON object string.
 
 Returns: JSON representation of the KernelEvent.
 
+### `hexEncodeArg`
+
+```up
+func hexEncodeArg(s: str) -> str
+```
+
+Hex-encode a UTF-8 string into lowercase ASCII hex digits for shell-safe cross-platform widget argument transport.
+
+Parameters:
+- `s`: Raw string value.
+
+Returns: Lowercase hexadecimal string containing only [0-9a-f].
+
 ### `widgetDeclLine`
 
 ```up
 func widgetDeclLine(w: WidgetSpec) -> str
 ```
 
-Format a widget control binding as typed up variable declaration(s) for kernel injection.
+Format a widget control binding as typed up variable declaration(s) for static export and direct injection.
 
 Parameters:
 - `w`: WidgetSpec descriptor.
 
 Returns: One or more lines of valid up code declaring the bound variable(s).
+
+### `widgetParamDeclLine`
+
+```up
+func widgetParamDeclLine(w: WidgetSpec) -> str
+```
+
+Format a widget control binding as a value-invariant parameterized declaration reading UPW:<varName>=<hex> args at runtime. Because the generated source does not embed mutable widget values, compiled native binaries can be reused across widget updates.
+
+Parameters:
+- `w`: WidgetSpec descriptor.
+
+Returns: One or more lines of valid up code binding the widget variable(s) from runtime args.
+
+### `resolveBinCacheDir`
+
+```up
+func resolveBinCacheDir() -> str
+```
+
+Resolve the directory used for persistent content-addressed native cell binary caching.
+
+Returns: Path to the binary cache directory.
+
+### `binCacheKey`
+
+```up
+func binCacheKey(upBin: str, src: str) -> str
+```
+
+Compute a content-addressed SHA-256 cache key for a compiled parameterized cell binary.
+
+Parameters:
+- `upBin`: Compiler path or identifier.
+- `src`: Complete generated .up source code for the cell.
+
+Returns: 32-character hex cache key.
+
+### `binCacheStatsJson`
+
+```up
+func binCacheStatsJson() -> str
+```
+
+Return JSON statistics about the native cell binary cache (directory, entry count, and total bytes).
+
+Returns: JSON object string describing current cache occupancy.
+
+### `clearBinCache`
+
+```up
+func clearBinCache() -> int
+```
+
+Remove all cached native cell binaries from the binary cache directory.
+
+Returns: Number of cached binary files removed.
 
 ### `parseRichOutputs`
 
@@ -973,7 +1043,25 @@ Parameters:
 - `preludeBody`: Variable and widget statements from upstream cells.
 - `cell`: Target Cell to evaluate.
 
-Returns: Complete compilable .up source string with lightweight UPNOTE_PROF instrumentation.
+Returns: Complete compilable .up source string with lightweight UPNOTE_PROF instrumentation and runtime widget arg decoding.
+
+### `kernelExecWorkerCached`
+
+```up
+func kernelExecWorkerCached(upBin: str, srcPath: str, binPath: str, outPath: str, argStr: str, useBinCache: bool) -> str
+```
+
+Sendable worker function supporting parameterized native binary caching and runtime widget arguments. Returns a pipe-delimited telemetry header "rc|compileUs|execWallUs|totalWallUs|binHit".
+
+Parameters:
+- `upBin`: Path to up compiler executable.
+- `srcPath`: Temporary .up source path (may be empty on binary cache hit).
+- `binPath`: Target compiled executable path (cached path when useBinCache is true, temp path otherwise).
+- `outPath`: Temporary combined stdout/stderr capture path.
+- `argStr`: Shell-safe preformatted runtime widget argument string (e.g. " UPW:gain=322e35").
+- `useBinCache`: When true, reuse existing binPath or atomically publish newly built binary to binPath.
+
+Returns: Compact telemetry string "rc|compileUs|execWallUs|totalWallUs|binHit".
 
 ### `kernelExecWorker`
 
@@ -1001,13 +1089,28 @@ Apply worker execution results and parsed UPNOTE_PROF telemetry onto a target Ce
 
 Parameters:
 - `cell`: Target Cell to update in place.
-- `workerRes`: Pipe-delimited result string from kernelExecWorker.
+- `workerRes`: Pipe-delimited result string from kernelExecWorker or kernelExecWorkerCached.
 - `outPath`: Path to temporary captured stdout/stderr file.
 - `runNum`: Monotonic execution counter.
 - `waveIdx`: Zero-based DAG wave index.
 - `fingerprint`: Computed SHA-256 content fingerprint.
 
 Returns: True on success, false on compilation or runtime error.
+
+### `collectUpstreamPreludeMode`
+
+```up
+func collectUpstreamPreludeMode(cell: Cell, imports: List<str>, topDecls: List<str>, body: List<str>, parameterized: bool) -> nil
+```
+
+Collect imports, top-level declarations, and non-print body lines from an upstream cell with optional widget parameterization.
+
+Parameters:
+- `cell`: Upstream Cell instance.
+- `imports`: Accumulator for import statements.
+- `topDecls`: Accumulator for top-level func/class/struct/enum definitions.
+- `body`: Accumulator for variable and widget binding statements.
+- `parameterized`: When true, emit value-invariant widget declarations reading runtime UPW args.
 
 ### `collectUpstreamPrelude`
 
@@ -1022,6 +1125,20 @@ Parameters:
 - `imports`: Accumulator for import statements.
 - `topDecls`: Accumulator for top-level func/class/struct/enum definitions.
 - `body`: Accumulator for variable and widget binding statements.
+
+### `buildWidgetArgString`
+
+```up
+func buildWidgetArgString(nb: Notebook, ups: List<int>) -> str
+```
+
+Build the shell-safe runtime widget argument string for all control cells in an upstream dependency list.
+
+Parameters:
+- `nb`: Notebook containing the cells.
+- `ups`: Transitive upstream cell indices.
+
+Returns: Leading-space argument string of " UPW:<var>=<hex>" pairs (empty when no upstream widgets).
 
 ### `executeCodeCell`
 
@@ -1039,6 +1156,23 @@ Parameters:
 
 Returns: True on success, false on compilation/runtime error.
 
+### `runNotebookWavesCached`
+
+```up
+func runNotebookWavesCached(nb: Notebook, plan: DagPlan, targetWaves: List<List<int>>, forceResult: bool, useBinCache: bool) -> RunSummary
+```
+
+Execute specified parallel DAG waves of a Notebook with explicit control over result caching and native binary caching.
+
+Parameters:
+- `nb`: Notebook to execute in place.
+- `plan`: Precomputed DagPlan for nb.
+- `targetWaves`: Ordered list of parallel waves (cell index lists) to run.
+- `forceResult`: When true, bypass per-cell result content-hash cache and evaluate every targeted cell.
+- `useBinCache`: When true, compile parameterized native binaries and reuse cached binaries across widget/reactive runs.
+
+Returns: RunSummary telemetry including parallel speedup, peak RSS, and stream events.
+
 ### `runNotebookWaves`
 
 ```up
@@ -1051,7 +1185,7 @@ Parameters:
 - `nb`: Notebook to execute in place.
 - `plan`: Precomputed DagPlan for nb.
 - `targetWaves`: Ordered list of parallel waves (cell index lists) to run.
-- `force`: When true, bypass content-hash cache and re-execute every targeted cell.
+- `force`: When true, bypass both content-hash result cache and compiled native binary cache.
 
 Returns: RunSummary telemetry including parallel speedup, peak RSS, and stream events.
 
@@ -1061,7 +1195,7 @@ Returns: RunSummary telemetry including parallel speedup, peak RSS, and stream e
 func runNotebook(nb: Notebook) -> RunSummary
 ```
 
-Execute all cells in a Notebook in parallel reactive DAG waves, reusing cached outputs for unchanged cells.
+Execute all cells in a Notebook in parallel reactive DAG waves, reusing cached outputs and compiled native binaries.
 
 Parameters:
 - `nb`: Notebook to execute in place.
@@ -1074,7 +1208,7 @@ Returns: RunSummary telemetry record.
 func runNotebookFresh(nb: Notebook) -> RunSummary
 ```
 
-Force fresh execution of all cells in a Notebook, bypassing the content-hash cache.
+Force fresh compilation and execution of all cells in a Notebook, bypassing both result cache and native binary cache.
 
 Parameters:
 - `nb`: Notebook to execute in place.
@@ -1087,7 +1221,7 @@ Returns: RunSummary telemetry record.
 func runReactiveFromCell(nb: Notebook, cellId: str) -> RunSummary
 ```
 
-Execute only a modified cell and its affected reactive downstream cells in parallel DAG waves.
+Execute only a modified cell and its affected reactive downstream cells in parallel DAG waves, reusing parameterized native binaries.
 
 Parameters:
 - `nb`: Notebook to update in place.
@@ -1109,6 +1243,21 @@ Parameters:
 - `newValue`: New serialized widget value.
 
 Returns: RunSummary telemetry record for the incremental reactive run.
+
+### `runReactiveWidgets`
+
+```up
+func runReactiveWidgets(nb: Notebook, varNames: List<str>, newValues: List<str>) -> RunSummary
+```
+
+Atomically apply multiple widget updates and execute the union of all affected reactive downstream cells in a single DAG pass.
+
+Parameters:
+- `nb`: Notebook to update in place.
+- `varNames`: Ordered list of widget variable names to update.
+- `newValues`: Corresponding serialized widget values.
+
+Returns: RunSummary telemetry record for the batched reactive run.
 
 ### `runSingleCell`
 
@@ -2111,6 +2260,49 @@ Parameters:
 
 Returns: Path to the newly created extension directory.
 
+### `findExtensionDir`
+
+```up
+func findExtensionDir(rootDir: str, extId: str) -> str
+```
+
+Resolve the folder path of a discovered extension by directory name or manifest id.
+
+Parameters:
+- `rootDir`: Workspace root directory.
+- `extId`: Extension folder name or manifest ID.
+
+Returns: Absolute/relative directory path to the extension folder, or empty string when not found.
+
+### `validateExtensionManifest`
+
+```up
+func validateExtensionManifest(rootDir: str, extId: str) -> List<str>
+```
+
+Validate an extension's manifest and referenced entry/style assets, returning a list of issue messages (empty when valid).
+
+Parameters:
+- `rootDir`: Workspace root directory.
+- `extId`: Extension identifier or directory name.
+
+Returns: List of human-readable diagnostic strings (empty list means valid).
+
+### `toggleExtensionEnabled`
+
+```up
+func toggleExtensionEnabled(rootDir: str, extId: str, enabled: bool) -> bool
+```
+
+Persist the enabled/disabled toggle for a workspace extension inside its extension.json manifest.
+
+Parameters:
+- `rootDir`: Workspace root directory.
+- `extId`: Extension identifier or directory name.
+- `enabled`: New enabled boolean state.
+
+Returns: True when updated and written, false when extension was not found.
+
 <a id="widgets"></a>
 ## Controllable & Custom Widgets
 
@@ -2745,6 +2937,19 @@ Parameters:
 - `rawReq`: Raw HTTP request text.
 
 Returns: Formatted HTTP/1.1 wire response.
+
+### `parseHttpContentLength`
+
+```up
+func parseHttpContentLength(headers: str) -> int
+```
+
+Extract the integer Content-Length header from an HTTP header block, or 0 when absent.
+
+Parameters:
+- `headers`: Raw HTTP header block before CRLFCRLF.
+
+Returns: Declared Content-Length in bytes.
 
 ### `serveNotebookSession`
 

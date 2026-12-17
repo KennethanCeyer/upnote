@@ -8,11 +8,11 @@ import path
 import { Cell, Notebook, htmlEscape, jsonEscape, noteJsonEscape, parseIpynbJson, parseUpnbJson, parseWidgetJson, readNotebook } from model
 import { buildNotebookDag, dagToJson } from dag
 import { buildNotebookProfile, profileToJson } from profiler
-import { KernelEvent, RunSummary, runNotebook, runNotebookFresh, runReactiveFromCell, runReactiveWidget, runSingleCell } from kernel
+import { KernelEvent, RunSummary, binCacheStatsJson, clearBinCache, runNotebook, runNotebookFresh, runReactiveFromCell, runReactiveWidget, runReactiveWidgets, runSingleCell } from kernel
 import { exportHtml, exportMarkdown, exportUpScript } from export
 import { AuthConfig, extractAuthToken } from auth
 import { createWorkspaceDir, createWorkspaceNotebook, deleteWorkspaceEntry, isSafeWorkspaceRelPath, listWorkspaceJson, readWorkspaceFile, renameWorkspaceEntry, writeWorkspaceFile } from files
-import { discoverWorkspaceExtensions, extensionsToJson, readExtensionAsset } from extensions
+import { discoverWorkspaceExtensions, extensionsToJson, readExtensionAsset, toggleExtensionEnabled, validateExtensionManifest } from extensions
 import { WidgetRegistry, sliderWidget } from widgets
 import { ReplSession } from repl
 import { liveFontsCss, liveWebUiCss, liveWebUiJs } from webui_assets
@@ -477,6 +477,43 @@ func routeNoteContext(ctx: NoteServerContext, method: str, reqPath: str, rawHead
         exts = discoverWorkspaceExtensions(ctx.rootDir)
         return NoteHttpResponse(200, "OK", "application/json", extensionsToJson(exts))
     }
+    if method == "POST" && reqPath == "/api/extensions/toggle" {
+        doc = json.parse(body)
+        if !doc.isValid() || !doc.has("id") || !doc.has("enabled") {
+            return NoteHttpResponse(400, "Bad Request", "application/json", "{\"error\":\"expected id and enabled\"}")
+        }
+        eid = "" + doc.get("id").asStr()
+        en = doc.get("enabled").asBool()
+        if toggleExtensionEnabled(ctx.rootDir, eid, en) {
+            return NoteHttpResponse(200, "OK", "application/json", "{\"ok\":true,\"id\":\"" + eid.jsonEscape() + "\",\"enabled\":" + str(en) + "}")
+        }
+        return NoteHttpResponse(404, "Not Found", "application/json", "{\"error\":\"extension not found\"}")
+    }
+    if method == "POST" && reqPath == "/api/extensions/validate" {
+        doc = json.parse(body)
+        if !doc.isValid() || !doc.has("id") {
+            return NoteHttpResponse(400, "Bad Request", "application/json", "{\"error\":\"expected id\"}")
+        }
+        eid = "" + doc.get("id").asStr()
+        issues = validateExtensionManifest(ctx.rootDir, eid)
+        sb = StrBuf()
+        sb.append("{\"ok\":")
+        if len(issues) == 0 { sb.append("true") } else { sb.append("false") }
+        sb.append(",\"id\":\"" + eid.jsonEscape() + "\",\"issues\":[")
+        for ii in range(len(issues)) {
+            if ii > 0 { sb.append(",") }
+            sb.append("\"" + issues[ii].jsonEscape() + "\"")
+        }
+        sb.append("]}")
+        return NoteHttpResponse(200, "OK", "application/json", sb.str())
+    }
+    if method == "GET" && reqPath == "/api/kernel/cache" {
+        return NoteHttpResponse(200, "OK", "application/json", binCacheStatsJson())
+    }
+    if method == "POST" && reqPath == "/api/kernel/cache/clear" {
+        removed = clearBinCache()
+        return NoteHttpResponse(200, "OK", "application/json", "{\"ok\":true,\"removed\":" + str(removed) + "}")
+    }
     if method == "GET" && reqPath.startsWith("/extensions/") {
         rest = reqPath.slice(12, len(reqPath))
         qPos = rest.indexOf("?")
@@ -769,6 +806,33 @@ func routeNoteContext(ctx: NoteServerContext, method: str, reqPath: str, rawHead
         ctx.recordEvents(summ.events)
         return NoteHttpResponse(200, "OK", "application/json", "{\"ok\":true,\"executed\":" + str(summ.cellsExecuted) + ",\"cached\":" + str(summ.cellsCached) + ",\"wallUs\":" + str(summ.totalWallUs) + ",\"durationMs\":" + str(summ.totalDurationMs) + ",\"events\":" + eventsToJsonArray(summ.events) + "}")
     }
+    if method == "POST" && reqPath == "/api/widgets" {
+        doc = json.parse(body)
+        if !doc.isValid() || !doc.has("updates") || doc.get("updates").kind() != "array" {
+            return NoteHttpResponse(400, "Bad Request", "application/json", "{\"error\":\"expected updates array\"}")
+        }
+        arr = doc.get("updates")
+        vNames = List<str>()
+        vVals = List<str>()
+        for ui in range(arr.len()) {
+            it = arr.at(ui)
+            if it.has("varName") && it.has("value") {
+                vn = "" + it.get("varName").asStr()
+                if ctx.nb.findWidgetCell(vn) < 0 {
+                    return NoteHttpResponse(404, "Not Found", "application/json", "{\"error\":\"widget not found: " + vn.jsonEscape() + "\"}")
+                }
+                vNames.push(vn)
+                vVals.push("" + it.get("value").asStr())
+            }
+        }
+        if len(vNames) == 0 {
+            return NoteHttpResponse(400, "Bad Request", "application/json", "{\"error\":\"empty updates array\"}")
+        }
+        summ = runReactiveWidgets(ctx.nb, vNames, vVals)
+        ctx.lastWallUs = summ.totalWallUs
+        ctx.recordEvents(summ.events)
+        return NoteHttpResponse(200, "OK", "application/json", "{\"ok\":true,\"executed\":" + str(summ.cellsExecuted) + ",\"cached\":" + str(summ.cellsCached) + ",\"wallUs\":" + str(summ.totalWallUs) + ",\"durationMs\":" + str(summ.totalDurationMs) + ",\"events\":" + eventsToJsonArray(summ.events) + "}")
+    }
     if method == "POST" && reqPath == "/api/console" {
         doc = json.parse(body)
         if !doc.isValid() || !doc.has("command") {
@@ -828,6 +892,24 @@ func handleRawHttp(nb: Notebook, rawReq: str) -> str {
     return handleRawHttpContext(ctx, rawReq)
 }
 
+## Extract the integer Content-Length header from an HTTP header block, or 0 when absent.
+##
+## @param headers Raw HTTP header block before CRLFCRLF.
+## @return Declared Content-Length in bytes.
+func parseHttpContentLength(headers: str) -> int {
+    lines = headers.split("\r\n")
+    for i in range(len(lines)) {
+        ln = lines[i]
+        low = ln.toLower()
+        if low.startsWith("content-length:") {
+            seg = StrBuf()
+            seg.append(ln.readN(15, len(ln) - 15))
+            return seg.str().trim().toInt()
+        }
+    }
+    return 0
+}
+
 ## Serve a Notebook over HTTP with active file path tracking, optional password/token authentication, and workspace explorer.
 ##
 ## @param nb Live Notebook instance.
@@ -841,27 +923,34 @@ func handleRawHttp(nb: Notebook, rawReq: str) -> str {
 func serveNotebookSession(nb: Notebook, activePath: str, rootDir: str, port: int, password: str, token: str, maxRequests: int) -> int {
     ctx = NoteServerContext(nb, rootDir, AuthConfig(password, token))
     ctx.activePath = activePath
-    lfd = net.listenReuse("127.0.0.1", port, 32)
+    lfd = net.listenBlocking("127.0.0.1", port, 64)
     boundPort = net.port(lfd)
     served = 0
     while maxRequests == 0 || served < maxRequests {
-        cfd = net.acceptNb(lfd)
+        cfd = net.accept(lfd)
         if cfd >= 0 {
-            raw = ""
-            waits = 0
-            while len(raw) == 0 && waits < 100 {
-                raw = net.readFd(cfd, 32768)
-                if len(raw) == 0 {
-                    time.sleepMs(2)
-                    waits += 1
+            _ = net.set_nodelay(cfd, true)
+            _ = net.setTimeout(cfd, 5000, 5000)
+            raw = net.readFd(cfd, 65536)
+            sep = raw.indexOf("\r\n\r\n")
+            if sep >= 0 {
+                hSeg = StrBuf()
+                hSeg.append(raw.readN(0, sep))
+                needLen = parseHttpContentLength(hSeg.str())
+                if needLen > 0 {
+                    reads = 0
+                    while len(raw) - (sep + 4) < needLen && reads < 64 {
+                        more = net.readFd(cfd, 65536)
+                        if len(more) == 0 { break }
+                        raw = raw + more
+                        reads += 1
+                    }
                 }
             }
             resp = handleRawHttpContext(ctx, raw)
             _ = net.writeAllFd(cfd, resp)
             net.closeFd(cfd)
             served += 1
-        } else {
-            time.sleepMs(2)
         }
     }
     net.closeFd(lfd)

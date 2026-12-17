@@ -7,15 +7,15 @@ import time
 import { Cell, CellOutput, Notebook, WidgetSpec, createStarterNotebook, findIndexById, htmlEscape, isIdentStart, isUpKeyword, jsonEscape, parseIpynbJson, parseUpnbJson, readNotebook, writeNotebook } from model
 import { buildNotebookDag, dagToJson, reactiveDownstream, transitiveUpstream } from dag
 import { buildNotebookProfile, formatMemoryBytes, profileToJson, renderProfileTimeline } from profiler
-import { executeCodeCell, parseRichOutputs, runNotebook, runNotebookFresh, runReactiveFromCell, runReactiveWidget, runSingleCell, widgetDeclLine } from kernel
+import { binCacheKey, binCacheStatsJson, clearBinCache, executeCodeCell, hexEncodeArg, parseRichOutputs, resolveBinCacheDir, runNotebook, runNotebookFresh, runReactiveFromCell, runReactiveWidget, runReactiveWidgets, runSingleCell, widgetDeclLine, widgetParamDeclLine } from kernel
 import { detectTerminalProtocol, encodeIterm2Osc1337, encodeKittyBase64, encodeSixelWaveform, renderAudioWaveformBars, renderBrailleChart, renderRichTerminalNotebook, renderTerminalAudioOutput, renderTerminalCellOutput, renderTerminalImageOutput, renderTerminalPlotJson, renderTerminalTableJson } from terminal
 import { exportHtml, exportMarkdown, exportUpScript, renderTerminalNotebook } from export
 import { liveFontsCss, liveWebUiCss, liveWebUiJs } from webui_assets
-import { NoteServerContext, handleRawHttp, routeNoteContext, routeNoteRequest, serveNotebookFile } from server
+import { NoteServerContext, handleRawHttp, parseHttpContentLength, routeNoteContext, routeNoteRequest, serveNotebookFile } from server
 import { runCli, upnoteHelpText, upnoteVersion } from cli
 import { AuthConfig, extractAuthToken } from auth
 import { createWorkspaceDir, createWorkspaceNotebook, deleteWorkspaceEntry, isSafeWorkspaceRelPath, listWorkspaceEntries, listWorkspaceJson, readWorkspaceFile, renameWorkspaceEntry, writeWorkspaceFile } from files
-import { discoverWorkspaceExtensions, extensionsToJson, isSafeExtensionId, parseExtensionManifest, readExtensionAsset, scaffoldExtension } from extensions
+import { discoverWorkspaceExtensions, extensionsToJson, findExtensionDir, isSafeExtensionId, parseExtensionManifest, readExtensionAsset, scaffoldExtension, toggleExtensionEnabled, validateExtensionManifest } from extensions
 import { WidgetRegistry, buttonWidget, encodeUptermWidgetOsc, parseUptermEventLine, rangeWidget, selectWidget, sliderWidget, toggleWidget } from widgets
 import { encodeUptermOutputOsc, highlightUpAnsi, highlightUpHtml, renderCellOutputHtml } from visualizers
 import { ReplSession } from repl
@@ -707,3 +707,144 @@ test "studio workspace CRUD, monotonic execution counts, and third-party extensi
     assertEq(routeNoteContext(ctx, "GET", "/extensions/acme-sql/../secret.txt", "", "").statusCode, 404)
     assertEq(routeNoteContext(ctx, "GET", "/extensions/missing/index.js", "", "").statusCode, 404)
 }
+
+test "parameterized native binary cache, batch reactive widgets, rich MIME renderers, and extension ergonomics" {
+    # 1. Hex transport & parameterized widget declarations across all 6 widget kinds
+    assertEq(hexEncodeArg("2.5"), "322e35")
+    assert(widgetParamDeclLine(sliderWidget("k", "K", 0.0, 10.0, 0.5, 2.5)).contains("__upnote_widget_arg(\"k\""))
+    assert(widgetParamDeclLine(rangeWidget("r", "R", 0.0, 50.0, 1.0, 5.0, 15.0)).contains("r_min"))
+    assert(widgetParamDeclLine(toggleWidget("flag", "Flag", true)).contains("flag = __uw_flag"))
+    assert(widgetParamDeclLine(buttonWidget("go", "Go")).contains("go = __uw_go.toInt()"))
+    assert(widgetParamDeclLine(selectWidget("mode", "Mode", ["fast", "exact"], "fast")).contains("__upnote_widget_arg(\"mode\""))
+
+    # 2. Warm parameterized native binary cache hit (0us compileUs on reactive widget change)
+    nb = Notebook("Warm Bin Cache", "test")
+    _ = nb.addCell(Cell("w1", "control", "gain = 2.0").withWidget(sliderWidget("gain", "Gain", 1.0, 10.0, 0.5, 2.0)))
+    _ = nb.addCell(Cell("w2", "control", "bias = 1.0").withWidget(sliderWidget("bias", "Bias", 0.0, 10.0, 0.5, 1.0)))
+    _ = nb.addCell(Cell("c1", "code", "v = gain * 3.0 + bias\nprint(\"v=\" + formatFloat(v, 1))"))
+
+    s1 = runNotebook(nb)
+    assertEq(s1.cellsFailed, 0)
+    assert(nb.cells[2].outputs[0].data.contains("v=7.0"))
+
+    # Changing gain hits cached parameterized native binary -> compileUs == 0 and exact new value!
+    s2 = runReactiveWidget(nb, "gain", "4.0")
+    assertEq(s2.cellsFailed, 0)
+    assertEq(nb.cells[2].compileUs, 0)
+    assert(nb.cells[2].outputs[0].data.contains("v=13.0"))
+
+    # Atomic multi-widget batch update via runReactiveWidgets
+    s3 = runReactiveWidgets(nb, ["gain", "bias"], ["5.0", "2.5"])
+    assertEq(s3.cellsFailed, 0)
+    assertEq(nb.cells[2].compileUs, 0)
+    assert(nb.cells[2].outputs[0].data.contains("v=17.5"))
+
+    # Cache stats, HTTP /api/widgets, /api/kernel/cache, REPL :cache, CLI cache + multi --set
+    assert(len(resolveBinCacheDir()) > 0)
+    assertEq(len(binCacheKey("up", "func main() {}")), 32)
+    stJson = binCacheStatsJson()
+    assert(stJson.contains("\"entries\""))
+
+    ctx = NoteServerContext(nb, ".", AuthConfig("", ""))
+    bwResp = routeNoteContext(ctx, "POST", "/api/widgets", "", "{\"updates\":[{\"varName\":\"gain\",\"value\":\"6.0\"},{\"varName\":\"bias\",\"value\":\"0.5\"}]}")
+    assertEq(bwResp.statusCode, 200)
+    assert(nb.cells[2].outputs[0].data.contains("v=18.5"))
+    assertEq(routeNoteContext(ctx, "POST", "/api/widgets", "", "{\"updates\":[]}").statusCode, 400)
+    assertEq(routeNoteContext(ctx, "POST", "/api/widgets", "", "{\"updates\":[{\"varName\":\"nope\",\"value\":\"1\"}]}").statusCode, 404)
+    assertEq(routeNoteContext(ctx, "GET", "/api/kernel/cache", "", "").statusCode, 200)
+    assertEq(parseHttpContentLength("POST /api/run HTTP/1.1\r\nContent-Length: 42\r\nHost: 127.0.0.1"), 42)
+    assertEq(parseHttpContentLength("GET / HTTP/1.1\r\nHost: 127.0.0.1"), 0)
+
+    tmpNb = path.join(file.tempDir(), "upnote_batch_cli_test.upnb")
+    writeNotebook(tmpNb, nb)
+    assertEq(runCli(["run", tmpNb, "--set", "gain=3.0", "--set", "bias=4.0", "--save"]), 0)
+    nbReloaded = readNotebook(tmpNb)
+    assert(nbReloaded.cells[2].outputs[0].data.contains("v=13.0"))
+    _ = file.remove(tmpNb)
+
+    repl = ReplSession(nb, "test.upnb", ".")
+    assert(repl.evalLine(":cache").contains("\"entries\""))
+    assertEq(runCli(["cache", "stats"]), 0)
+    assertEq(runCli(["cache", "unknown"]), 1)
+
+    # 3. Rich MIME output visualizers (metric cards array & single, markdown, json, tensor dtype fallback)
+    mArrHtml = renderCellOutputHtml(CellOutput("application/vnd.upnote.metric+json", "{\"metrics\":[{\"label\":\"Latency\",\"value\":\"2.1 ms\",\"delta\":\"-80%\"},{\"label\":\"Hits\",\"value\":42},{\"label\":\"Ratio\",\"value\":3.1415}]}"))
+    assert(mArrHtml.contains("un-metric-grid"))
+    assert(mArrHtml.contains("Latency"))
+    assert(mArrHtml.contains("-80%"))
+    mSingleHtml = renderCellOutputHtml(CellOutput("application/vnd.upnote.metric+json", "{\"label\":\"Score\",\"value\":99.5,\"delta\":\"+2.1\"}"))
+    assert(mSingleHtml.contains("un-metric-card"))
+    assert(renderCellOutputHtml(CellOutput("application/vnd.upnote.metric+json", "{\"label\":\"Mode\",\"value\":\"fast\"}")).contains("fast"))
+    assert(renderCellOutputHtml(CellOutput("application/vnd.upnote.metric+json", "{\"label\":\"Count\",\"value\":7}")).contains("7"))
+    mdHtml = renderCellOutputHtml(CellOutput("text/markdown", "# Heading\n## Sub\n### Minor\nBody text"))
+    assert(mdHtml.contains("<h2>Heading</h2>"))
+    assert(mdHtml.contains("<h3>Sub</h3>"))
+    assert(mdHtml.contains("<h4>Minor</h4>"))
+    assert(mdHtml.contains("<p>Body text</p>"))
+    jHtml = renderCellOutputHtml(CellOutput("application/json", "{\"ok\":true}"))
+    assert(jHtml.contains("un-json-card"))
+    tHtml = renderCellOutputHtml(CellOutput("application/vnd.up.tensor+json", "{\"title\":\"Weights\",\"dtype\":\"f32\"}"))
+    assert(tHtml.contains("dtype=f32"))
+
+    # 4. Extension validation, enable/disable persistence, CLI & HTTP endpoints
+    wsRoot = path.join(file.tempDir(), "upnote_ext_erg_" + str(time.nowNs()))
+    _ = file.mkdirAll(wsRoot)
+    extDir = scaffoldExtension(wsRoot, "acme-erg", "Acme Ergonomics")
+    assert(len(findExtensionDir(wsRoot, "acme-erg")) > 0)
+    assertEq(len(validateExtensionManifest(wsRoot, "acme-erg")), 0)
+    assert(len(validateExtensionManifest(wsRoot, "../bad")) > 0)
+    assert(len(validateExtensionManifest(wsRoot, "missing-ext")) > 0)
+    assert(toggleExtensionEnabled(wsRoot, "acme-erg", false))
+    extsAfter = discoverWorkspaceExtensions(wsRoot)
+    assertEq(extsAfter[0].enabled, false)
+    assert(toggleExtensionEnabled(wsRoot, "acme-erg", true))
+    assert(!toggleExtensionEnabled(wsRoot, "missing-ext", true))
+
+    # Broken extension manifest check (missing entry & style files)
+    badDir = path.join(path.join(path.join(wsRoot, ".upnote"), "extensions"), "broken-ext")
+    _ = file.mkdirAll(badDir)
+    _ = file.writeAll(path.join(badDir, "extension.json"), "{\"id\":\"broken-ext\",\"name\":\"Broken\",\"entry\":\"missing.js\",\"style\":\"missing.css\"}")
+    badIssues = validateExtensionManifest(wsRoot, "broken-ext")
+    assert(len(badIssues) >= 2)
+
+    assertEq(runCli(["ext", "validate", "acme-erg", "--root", wsRoot]), 0)
+    assertEq(runCli(["ext", "validate", "broken-ext", "--root", wsRoot]), 1)
+    assertEq(runCli(["ext", "validate", "missing-ext", "--root", wsRoot]), 1)
+    assertEq(runCli(["ext", "validate"]), 1)
+    assertEq(runCli(["ext", "disable", "acme-erg", "--root", wsRoot]), 0)
+    assertEq(runCli(["ext", "enable", "acme-erg", "--root", wsRoot]), 0)
+    assertEq(runCli(["ext", "enable", "missing-ext", "--root", wsRoot]), 1)
+    assertEq(runCli(["ext", "enable"]), 1)
+    assertEq(runCli(["ext", "init"]), 1)
+    assertEq(runCli(["check"]), 1)
+    assertEq(runCli(["run"]), 1)
+    assertEq(runCli(["render"]), 1)
+    assertEq(runCli(["import"]), 1)
+    assertEq(runCli(["export"]), 1)
+    assertEq(runCli(["serve"]), 1)
+    assertEq(runCli(["unknown-cmd"]), 1)
+
+    extCtx = NoteServerContext(nb, wsRoot, AuthConfig("", ""))
+    vResp = routeNoteContext(extCtx, "POST", "/api/extensions/validate", "", "{\"id\":\"acme-erg\"}")
+    assertEq(vResp.statusCode, 200)
+    assert(vResp.body.contains("\"ok\":true"))
+    vBad = routeNoteContext(extCtx, "POST", "/api/extensions/validate", "", "{\"id\":\"broken-ext\"}")
+    assertEq(vBad.statusCode, 200)
+    assert(vBad.body.contains("\"ok\":false"))
+    assertEq(routeNoteContext(extCtx, "POST", "/api/extensions/validate", "", "{}").statusCode, 400)
+    tResp = routeNoteContext(extCtx, "POST", "/api/extensions/toggle", "", "{\"id\":\"acme-erg\",\"enabled\":false}")
+    assertEq(tResp.statusCode, 200)
+    assert(tResp.body.contains("\"enabled\":false"))
+    assertEq(routeNoteContext(extCtx, "POST", "/api/extensions/toggle", "", "{}").statusCode, 400)
+    assertEq(routeNoteContext(extCtx, "POST", "/api/extensions/toggle", "", "{\"id\":\"missing\",\"enabled\":false}").statusCode, 404)
+    assertEq(routeNoteContext(ctx, "POST", "/api/widgets", "", "{}").statusCode, 400)
+    assert(len(extDir) > 0)
+
+    # Clear binary cache via HTTP & REPL & CLI
+    clrResp = routeNoteContext(ctx, "POST", "/api/kernel/cache/clear", "", "{}")
+    assertEq(clrResp.statusCode, 200)
+    assert(repl.evalLine(":cache clear").contains("cleared "))
+    assertEq(runCli(["cache", "clear"]), 0)
+    assert(clearBinCache() >= 0)
+}
+

@@ -5,11 +5,11 @@ import os
 import { createStarterNotebook, parseIpynbJson, readNotebook, writeNotebook } from model
 import { buildNotebookDag, dagSubstr } from dag
 import { buildNotebookProfile, formatDurationUs, formatMemoryBytes, profileToJson, renderProfileTimeline } from profiler
-import { KernelEvent, RunSummary, runNotebook, runNotebookFresh, runReactiveFromCell, runReactiveWidget } from kernel
+import { KernelEvent, RunSummary, binCacheStatsJson, clearBinCache, runNotebook, runNotebookFresh, runReactiveFromCell, runReactiveWidget, runReactiveWidgets } from kernel
 import { exportHtml, exportMarkdown, exportUpScript } from export
 import { renderRichTerminalNotebook } from terminal
 import { serveNotebookSession } from server
-import { discoverWorkspaceExtensions, scaffoldExtension } from extensions
+import { discoverWorkspaceExtensions, scaffoldExtension, toggleExtensionEnabled, validateExtensionManifest } from extensions
 import { ReplSession } from repl
 
 ## Return the current semantic version string of upnote.
@@ -38,6 +38,9 @@ Usage:
   upnote serve <file.upnb> [--port 8888] [--password p]         Launch uptrans live interactive webview server
   upnote ext list [--root dir]                                  List discovered third-party studio extensions
   upnote ext init <id> [--name "Title"] [--root dir]            Scaffold a third-party extension in .upnote/extensions
+  upnote ext validate <id> [--root dir]                         Validate an extension manifest and referenced assets
+  upnote ext enable|disable <id> [--root dir]                   Persist extension enabled state in extension.json
+  upnote cache [stats|clear]                                    Inspect or clear cached parameterized native cell binaries
   upnote version                                                Print version
 """
 }
@@ -86,8 +89,8 @@ func runCli(args: List<str>) -> int {
         doRender = false
         proto = "auto"
         targetCell = ""
-        setVar = ""
-        setVal = ""
+        setVars = List<str>()
+        setVals = List<str>()
         i = 2
         while i < len(args) {
             if args[i] == "--save" { saveOut = true; i += 1 }
@@ -102,8 +105,8 @@ func runCli(args: List<str>) -> int {
                 kv = args[i + 1]
                 eq = kv.indexOf("=")
                 if eq > 0 {
-                    setVar = dagSubstr(kv, 0, eq)
-                    setVal = dagSubstr(kv, eq + 1, len(kv) - eq - 1)
+                    setVars.push(dagSubstr(kv, 0, eq))
+                    setVals.push(dagSubstr(kv, eq + 1, len(kv) - eq - 1))
                 }
                 i += 2
             } else {
@@ -112,8 +115,10 @@ func runCli(args: List<str>) -> int {
         }
         nb = readNotebook(nbPath)
         summ = RunSummary(0, 0, 0, 0, 0, 0, 1.0, 0, List<KernelEvent>())
-        if len(setVar) > 0 {
-            summ = runReactiveWidget(nb, setVar, setVal)
+        if len(setVars) == 1 {
+            summ = runReactiveWidget(nb, setVars[0], setVals[0])
+        } else if len(setVars) > 1 {
+            summ = runReactiveWidgets(nb, setVars, setVals)
         } else if len(targetCell) > 0 {
             summ = runReactiveFromCell(nb, targetCell)
         } else if noCache {
@@ -304,7 +309,62 @@ func runCli(args: List<str>) -> int {
             print("scaffolded extension at " + dir)
             return 0
         }
+        if sub == "validate" {
+            if len(args) < 3 {
+                print("upnote ext validate: missing extension id")
+                return 1
+            }
+            extId = args[2]
+            i = 3
+            while i < len(args) {
+                if args[i] == "--root" && i + 1 < len(args) { rootDir = args[i + 1]; i += 2 }
+                else { i += 1 }
+            }
+            issues = validateExtensionManifest(rootDir, extId)
+            if len(issues) == 0 {
+                print("ok: extension '" + extId + "' manifest and assets valid")
+                return 0
+            }
+            for ii in range(len(issues)) {
+                print("error: " + issues[ii])
+            }
+            return 1
+        }
+        if sub == "enable" || sub == "disable" {
+            if len(args) < 3 {
+                print("upnote ext " + sub + ": missing extension id")
+                return 1
+            }
+            extId = args[2]
+            i = 3
+            while i < len(args) {
+                if args[i] == "--root" && i + 1 < len(args) { rootDir = args[i + 1]; i += 2 }
+                else { i += 1 }
+            }
+            en = sub == "enable"
+            if toggleExtensionEnabled(rootDir, extId, en) {
+                print("extension '" + extId + "' " + sub + "d")
+                return 0
+            }
+            print("upnote ext " + sub + ": extension not found: " + extId)
+            return 1
+        }
         print("upnote ext: unknown subcommand '" + sub + "'")
+        return 1
+    }
+    if cmd == "cache" {
+        sub = "stats"
+        if len(args) >= 2 { sub = args[1] }
+        if sub == "stats" {
+            print(binCacheStatsJson())
+            return 0
+        }
+        if sub == "clear" {
+            n = clearBinCache()
+            print("cleared " + str(n) + " cached native cell binaries")
+            return 0
+        }
+        print("upnote cache: unknown subcommand '" + sub + "'")
         return 1
     }
     print("upnote: unknown command '" + cmd + "'")
