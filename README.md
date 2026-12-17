@@ -39,10 +39,9 @@ irm https://raw.githubusercontent.com/KennethanCeyer/upnote/main/install.ps1 | i
 ```
 
 <details>
-<summary>Build from source (requires standalone up v0.3.0)</summary>
+<summary>Build from source</summary>
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/v0.3.0/install.sh | UP_VERSION=v0.3.0 sh
 git clone https://github.com/KennethanCeyer/upnote.git
 cd upnote
 UP_PATH=src up build -O3 -o upnote src/main.up
