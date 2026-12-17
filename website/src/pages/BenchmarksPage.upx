@@ -1,4 +1,4 @@
-import { highlightCode } from 'wrapup'
+import { CodeBlock } from 'wrapup'
 import { BENCHMARK_DATA } from '../data/benchmarks.upx'
 
 const REPRO_CMD = `gh workflow run bench-n2-gcp.yml -R KennethanCeyer/up --ref main \\
@@ -47,6 +47,7 @@ export func BenchmarksPage({ theme }) {
     return (
         <div>
             <section className="sec" style={{ paddingTop: "12px" }}>
+                <p className="section-eyebrow">Verified Hardware</p>
                 <h1>GCP n2-standard-8 Benchmarks</h1>
                 <p className="sec-sub">
                     Head-to-head, output-verified measurements comparing <code>upnote</code> (<code>-O3</code>) against Jupyter (<code>jupyter_client</code>, <code>nbclient</code>, <code>nbconvert</code>, <code>ipykernel</code>) and Marimo on an isolated ephemeral Google Cloud <code>{env.machineType || "n2-standard-8"}</code> VM.
@@ -68,7 +69,7 @@ export func BenchmarksPage({ theme }) {
                     {kpis.map((k) => (
                         <div className="card" key={k.label}>
                             <div className="bench-kpi-label">{k.label}</div>
-                            <div className="bench-kpi-value">{k.value}</div>
+                            <div className="bench-kpi-value tnum">{k.value}</div>
                             <p style={{ fontSize: "12.5px" }}>{k.detail}</p>
                         </div>
                     ))}
@@ -113,11 +114,11 @@ export func BenchmarksPage({ theme }) {
             </section>
 
             <section className="sec" style={{ borderBottom: "none" }}>
-                <h2>Methodology &amp; Reproduction</h2>
+                <h2>Methodology and Reproduction</h2>
                 <p className="sec-sub">
                     Measured versions: <code>{v.upnote || "upnote 0.2.0"}</code>, <code>{v.up || "up 0.2.0"}</code>, Python {v.python || "3.12"}, jupyter_client {v.jupyter_client || "latest"}, nbclient {v.jupyter_nbclient || "latest"}, nbconvert {v.jupyter_nbconvert || "latest"}, ipykernel {v.ipykernel || "latest"}, marimo {v.marimo || "latest"}. OS page caches are dropped before execution and the ephemeral VM auto-deletes on completion.
                 </p>
-                <pre className="code-card"><code>{highlightCode(REPRO_CMD, "bash")}</code></pre>
+                <CodeBlock title="Reproduce on GCP n2-standard-8" lang="bash" code={REPRO_CMD} />
             </section>
         </div>
     )

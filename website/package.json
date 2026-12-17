@@ -6,11 +6,12 @@
   "description": "Reactive native notebooks for up with DAG cell scheduling, interactive widgets, live charts, tables, media outputs, and HTML/ipynb export.",
   "scripts": {
     "gen-docs": "node ../scripts/gen-docs.mjs",
-    "build": "node ../scripts/gen-docs.mjs && node scripts/build.mjs"
+    "verify": "node scripts/verify-site.mjs",
+    "build": "node ../scripts/gen-docs.mjs && node scripts/build.mjs && node scripts/verify-site.mjs"
   },
   "dependencies": {
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "wrapup": "https://github.com/KennethanCeyer/wrapup/releases/download/v0.2.10/wrapup-0.2.10.tgz"
+    "wrapup": "https://github.com/KennethanCeyer/wrapup/releases/download/v0.2.11/wrapup-0.2.11.tgz"
   }
 }

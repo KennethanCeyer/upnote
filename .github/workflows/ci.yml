@@ -143,10 +143,11 @@ jobs:
           echo "UPTRANS_BIN=$HOME/.local/bin/uptrans" >> "$GITHUB_ENV"
           echo "UPX_BIN=$HOME/.local/bin/uptrans" >> "$GITHUB_ENV"
           cd website && npm install --no-audit --no-fund
-      - name: Build static SSR site
+      - name: Build & verify static SSR site
         working-directory: website
         run: |
           npm run build
           test -f dist/index.html
+          test -f dist/docs/index.html
           test -f dist/reference/index.html
           test -f dist/playground/index.html

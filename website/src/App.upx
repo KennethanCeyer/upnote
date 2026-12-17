@@ -2,115 +2,57 @@ import { useEffect, useState, useMemo } from 'react'
 import {
     SiteHeader,
     SiteFooter,
+    DocsLayout,
+    CodeBlock,
+    CopyButton,
+    HeadingAnchor,
+    SearchModal,
     ScrollToTop,
+    buildDocsSearchIndex,
     highlightCode,
     normalizePath,
+    scrollToCurrentHash,
     resolveInitialTheme,
     applyTheme,
     toggleThemeValue
 } from 'wrapup'
-import { REFERENCE_ITEMS, REFERENCE_MODULES, REFERENCE_STATS } from './data/reference.upx'
+import { DOC_CHAPTERS, DOC_GROUPS, findDocChapter } from './data/docs.upx'
+import { REFERENCE_ITEMS, REFERENCE_STATS } from './data/reference.upx'
 import { BrandMark } from './components/BrandMark.upx'
 import { InteractiveWorkspace } from './components/InteractiveWorkspace.upx'
 import { BenchmarksPage } from './pages/BenchmarksPage.upx'
 
-const ECOSYSTEM = [
-    {
-        "label": "up",
-        "href": "https://uplang.dev"
-    },
-    {
-        "label": "upx",
-        "href": "https://upx.uplang.dev"
-    },
-    {
-        "label": "uptrans",
-        "href": "https://uptrans.uplang.dev"
-    },
-    {
-        "label": "upkg",
-        "href": "https://upkg.uplang.dev"
-    },
-    {
-        "label": "uplift",
-        "href": "https://uplift.uplang.dev"
-    },
-    {
-        "label": "upkit",
-        "href": "https://upkit.uplang.dev"
-    },
-    {
-        "label": "upterm",
-        "href": "https://upterm.uplang.dev"
-    },
-    {
-        "label": "upped",
-        "href": "https://upped.uplang.dev"
-    },
-    {
-        "label": "upcom",
-        "href": "https://upcom.uplang.dev"
-    },
-    {
-        "label": "termrec",
-        "href": "https://termrec.uplang.dev"
-    },
-    {
-        "label": "wrapup",
-        "href": "https://wrapup.uplang.dev"
-    },
-    {
-        "label": "milo",
-        "href": "https://milo.uplang.dev"
-    },
-    {
-        "label": "up.num",
-        "href": "https://num.uplang.dev"
-    },
-    {
-        "label": "up.image",
-        "href": "https://image.uplang.dev"
-    },
-    {
-        "label": "up.audio",
-        "href": "https://audio.uplang.dev"
-    },
-    {
-        "label": "up.ml",
-        "href": "https://ml.uplang.dev"
-    },
-    {
-        "label": "up.data",
-        "href": "https://data.uplang.dev"
-    },
-    {
-        "label": "up.plot",
-        "href": "https://plot.uplang.dev"
-    },
-    {
-        "label": "upnote",
-        "href": "https://note.uplang.dev"
-    }
-]
+const INSTALL_CMD = "curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/upnote/main/install.sh | sh"
+
 const HIGHLIGHTS = [
     {
-        "title": "Parallel Reactive DAG & Caching",
-        "desc": "Builds a symbol dependency graph, runs independent wave cells concurrently with UpFlow, and skips unchanged cells via SHA-256 content hashes."
+        icon: "ri-git-branch-line",
+        title: "Parallel Reactive DAG & Caching",
+        desc: "Builds a symbol dependency graph, runs independent wave cells concurrently with UpFlow, and skips unchanged cells via SHA-256 content hashes."
     },
     {
-        "title": "Per-Cell Profiling & Timelines",
-        "desc": "Captures compile time, isolated execution time, CPU time, peak RSS, and allocation counts per cell across CLI, HTML reports, and the live webview."
+        icon: "ri-pulse-line",
+        title: "Per-Cell Profiling & Timelines",
+        desc: "Captures compile time, isolated execution time, CPU time, peak RSS, and allocation counts per cell across CLI, HTML reports, and the live webview."
     },
     {
-        "title": "Live Webview Compiled with uptrans",
-        "desc": "Serve a self-contained browser workspace with inline cell editing, 6 interactive controls, sortable tables, SVG charts, audio/image/video playback, SSE streaming, and auth."
+        icon: "ri-window-2-line",
+        title: "Live Webview Compiled with uptrans",
+        desc: "Serve a self-contained browser workspace with inline cell editing, 6 interactive controls, sortable tables, SVG charts, audio/image/video playback, SSE streaming, and auth."
     },
     {
-        "title": "upterm Visualizers & .ipynb Sync",
-        "desc": "Render plots, tables, images, and waveforms inline via upterm OSC, Kitty, iTerm2, Sixel, or Unicode Braille, and convert notebooks bidirectionally with Jupyter .ipynb."
+        icon: "ri-terminal-box-line",
+        title: "upterm Visualizers & .ipynb Sync",
+        desc: "Render plots, tables, images, and waveforms inline via upterm OSC, Kitty, iTerm2, Sixel, or Unicode Braille, and convert notebooks bidirectionally with Jupyter .ipynb."
     }
 ]
-const HERO_CODE = "upnote init explore.upnb\nupnote run examples/06_ml_training.upnb --render --profile\nupnote export explore.upnb --to ipynb -o explore.ipynb\nupnote serve examples/01_signal_explorer.upnb --port 8888"
+
+const HERO_CODE = [
+    "upnote init explore.upnb",
+    "upnote run examples/06_ml_training.upnb --render --profile",
+    "upnote export explore.upnb --to ipynb -o explore.ipynb",
+    "upnote serve examples/01_signal_explorer.upnb --port 8888"
+].join("\n")
 
 const EXT_SDK_CODE = `window.UpNote.extensions.register({
   id: "acme.metrics-pack",
@@ -127,36 +69,125 @@ const EXT_SDK_CODE = `window.UpNote.extensions.register({
   }
 })`
 
+const STATIC_SEARCH_PAGES = [
+    {
+        id: "page-home",
+        kind: "page",
+        title: "Overview",
+        section: "Home",
+        path: "/",
+        excerpt: "Reactive native notebooks for up with DAG scheduling, widgets, rich charts, tables, and media."
+    },
+    {
+        id: "page-extensions",
+        kind: "page",
+        title: "Third-Party Extensions",
+        section: "Extensions",
+        path: "/extensions",
+        excerpt: "Build custom UpLight syntax highlighters, MIME output widgets, and Studio UI contributions."
+    },
+    {
+        id: "page-benchmarks",
+        kind: "page",
+        title: "GCP n2-standard-8 Benchmarks",
+        section: "Benchmarks",
+        path: "/benchmarks",
+        excerpt: "Head-to-head median latency and peak RSS comparing upnote (-O3) against Jupyter and Marimo."
+    },
+    {
+        id: "page-playground",
+        kind: "page",
+        title: "Interactive Playground",
+        section: "Playground",
+        path: "/playground",
+        excerpt: "Live reactive controls, tabular filtering, tensor heatmaps, vector plotting, and console REPL."
+    },
+    {
+        id: "page-reference",
+        kind: "page",
+        title: "API Reference",
+        section: "Reference",
+        path: "/reference",
+        excerpt: "Complete 100% docstring API reference across all upnote modules."
+    }
+]
+
 export func getRouteMeta(route) {
     const p = normalizePath(route)
+    if p === "/docs" || p.startsWith("/docs/") {
+        const slug = p === "/docs" ? "quick-start" : p.slice(6)
+        const ch = findDocChapter(slug)
+        return {
+            path: p,
+            title: ch.title + " | upnote Docs",
+            description: ch.description
+        }
+    }
     if p === "/benchmarks" {
-        return { path: "/benchmarks", title: "Benchmarks | upnote", description: "Verified GCP n2-standard-8 head-to-head benchmarks comparing upnote against Jupyter and Marimo." }
+        return {
+            path: "/benchmarks",
+            title: "Benchmarks | upnote",
+            description: "Verified GCP n2-standard-8 head-to-head benchmarks comparing upnote against Jupyter and Marimo."
+        }
     }
     if p === "/extensions" {
-        return { path: "/extensions", title: "Extensions | upnote", description: "Build third-party upnote extensions for UpLight syntax highlighting, MIME output widgets, and Studio UI slots." }
+        return {
+            path: "/extensions",
+            title: "Extensions | upnote",
+            description: "Build third-party upnote extensions for UpLight syntax highlighting, MIME output widgets, and Studio UI slots."
+        }
     }
     if p === "/reference" {
-        return { path: "/reference", title: "API Reference | upnote", description: "Complete 100% docstring API reference for upnote." }
+        return {
+            path: "/reference",
+            title: "API Reference | upnote",
+            description: "Complete 100% docstring API reference for upnote."
+        }
     }
     if p === "/playground" {
-        return { path: "/playground", title: "Interactive Playground | upnote", description: "Try upnote interactively in your browser." }
+        return {
+            path: "/playground",
+            title: "Interactive Playground | upnote",
+            description: "Try upnote interactively in your browser."
+        }
     }
-    return { path: "/", title: "upnote | Reactive Notebooks for up", description: "Reactive native notebooks for up with DAG cell scheduling, interactive widgets, live charts, tables, media outputs, and HTML/ipynb export." }
+    return {
+        path: "/",
+        title: "upnote | Reactive Notebooks for up",
+        description: "Reactive native notebooks for up with DAG cell scheduling, interactive widgets, live charts, tables, media outputs, and HTML/ipynb export."
+    }
 }
 
 export func App({ initialPath = "/" }) {
     const [route, setRoute] = useState(normalizePath(initialPath))
-    const [theme, setTheme] = useState("dark")
+    const [theme, setTheme] = useState("light")
     const [query, setQuery] = useState("")
+    const [searchOpen, setSearchOpen] = useState(false)
 
     useEffect(() => {
-        const t = resolveInitialTheme("upnote-theme", "dark")
+        const t = resolveInitialTheme("upnote-theme")
         setTheme(t)
-        applyTheme(t)
+        applyTheme(t, "upnote-theme")
         const onPop = () => setRoute(normalizePath(window.location.pathname))
+        const onKey = (e) => {
+            if (e.metaKey || e.ctrlKey) && String(e.key || "").toLowerCase() === "k" {
+                e.preventDefault()
+                setSearchOpen((prev) => !prev)
+            }
+        }
         window.addEventListener("popstate", onPop)
-        return () => window.removeEventListener("popstate", onPop)
+        window.addEventListener("keydown", onKey)
+        return () => {
+            window.removeEventListener("popstate", onPop)
+            window.removeEventListener("keydown", onKey)
+        }
     }, [])
+
+    useEffect(() => {
+        if route === "/reference" || route.startsWith("/docs") {
+            setTimeout(() => { scrollToCurrentHash(88) }, 40)
+        }
+    }, [route])
 
     const navigate = (to) => {
         const p = normalizePath(to)
@@ -170,56 +201,99 @@ export func App({ initialPath = "/" }) {
     const onToggleTheme = () => {
         const next = toggleThemeValue(theme)
         setTheme(next)
-        applyTheme(next)
-        try { localStorage.setItem("upnote-theme", next) } catch (e) {}
+        applyTheme(next, "upnote-theme")
     }
 
     const navItems = [
-        { label: "Overview", href: "/", active: route === "/" },
-        { label: "Extensions", href: "/extensions", active: route === "/extensions" },
-        { label: "Benchmarks", href: "/benchmarks", active: route === "/benchmarks" },
-        { label: "Playground", href: "/playground", active: route === "/playground" },
-        { label: "Reference", href: "/reference", active: route === "/reference" }
+        { label: "Docs", href: "/docs", isDocs: true },
+        { label: "Extensions", href: "/extensions" },
+        { label: "Benchmarks", href: "/benchmarks" },
+        { label: "Playground", href: "/playground" },
+        { label: "Reference", href: "/reference" },
+        { label: "up", href: "https://uplang.dev", external: true }
     ]
+
+    const searchIndex = useMemo(() => {
+        const refEntries = REFERENCE_ITEMS.map((sym) => ({
+            id: "ref-" + sym.id,
+            kind: "symbol",
+            title: sym.name,
+            section: sym.module,
+            path: "/reference#" + sym.id,
+            excerpt: sym.summary,
+            searchText: sym.name + " " + sym.signature + " " + sym.summary + " " + sym.module
+        }))
+        return buildDocsSearchIndex({
+            chapters: DOC_CHAPTERS,
+            basePath: "/docs",
+            extraEntries: STATIC_SEARCH_PAGES.concat(refEntries)
+        })
+    }, [])
 
     const filteredRefs = useMemo(() => {
         const q = query.trim().toLowerCase()
         if !q { return REFERENCE_ITEMS }
-        return REFERENCE_ITEMS.filter((it) => it.name.toLowerCase().includes(q) || it.summary.toLowerCase().includes(q) || it.module.toLowerCase().includes(q))
+        return REFERENCE_ITEMS.filter((it) =>
+            it.name.toLowerCase().includes(q)
+            || it.summary.toLowerCase().includes(q)
+            || it.module.toLowerCase().includes(q)
+        )
     }, [query])
 
     const suffix = theme === "light" ? "light" : "dark"
+    const isDocsRoute = route === "/docs" || route.startsWith("/docs/")
+    const docSlug = route === "/docs" ? "quick-start" : (route.startsWith("/docs/") ? route.slice(6) : "quick-start")
 
     return (
-        <div>
+        <div className="app-shell">
             <SiteHeader
-                brand="upnote"
-                brandHref="/"
-                brandMark={<BrandMark />}
+                brand={{ name: "upnote", badge: "v0.2", href: "/", ariaLabel: "upnote home", logoNode: <BrandMark /> }}
                 navItems={navItems}
-                onNavigate={navigate}
+                docsChapters={DOC_CHAPTERS}
+                docsGroups={DOC_GROUPS}
+                defaultDocSlug="quick-start"
+                extraDocsLinks={[
+                    { slug: "ext-link", title: "Third-Party Extensions", subtitle: "Syntax, MIME widgets, and UI slots", href: "/extensions" },
+                    { slug: "ref-link", title: "API Reference", subtitle: REFERENCE_STATS.totalSymbols + " documented symbols", href: "/reference" }
+                ]}
+                route={route}
+                navigate={navigate}
                 theme={theme}
-                onToggleTheme={onToggleTheme}
-                githubHref="https://github.com/KennethanCeyer/upnote"
+                toggleTheme={onToggleTheme}
+                onOpenSearch={() => setSearchOpen(true)}
+                repoUrl="https://github.com/KennethanCeyer/upnote"
+                repoTitle="GitHub: KennethanCeyer/upnote"
             />
-            <main className="site-main">
-                {route === "/benchmarks" ? (
+            <main className={isDocsRoute ? "app-main" : "site-main"}>
+                {isDocsRoute ? (
+                    <DocsLayout
+                        chapters={DOC_CHAPTERS}
+                        groups={DOC_GROUPS}
+                        activeSlug={docSlug}
+                        navigate={navigate}
+                        theme={theme}
+                        editUrl="https://github.com/KennethanCeyer/upnote/edit/main/website/src/data/docs.upx"
+                    />
+                ) : route === "/benchmarks" ? (
                     <BenchmarksPage theme={theme} />
                 ) : route === "/extensions" ? (
                     <section className="sec" style={{ borderBottom: "none" }}>
+                        <p className="section-eyebrow">Extensibility</p>
                         <h1>Third-Party Extensions</h1>
-                        <p className="sec-sub">Extend upnote Studio with custom syntax highlighters (mapped to UpLight tokens), MIME output widgets, and workspace UI contributions via <code>.upnote/extensions/&lt;id&gt;/extension.json</code>.</p>
+                        <p className="sec-sub">
+                            Extend upnote Studio with custom syntax highlighters (mapped to UpLight tokens), MIME output widgets, and workspace UI contributions via <code>{".upnote/extensions/<id>/extension.json"}</code>.
+                        </p>
                         <div className="card" style={{ padding: "14px", marginBottom: "20px" }}>
                             <img className="studio-shot" src={`/assets/studio_extensions_${suffix}.png`} alt="upnote Studio Extensions Manager" />
                         </div>
-                        <div className="grid-2" style={{ marginBottom: "20px" }}>
+                        <div className="grid-2" style={{ marginBottom: "24px" }}>
                             <div className="card">
                                 <h3>1. Syntax Highlighting</h3>
                                 <p>Register line tokenizers with <code>ctx.registerSyntaxHighlighter</code> emitting UpLight semantic token classes (<code>kw</code>, <code>type</code>, <code>fn</code>, <code>str</code>, <code>num</code>, <code>cmt</code>) for automatic light and dark theme alignment.</p>
                             </div>
                             <div className="card">
                                 <h3>2. Output Widgets (MIME)</h3>
-                                <p>Register custom renderers with <code>ctx.registerMimeRenderer</code> for any <code>UPNOTE_MIME:&lt;mime&gt;:&lt;payload&gt;</code> output, with priority override support alongside built-in <code>up.data</code>, <code>up.num</code>, and <code>up.plot</code> visualizers.</p>
+                                <p>Register custom renderers with <code>ctx.registerMimeRenderer</code> for any <code>{"UPNOTE_MIME:<mime>:<payload>"}</code> output, with priority override support alongside built-in <code>up.data</code>, <code>up.num</code>, and <code>up.plot</code> visualizers.</p>
                             </div>
                             <div className="card">
                                 <h3>3. Workspace UI Slots</h3>
@@ -227,44 +301,64 @@ export func App({ initialPath = "/" }) {
                             </div>
                             <div className="card">
                                 <h3>4. CLI Scaffolding</h3>
-                                <p>Run <code>upnote ext init acme-metrics --name "Acme Metrics"</code> to generate a ready-to-run manifest, entry script, and stylesheet under <code>.upnote/extensions/</code>.</p>
+                                <p>Run <code>{"upnote ext init acme-metrics --name \"Acme Metrics\""}</code> to generate a ready-to-run manifest, entry script, and stylesheet under <code>.upnote/extensions/</code>.</p>
                             </div>
                         </div>
-                        <pre className="code-card"><code>{highlightCode(EXT_SDK_CODE, "js")}</code></pre>
+                        <CodeBlock title="extension.js" lang="js" code={EXT_SDK_CODE} />
                     </section>
                 ) : route === "/reference" ? (
                     <section className="sec" style={{ borderBottom: "none" }}>
+                        <p className="section-eyebrow">API Documentation</p>
                         <h1>API Reference</h1>
                         <p className="sec-sub">{REFERENCE_STATS.totalSymbols} exported symbols across {REFERENCE_STATS.moduleCount} modules (100% docstring coverage).</p>
-                        <input className="search-input" type="search" placeholder="Filter symbols..." value={query} onChange={(e) => setQuery(e.target.value)} />
+                        <input className="search-input" type="search" placeholder="Filter symbols..." aria-label="Filter API symbols" value={query} onChange={(e) => setQuery(e.target.value)} />
                         {filteredRefs.map((sym) => (
                             <div className="ref-item" key={sym.id}>
+                                <HeadingAnchor id={sym.id} as="h3" title={sym.name} className="ref-sig-heading">
+                                    <code>{sym.name}</code>
+                                </HeadingAnchor>
                                 <div className="ref-sig">{highlightCode(sym.signature, "up")}</div>
-                                <p className="ref-desc">{sym.summary} <span style={{ opacity: 0.65 }}>({sym.file}:{sym.line})</span></p>
+                                <p className="ref-desc">{sym.summary} <span className="ref-loc">({sym.file}:{sym.line})</span></p>
                             </div>
                         ))}
                     </section>
                 ) : route === "/playground" ? (
                     <section className="sec" style={{ borderBottom: "none" }}>
+                        <p className="section-eyebrow">Live Workspace</p>
                         <h1>Interactive Playground</h1>
-                        <p className="sec-sub">Live reactive controls, tabular filtering, and vector plotting rendered in .upx.</p>
+                        <p className="sec-sub">Live reactive controls, tabular filtering, tensor heatmaps, and vector plotting rendered in .upx.</p>
                         <InteractiveWorkspace theme={theme} />
                     </section>
                 ) : (
                     <div>
                         <section className="hero">
                             <div>
+                                <p className="section-eyebrow">Native Reactive Notebooks</p>
                                 <h1>upnote</h1>
-                                <p>Reactive native notebooks for up with DAG scheduling, widgets, rich charts, tables, and media.</p>
-                                <div className="install-pill"><code>$ curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/upnote/main/install.sh | sh</code></div>
+                                <p>Reactive native notebooks for up with parallel DAG scheduling, interactive widgets, rich charts, tables, and media.</p>
+                                <div className="install-pill">
+                                    <code>{"$ " + INSTALL_CMD}</code>
+                                    <CopyButton text={INSTALL_CMD} ariaLabel="Copy install command" />
+                                </div>
                                 <div className="btn-row">
-                                    <a className="btn-primary" href="/playground" onClick={(e) => { e.preventDefault(); navigate("/playground") }}>Interactive Playground</a>
-                                    <a className="btn-ghost" href="/benchmarks" onClick={(e) => { e.preventDefault(); navigate("/benchmarks") }}>Benchmarks</a>
-                                    <a className="btn-ghost" href="/reference" onClick={(e) => { e.preventDefault(); navigate("/reference") }}>API Reference ({REFERENCE_STATS.totalSymbols})</a>
-                                    <a className="btn-ghost" href="https://github.com/KennethanCeyer/upnote" target="_blank" rel="noreferrer">GitHub</a>
+                                    <a className="btn-primary" href="/docs" onClick={(e) => { e.preventDefault(); navigate("/docs") }}>
+                                        <i className="ri-book-open-line" aria-hidden="true" />
+                                        <span>Read Docs</span>
+                                    </a>
+                                    <a className="btn-ghost" href="/playground" onClick={(e) => { e.preventDefault(); navigate("/playground") }}>
+                                        <i className="ri-play-line" aria-hidden="true" />
+                                        <span>Playground</span>
+                                    </a>
+                                    <a className="btn-ghost" href="/benchmarks" onClick={(e) => { e.preventDefault(); navigate("/benchmarks") }}>
+                                        <i className="ri-speed-up-line" aria-hidden="true" />
+                                        <span>Benchmarks</span>
+                                    </a>
+                                    <a className="btn-ghost" href="/reference" onClick={(e) => { e.preventDefault(); navigate("/reference") }}>
+                                        <span>Reference ({REFERENCE_STATS.totalSymbols})</span>
+                                    </a>
                                 </div>
                             </div>
-                            <pre className="code-card"><code>{highlightCode(HERO_CODE, "bash")}</code></pre>
+                            <CodeBlock title="Quickstart CLI" lang="bash" code={HERO_CODE} />
                         </section>
 
                         <section className="sec">
@@ -273,7 +367,7 @@ export func App({ initialPath = "/" }) {
                             <div className="grid-2">
                                 <div className="card" style={{ padding: "14px" }}>
                                     <img className="studio-shot" src={`/assets/studio_analytics_${suffix}.png`} alt="upnote Browser Studio running Regional Revenue Analytics" />
-                                    <h3 style={{ marginTop: "12px" }}>Data Analytics (up.data &amp; up.plot)</h3>
+                                    <h3 style={{ marginTop: "12px" }}>Data Analytics (up.data + up.plot)</h3>
                                     <p>Reactive range filters, receiver aggregations, sortable tables with inline magnitude bars, and monochrome revenue charts.</p>
                                 </div>
                                 <div className="card" style={{ padding: "14px" }}>
@@ -286,11 +380,14 @@ export func App({ initialPath = "/" }) {
 
                         <section className="sec">
                             <h2>Capabilities</h2>
-                            <p className="sec-sub">Compiled natively with LLVM 18, verified with 0 byte memory leak checks and 100% docstring coverage.</p>
+                            <p className="sec-sub">Compiled natively with LLVM 18, verified with 0-byte memory leak checks and 100% docstring coverage.</p>
                             <div className="grid-2">
                                 {HIGHLIGHTS.map((h) => (
                                     <div className="card" key={h.title}>
-                                        <h3>{h.title}</h3>
+                                        <div className="card-head">
+                                            <i className={h.icon} aria-hidden="true" />
+                                            <h3>{h.title}</h3>
+                                        </div>
                                         <p>{h.desc}</p>
                                     </div>
                                 ))}
@@ -304,7 +401,7 @@ export func App({ initialPath = "/" }) {
                                 <img className="chart-img" src={`/assets/bench_${suffix}.svg`} alt="upnote vs Jupyter and Marimo benchmark comparison" />
                             </div>
                             <div className="btn-row">
-                                <a className="btn-ghost" href="/benchmarks" onClick={(e) => { e.preventDefault(); navigate("/benchmarks") }}>View Full Benchmark Report &amp; Methodology</a>
+                                <a className="btn-ghost" href="/benchmarks" onClick={(e) => { e.preventDefault(); navigate("/benchmarks") }}>View Full Benchmark Report and Methodology</a>
                             </div>
                         </section>
 
@@ -317,10 +414,25 @@ export func App({ initialPath = "/" }) {
                 )}
             </main>
             <SiteFooter
-                brand="upnote"
-                license="Apache-2.0"
-                githubHref="https://github.com/KennethanCeyer/upnote"
-                ecosystem={ECOSYSTEM}
+                brandName="upnote"
+                metaText="Apache-2.0. Reactive native notebooks for up."
+                links={[
+                    { label: "Docs", href: "/docs" },
+                    { label: "Extensions", href: "/extensions" },
+                    { label: "Benchmarks", href: "/benchmarks" },
+                    { label: "Playground", href: "/playground" },
+                    { label: "Reference", href: "/reference" },
+                    { label: "GitHub", href: "https://github.com/KennethanCeyer/upnote", external: true }
+                ]}
+                ecosystemCurrent="upnote"
+                navigate={navigate}
+            />
+            <SearchModal
+                open={searchOpen}
+                onClose={() => setSearchOpen(false)}
+                items={searchIndex}
+                navigate={navigate}
+                placeholder="Search upnote docs, extensions, and API symbols..."
             />
             <ScrollToTop />
         </div>

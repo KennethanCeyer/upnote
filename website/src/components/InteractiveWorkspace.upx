@@ -58,10 +58,10 @@ export func InteractiveWorkspace({ theme }) {
             return `func [float].traceDiag() -> float {\n    return it[0] + it[5] + it[10] + it[15]\n}\n\nscaled = cov4x4.map((v) => v * ${paramA.toFixed(1)})\nprint("trace=", formatFloat(scaled.traceDiag(), 2))`
         }
         if (activeFile === "audio") {
-            return `import up.audio\nclip = synthSine(${(paramA * 110).toFixed(0)}.0, 0.5, 48000)\nprint("UPNOTE_MIME:application/vnd.up.audio+json:" + toWaveformJson(clip))`
+            return `import { oscSine, renderWaveformSvg } from up.audio\nclip = oscSine(${(paramA * 110).toFixed(0)}.0, 0.5, 48000)\nprint("UPNOTE_MIME:image/svg+xml:" + renderWaveformSvg(clip, 640, 160))`
         }
         if (activeFile === "image") {
-            return `import up.image\nimg = gaussianBlur(loadImage("sample.png"), ${paramA.toFixed(1)})\nprint("UPNOTE_MIME:application/vnd.up.image+json:" + toHistogramJson(img))`
+            return `import { gaussianBlur, loadPng } from up.image\nimg = gaussianBlur(loadPng("sample.png"), ${paramA.toFixed(1)})\nprint("UPNOTE_MIME:application/vnd.up.image+json:" + toHistogramJson(img))`
         }
         if (activeFile === "ml") {
             return `func [float].minVal() -> float {\n    best = 1000000.0\n    for v in it { if v < best { best = v } }\n    return best\n}\n\nlosses = trainCurve(lr = ${(paramB * 0.35).toFixed(3)}, optimizer = "adamw")\nprint("min_loss=", formatFloat(losses.minVal(), 4))`
@@ -94,7 +94,7 @@ export func InteractiveWorkspace({ theme }) {
     ]
 
     return (
-        <div style={{ display: "grid", gridTemplateColumns: "236px 1fr", gap: "16px", alignItems: "start" }}>
+        <div className="nb-workspace-grid">
             <aside style={{ background: surf, border: `1px solid ${border}`, borderRadius: "10px", padding: "12px" }}>
                 <div style={{ fontSize: "11px", color: muted, textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: "8px", display: "flex", justifyContent: "space-between", alignItems: "center", fontWeight: 600 }}>
                     <span>Workspace</span>
