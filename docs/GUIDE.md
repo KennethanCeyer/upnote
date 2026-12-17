@@ -4,7 +4,7 @@
 
 ## 1. Launch the Browser Studio
 
-Create a starter notebook or open one of the bundled gallery notebooks:
+`upnote` targets the standalone `up` v0.3.0 toolchain (pinned in `upkg.toml`). Install a prebuilt binary or build from source with `up` v0.3.0, then create a starter notebook or open one of the bundled gallery notebooks:
 
 ```bash
 upnote init analysis.upnb

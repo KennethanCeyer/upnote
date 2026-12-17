@@ -12,6 +12,9 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  UP_VERSION: "0.3.0"
+
 jobs:
   build-and-test:
     name: Build & Test (${{ matrix.label }})
@@ -35,46 +38,59 @@ jobs:
         with:
           path: pkg
 
-      - name: Checkout up leak harness (Linux)
+      - name: Checkout up v0.3.0 leak harness (Linux)
         if: matrix.linux_gate
         uses: actions/checkout@v4
         with:
           repository: KennethanCeyer/up
+          ref: v0.3.0
           path: up
 
-      - name: Install up toolchain (Unix)
+      - name: Install standalone up v0.3.0 toolchain (Unix)
         if: runner.os != 'Windows'
         shell: bash
         run: |
           set -euo pipefail
-          curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/main/install.sh | sh
+          curl -fsSL "https://raw.githubusercontent.com/KennethanCeyer/up/v${UP_VERSION}/install.sh" | UP_VERSION="v${UP_VERSION}" sh
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           export PATH="$HOME/.local/bin:$PATH"
           VER_OUT="$(up version --verbose)"
           printf '%s\n' "$VER_OUT"
+          printf '%s\n' "$VER_OUT" | grep -q "up ${UP_VERSION}"
           if printf '%s\n' "$VER_OUT" | grep -q "libLLVM 18 in-process"; then
             echo "UP_BACKEND=embedded" >> "$GITHUB_ENV"
           elif [ "${{ runner.os }}" = "macOS" ]; then
             mkdir -p "$HOME/.local/opt" "$HOME/.local/bin"
             curl -fsSL "https://ziglang.org/download/0.13.0/zig-macos-aarch64-0.13.0.tar.xz" | tar -xJ -C "$HOME/.local/opt"
             ln -sf "$HOME/.local/opt/zig-macos-aarch64-0.13.0/zig" "$HOME/.local/bin/zig"
+          else
+            echo "Expected embedded libLLVM 18 backend on Linux" >&2
+            exit 1
           fi
 
-      - name: Install up toolchain (Windows)
+      - name: Install standalone up v0.3.0 toolchain (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          UP_VERSION: v0.3.0
         run: |
           $ErrorActionPreference = "Stop"
           $Script = Join-Path $env:RUNNER_TEMP "install-up.ps1"
-          Invoke-WebRequest -Uri "https://raw.githubusercontent.com/KennethanCeyer/up/main/install.ps1" -OutFile $Script -UseBasicParsing
+          Invoke-WebRequest -Uri "https://raw.githubusercontent.com/KennethanCeyer/up/v0.3.0/install.ps1" -OutFile $Script -UseBasicParsing
           pwsh -NoProfile -File $Script
           $UpBinDir = Join-Path $env:LOCALAPPDATA "up\bin"
           Add-Content -Path $env:GITHUB_PATH -Value $UpBinDir
-          & (Join-Path $UpBinDir "up.exe") version --verbose
+          $ver = & (Join-Path $UpBinDir "up.exe") version --verbose
+          Write-Host ($ver -join "`n")
+          if (($ver -join "`n") -notmatch "up 0\.3\.0") {
+            throw "Expected standalone up 0.3.0 release on Windows"
+          }
+          if (($ver -join "`n") -notmatch "libLLVM 18 in-process") {
+            throw "Expected embedded libLLVM 18 backend on Windows"
+          }
 
-      - name: Lint, 100% docstrings, tests & >=95% coverage (Linux)
+      - name: Lint, 100% docstrings, tests, >=95% coverage & reactive kernel examples (Linux)
         if: matrix.linux_gate
         working-directory: pkg
         shell: bash
@@ -83,8 +99,12 @@ jobs:
           up lint src/ tests/
           node scripts/gen-docs.mjs --check
           up test --coverage --min-coverage 95 --no-cache tests/
-          UP_PATH=src up build -O3 -o ./upnote src/main.up
+          UP_PATH=src up build -O3 --no-cache -o ./upnote src/main.up
           ./upnote version
+          for nb in examples/*.upnb; do
+            ./upnote check "$nb"
+            ./upnote run "$nb" --no-cache --no-color
+          done
 
       - name: Install Zig 0.13.0 for 0-byte memory leak check (Linux)
         if: matrix.linux_gate
@@ -111,7 +131,7 @@ jobs:
           set -euo pipefail
           up lint src/ tests/
           up test --coverage --min-coverage 95 --no-cache tests/
-          UP_PATH=src up build -O3 -o ./upnote src/main.up
+          UP_PATH=src up build -O3 --no-cache -o ./upnote src/main.up
           ./upnote version
 
       - name: Run tests & >=95% coverage (Windows)
@@ -125,7 +145,11 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "up lint failed on Windows" }
           & up.exe test --coverage --min-coverage 95 --no-cache tests/
           if ($LASTEXITCODE -ne 0) { throw "up test failed on Windows" }
-          $env:UP_PATH = 'src'; & up.exe build -O3 -o upnote.exe src/main.up; & .\upnote.exe version
+          $env:UP_PATH = 'src'
+          & up.exe build -O3 --no-cache -o upnote.exe src/main.up
+          if ($LASTEXITCODE -ne 0) { throw "up build failed on Windows" }
+          & .\upnote.exe version
+          if ($LASTEXITCODE -ne 0) { throw "upnote version failed on Windows" }
 
   website-check:
     name: Website SSR Build
@@ -150,3 +174,4 @@ jobs:
           test -f dist/index.html
           test -f dist/reference/index.html
           test -f dist/playground/index.html
+          test -f dist/benchmarks/index.html
