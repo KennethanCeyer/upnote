@@ -12,6 +12,7 @@ import {
 import { REFERENCE_ITEMS, REFERENCE_MODULES, REFERENCE_STATS } from './data/reference.upx'
 import { BrandMark } from './components/BrandMark.upx'
 import { InteractiveWorkspace } from './components/InteractiveWorkspace.upx'
+import { BenchmarksPage } from './pages/BenchmarksPage.upx'
 
 const ECOSYSTEM = [
     {
@@ -110,15 +111,12 @@ const HIGHLIGHTS = [
     }
 ]
 const HERO_CODE = "upnote init explore.upnb\nupnote run examples/06_ml_training.upnb --render --profile\nupnote export explore.upnb --to ipynb -o explore.ipynb\nupnote serve examples/01_signal_explorer.upnb --port 8888"
-const ASSETS = [
-    {
-        "title": "Reactive Execution Profile",
-        "base": "bench"
-    }
-]
 
 export func getRouteMeta(route) {
     const p = normalizePath(route)
+    if p === "/benchmarks" {
+        return { path: "/benchmarks", title: "Benchmarks | upnote", description: "Verified GCP n2-standard-8 head-to-head benchmarks comparing upnote against Jupyter and Marimo." }
+    }
     if p === "/reference" {
         return { path: "/reference", title: "API Reference | upnote", description: "Complete 100% docstring API reference for upnote." }
     }
@@ -160,6 +158,7 @@ export func App({ initialPath = "/" }) {
 
     const navItems = [
         { label: "Overview", href: "/", active: route === "/" },
+        { label: "Benchmarks", href: "/benchmarks", active: route === "/benchmarks" },
         { label: "Playground", href: "/playground", active: route === "/playground" },
         { label: "Reference", href: "/reference", active: route === "/reference" }
     ]
@@ -185,7 +184,9 @@ export func App({ initialPath = "/" }) {
                 githubHref="https://github.com/KennethanCeyer/upnote"
             />
             <main className="site-main">
-                {route === "/reference" ? (
+                {route === "/benchmarks" ? (
+                    <BenchmarksPage theme={theme} />
+                ) : route === "/reference" ? (
                     <section className="sec" style={{ borderBottom: "none" }}>
                         <h1>API Reference</h1>
                         <p className="sec-sub">{REFERENCE_STATS.totalSymbols} exported symbols across {REFERENCE_STATS.moduleCount} modules (100% docstring coverage).</p>
@@ -212,6 +213,7 @@ export func App({ initialPath = "/" }) {
                                 <div className="install-pill"><code>$ curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/upnote/main/install.sh | sh</code></div>
                                 <div className="btn-row">
                                     <a className="btn-primary" href="/playground" onClick={(e) => { e.preventDefault(); navigate("/playground") }}>Interactive Playground</a>
+                                    <a className="btn-ghost" href="/benchmarks" onClick={(e) => { e.preventDefault(); navigate("/benchmarks") }}>Benchmarks</a>
                                     <a className="btn-ghost" href="/reference" onClick={(e) => { e.preventDefault(); navigate("/reference") }}>API Reference ({REFERENCE_STATS.totalSymbols})</a>
                                     <a className="btn-ghost" href="https://github.com/KennethanCeyer/upnote" target="_blank" rel="noreferrer">GitHub</a>
                                 </div>
@@ -233,15 +235,13 @@ export func App({ initialPath = "/" }) {
                         </section>
 
                         <section className="sec">
-                            <h2>Native Rendered Outputs</h2>
-                            <p className="sec-sub">Every chart below is generated natively by up.plot in both Dark and Light themes.</p>
-                            <div className="grid-2">
-                                {ASSETS.map((a) => (
-                                    <div className="card" key={a.base}>
-                                        <h3>{a.title}</h3>
-                                        <img className="chart-img" src={`/assets/${a.base}_${suffix}.svg`} alt={a.title} />
-                                    </div>
-                                ))}
+                            <h2>Verified GCP n2-standard-8 Benchmarks</h2>
+                            <p className="sec-sub">Head-to-head median latency against Jupyter and Marimo on an isolated ephemeral Google Cloud n2-standard-8 VM with verified output parity.</p>
+                            <div className="card" style={{ padding: "14px" }}>
+                                <img className="chart-img" src={`/assets/bench_${suffix}.svg`} alt="upnote vs Jupyter and Marimo benchmark comparison" />
+                            </div>
+                            <div className="btn-row">
+                                <a className="btn-ghost" href="/benchmarks" onClick={(e) => { e.preventDefault(); navigate("/benchmarks") }}>View Full Benchmark Report &amp; Methodology</a>
                             </div>
                         </section>
 

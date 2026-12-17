@@ -4,6 +4,7 @@ import { App, getRouteMeta } from './App.upx'
 export func getPrerenderRoutes() {
     return [
         getRouteMeta("/"),
+        getRouteMeta("/benchmarks"),
         getRouteMeta("/playground"),
         getRouteMeta("/reference")
     ]

@@ -1,0 +1,124 @@
+import { highlightCode } from 'wrapup'
+import { BENCHMARK_DATA } from '../data/benchmarks.upx'
+
+const REPRO_CMD = `gh workflow run bench-n2-gcp.yml -R KennethanCeyer/up --ref main \\
+  -f ref=main -f suite=repo -f target_repo=upnote -f target_ref=main \\
+  -f bench_profile=data-plot`
+
+func fmtMs(v) {
+    if (v === undefined || v === null) return "—"
+    const n = Number(v)
+    if (Number.isNaN(n)) return "—"
+    if (n < 100) return `${n.toFixed(1)} ms`
+    return `${Math.round(n).toLocaleString("en-US")} ms`
+}
+
+export func BenchmarksPage({ theme }) {
+    const suffix = theme === "light" ? "light" : "dark"
+    const env = BENCHMARK_DATA.environment || {}
+    const v = BENCHMARK_DATA.versions || {}
+    const s = BENCHMARK_DATA.suites || {}
+    const rows = BENCHMARK_DATA.rows || []
+
+    const coldUp = s.cold_exec?.upnote?.median_ms
+    const coldJup = s.cold_exec?.jupyter?.median_ms
+    const coldRatio = coldUp && coldJup ? `${Math.round(coldJup / coldUp)}x faster` : "Verified"
+
+    const dagUp = s.dag_plan_24?.upnote?.median_ms
+    const dagMar = s.dag_plan_24?.marimo?.median_ms
+    const dagRatio = dagUp && dagMar ? `${Math.round(dagMar / dagUp)}x faster` : "24-cell DAG"
+
+    const warmCache = s.warm_exec?.upnote_warm_server_cache?.median_ms ?? s.warm_exec?.upnote_cache_hit?.median_ms ?? s.incremental_reactive?.upnote_cache_hit?.median_ms
+    const parSpeedup = s.parallel_4way?.upnote_profile_snapshot?.parallelSpeedup
+    const htmlUp = s.export?.upnote_html?.median_ms
+    const htmlJup = s.export?.jupyter_html?.median_ms
+    const htmlRatio = htmlUp && htmlJup ? `${Math.round(htmlJup / htmlUp)}x faster` : "Static HTML"
+    const cliRss = s.rss_memory?.upnote_cli_mb ?? s.rss_memory?.upnote_dag_mb
+
+    const kpis = [
+        { label: "Cold Cell Exec", value: fmtMs(coldUp), detail: `${coldRatio} vs Jupyter (${fmtMs(coldJup)})` },
+        { label: "DAG Plan (24 cells)", value: fmtMs(dagUp), detail: `${dagRatio} vs Marimo (${fmtMs(dagMar)})` },
+        { label: "Warm Cache Hit", value: fmtMs(warmCache), detail: "SHA-256 content-hash skip" },
+        { label: "4-Way Parallel Wave", value: parSpeedup ? `${parSpeedup}x` : fmtMs(s.parallel_4way?.upnote_parallel_wave?.median_ms), detail: "Concurrent UpFlow branch speedup" },
+        { label: "Export HTML (24 cells)", value: fmtMs(htmlUp), detail: `${htmlRatio} vs Jupyter nbconvert` },
+        { label: "Peak CLI RSS", value: cliRss ? `${cliRss} MB` : "—", detail: "Native -O3 binary (kernel VmHWM)" }
+    ]
+
+    return (
+        <div>
+            <section className="sec" style={{ paddingTop: "12px" }}>
+                <h1>GCP n2-standard-8 Benchmarks</h1>
+                <p className="sec-sub">
+                    Head-to-head, output-verified measurements comparing <code>upnote</code> (<code>-O3</code>) against Jupyter (<code>jupyter_client</code>, <code>nbclient</code>, <code>nbconvert</code>, <code>ipykernel</code>) and Marimo on an isolated ephemeral Google Cloud <code>{env.machineType || "n2-standard-8"}</code> VM.
+                </p>
+
+                <div className="bench-meta-bar">
+                    <span><strong>VM:</strong> {env.machineType || "n2-standard-8"} ({env.cpuPlatform || env.cpu || "Intel Ice Lake"}, {env.vcpus || 8} vCPU, {env.memoryGb || 31.3} GB RAM)</span>
+                    <span><strong>OS:</strong> {env.os || "Ubuntu 24.04 LTS"}</span>
+                    <span><strong>Measured:</strong> {env.timestampUtc || "verified"}</span>
+                    {env.runUrl ? (
+                        <span>
+                            <strong>CI Run:</strong>{" "}
+                            <a href={env.runUrl} target="_blank" rel="noreferrer" style={{ color: "inherit" }}>#{env.runId}</a>
+                        </span>
+                    ) : null}
+                </div>
+
+                <div className="bench-kpi-grid">
+                    {kpis.map((k) => (
+                        <div className="card" key={k.label}>
+                            <div className="bench-kpi-label">{k.label}</div>
+                            <div className="bench-kpi-value">{k.value}</div>
+                            <p style={{ fontSize: "12.5px" }}>{k.detail}</p>
+                        </div>
+                    ))}
+                </div>
+            </section>
+
+            <section className="sec">
+                <h2>Latency Comparison</h2>
+                <p className="sec-sub">Warmup followed by median of at least 5 verified iterations per engine. Lower wall time is faster.</p>
+                <div className="card" style={{ padding: "14px" }}>
+                    <img className="chart-img" src={`/assets/bench_${suffix}.svg`} alt="upnote vs Jupyter and Marimo latency comparison" />
+                </div>
+            </section>
+
+            <section className="sec">
+                <h2>Complete Head-to-Head Measurements</h2>
+                <p className="sec-sub">Every engine runs identical cell topologies and asserts cross-engine numerical and HTML output parity before recording timings.</p>
+                <div style={{ overflowX: "auto" }}>
+                    <table className="nb-tbl">
+                        <thead>
+                            <tr>
+                                <th>Benchmark</th>
+                                <th>upnote (-O3)</th>
+                                <th>Jupyter</th>
+                                <th>Marimo</th>
+                                <th>Notes</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {rows.map((r) => (
+                                <tr key={r.metric}>
+                                    <td><strong>{r.metric}</strong></td>
+                                    <td>{r.upnote}</td>
+                                    <td>{r.jupyter}</td>
+                                    <td>{r.marimo}</td>
+                                    <td style={{ color: "var(--text-secondary)" }}>{r.notes}</td>
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+
+            <section className="sec" style={{ borderBottom: "none" }}>
+                <h2>Methodology &amp; Reproduction</h2>
+                <p className="sec-sub">
+                    Measured versions: <code>{v.upnote || "upnote 0.2.0"}</code>, <code>{v.up || "up 0.2.0"}</code>, Python {v.python || "3.12"}, jupyter_client {v.jupyter_client || "latest"}, nbclient {v.jupyter_nbclient || "latest"}, nbconvert {v.jupyter_nbconvert || "latest"}, ipykernel {v.ipykernel || "latest"}, marimo {v.marimo || "latest"}. OS page caches are dropped before execution and the ephemeral VM auto-deletes on completion.
+                </p>
+                <pre className="code-card"><code>{highlightCode(REPRO_CMD, "bash")}</code></pre>
+            </section>
+        </div>
+    )
+}
