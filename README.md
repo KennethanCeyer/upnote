@@ -155,7 +155,7 @@ upnote import training.ipynb -o roundtrip.upnb
 
 ## Benchmarks
 
-Measured on an isolated ephemeral Google Cloud `n2-standard-8` VM (Intel Ice Lake, 8 vCPU, 31.3 GB RAM, Ubuntu 24.04.5 LTS; [CI Run #49959477225](https://github.com/KennethanCeyer/up/actions/runs/49959477225)) using warmup and median of at least 5 verified runs across `upnote 0.2.0` (`-O3`), **Jupyter** (`jupyter_client 8.10.0`, `nbclient 0.11.0`, `nbconvert 7.18.0`, `ipykernel 7.4.0`), and **Marimo** (`0.26.1`):
+Measured on an isolated ephemeral Google Cloud `n2-standard-8` VM (Intel Ice Lake, 8 vCPU, 31.3 GB RAM, Ubuntu 24.04.5 LTS; [CI Run #50096823291](https://github.com/KennethanCeyer/up/actions/runs/50096823291)) using warmup and median of at least 5 verified runs across `upnote 0.2.0` (`-O3`, `up 0.3.0`), **Jupyter** (`jupyter_client 8.10.0`, `nbclient 0.11.0`, `nbconvert 7.18.0`, `ipykernel 7.4.0`), and **Marimo** (`0.26.1`):
 
 <p align="center">
   <img src="./docs/assets/bench_dark.svg#gh-dark-mode-only" width="880" alt="upnote performance comparison" />
@@ -164,13 +164,15 @@ Measured on an isolated ephemeral Google Cloud `n2-standard-8` VM (Intel Ice Lak
 
 | Benchmark | `upnote` (`-O3`) | Jupyter | Marimo |
 | --- | ---: | ---: | ---: |
-| DAG reactive plan and check (24 cells) | **2.1 ms** | 25.6 ms | 797 ms |
-| Cold cell execution (3 cells) | **37.1 ms** | 1,459 ms | 683 ms |
-| Warm cache hit (unchanged notebook) | **2.3 ms** | 8.4 ms (warm kernel) | 145 ms (warm `app.run()`) |
-| 8 cell dependency cascade (dirty / full) | **106 ms** / **121 ms** | 63.8 ms (warm) / 1,514 ms (cold) | 172 ms (warm) |
-| 4 way parallel compute wave | **114 ms** (2.16x UpFlow speedup) | 129 ms (warm) / 1,590 ms (cold) | 247 ms (warm) |
-| Export standalone HTML (24 cells) | **3.0 ms** | 1,104 ms | 1,632 ms |
-| Peak RSS memory (CLI / server) | **2.59 MB** / **3.17 MB** | 61.34 MB | 49.66 MB |
+| DAG reactive plan and check (24 cells) | **1.8 ms** | 24.8 ms | 725 ms |
+| Cold cell execution (3 cells) | **35.5 ms** | 1,400 ms | 635 ms |
+| Warm cache hit (server / CLI) | **0.3 ms** / **1.5 ms** | 7.2 ms (warm kernel) | 143 ms (warm `app.run()`) |
+| Warm dirty cell execution (live server/kernel) | **1.7 ms** | 7.2 ms (warm ZMQ) | 143 ms (warm `app.run()`) |
+| 8 cell dependency cascade (dirty / full) | **5.9 ms** / **117 ms** | 56.8 ms (warm) / 1,450 ms (cold) | 170 ms (warm) |
+| 4 way parallel compute wave | **109 ms** (2.13x UpFlow speedup) | 120 ms (warm) / 1,524 ms (cold) | 240 ms (warm) |
+| Export standalone HTML (24 cells) | **3.6 ms** | 1,030 ms | 1,513 ms |
+| Export Jupyter `.ipynb` (24 cells) | **1.9 ms** | — | — |
+| Peak RSS memory (CLI / server / dirty cascade) | **2.85 MB** / **3.50 MB** / **3.30 MB** | 61.15 MB | 49.67 MB |
 
 Full raw JSON, methodology, and reproduction commands live in [benchmarks/README.md](./benchmarks/README.md) and the live [Benchmarks](https://note.uplang.dev/benchmarks) page.
 

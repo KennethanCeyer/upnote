@@ -51,11 +51,11 @@ function buildSvg(data, theme) {
   }
   if (s.warm_exec) {
     const items = [];
-    const upWarm = s.warm_exec.upnote_warm_server_cache?.median_ms ?? s.warm_exec.upnote_cache_hit?.median_ms;
-    if (upWarm !== undefined) items.push({ label: "upnote (cache)", val: upWarm, hi: true });
+    const upWarm = s.warm_exec.upnote_warm_server_exec?.median_ms ?? s.warm_exec.upnote_warm_server_cache?.median_ms ?? s.warm_exec.upnote_cache_hit?.median_ms;
+    if (upWarm !== undefined) items.push({ label: "upnote (warm)", val: upWarm, hi: true });
     if (s.warm_exec.jupyter_warm_kernel) items.push({ label: "Jupyter (warm)", val: s.warm_exec.jupyter_warm_kernel.median_ms, hi: false });
     if (s.warm_exec.marimo_warm_app) items.push({ label: "Marimo (warm)", val: s.warm_exec.marimo_warm_app.median_ms, hi: false });
-    if (items.length > 0) panels.push({ title: "Warm execution, 3 cells (lower is better)", items });
+    if (items.length > 0) panels.push({ title: "Warm dirty cell execution, 3 cells (lower is better)", items });
   }
   const casc = s.cascade_reactive || s.incremental_reactive;
   if (casc) {
@@ -180,7 +180,7 @@ function buildRows(data) {
         upnote: fmtMs(s.warm_exec.upnote_warm_server_exec.median_ms),
         jupyter: fmtMs(s.warm_exec.jupyter_warm_kernel?.median_ms),
         marimo: fmtMs(s.warm_exec.marimo_warm_app?.median_ms),
-        notes: "upnote native recompile and exec vs Python ZMQ and in-process eval",
+        notes: "Parameterized native binary cache exec (0 compile) vs Python ZMQ and Marimo app.run()",
       });
     }
   }

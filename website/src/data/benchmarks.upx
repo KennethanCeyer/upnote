@@ -9,16 +9,16 @@ export const BENCHMARK_DATA = {
     "memoryGb": 31.3,
     "kernel": "7.0.0-1021-gcp",
     "os": "Ubuntu 24.04.5 LTS (x86_64)",
-    "upVersion": "up 0.2.0",
-    "upCommit": "763cfc4",
-    "runId": "49959477225",
-    "runUrl": "https://github.com/KennethanCeyer/up/actions/runs/49959477225",
-    "timestampUtc": "2026-12-17T02:31:19Z",
+    "upVersion": "up 0.3.0",
+    "upCommit": "ab5ddf4",
+    "runId": "50096823291",
+    "runUrl": "https://github.com/KennethanCeyer/up/actions/runs/50096823291",
+    "timestampUtc": "2026-12-17T16:12:15Z",
     "methodology": "Isolated ephemeral GCP n2-standard-8 (Intel Ice Lake) VM, OS page caches dropped before timing, auto-deleted upon completion."
   },
   "versions": {
     "upnote": "upnote 0.2.0",
-    "up": "up 0.2.0",
+    "up": "up 0.3.0",
     "python": "3.12.3",
     "jupyter_client": "8.10.0",
     "jupyter_nbclient": "0.11.0",
@@ -36,461 +36,461 @@ export const BENCHMARK_DATA = {
   "suites": {
     "dag_plan_24": {
       "upnote": {
-        "median_ms": 2.1,
-        "min_ms": 2.019,
-        "max_ms": 2.552,
+        "median_ms": 1.806,
+        "min_ms": 1.687,
+        "max_ms": 1.917,
         "samples_ms": [
-          2.552,
-          2.171,
-          2.14,
-          2.095,
-          2.095,
-          2.019,
-          2.1
+          1.917,
+          1.84,
+          1.829,
+          1.762,
+          1.761,
+          1.687,
+          1.806
         ],
-        "peak_rss_mb": 2.59,
+        "peak_rss_mb": 2.85,
         "verified": true
       },
       "jupyter_python_ast": {
-        "median_ms": 25.645,
-        "min_ms": 25.355,
-        "max_ms": 32.701,
+        "median_ms": 24.786,
+        "min_ms": 23.886,
+        "max_ms": 25.183,
         "samples_ms": [
-          26.002,
-          25.645,
-          25.816,
-          32.701,
-          25.571,
-          25.355,
-          25.427
+          25.183,
+          24.786,
+          24.844,
+          24.972,
+          24.735,
+          23.886,
+          24.252
         ],
-        "peak_rss_mb": 11.42,
+        "peak_rss_mb": 11.38,
         "verified": true
       },
       "marimo": {
-        "median_ms": 797.137,
-        "min_ms": 777.845,
-        "max_ms": 807.935,
+        "median_ms": 725.11,
+        "min_ms": 716.379,
+        "max_ms": 728.745,
         "samples_ms": [
-          802.655,
-          782.395,
-          797.137,
-          777.845,
-          807.935
+          716.379,
+          717.883,
+          725.11,
+          728.745,
+          726.354
         ],
-        "peak_rss_mb": 61.62,
+        "peak_rss_mb": 61.63,
         "verified": true
       }
     },
     "cold_exec": {
       "upnote": {
-        "median_ms": 37.133,
-        "min_ms": 36.529,
-        "max_ms": 38.611,
+        "median_ms": 35.463,
+        "min_ms": 34.907,
+        "max_ms": 37.967,
         "samples_ms": [
-          36.747,
-          36.529,
-          37.133,
-          37.627,
-          38.611
+          35.605,
+          34.907,
+          35.344,
+          35.463,
+          37.967
         ],
-        "peak_rss_mb": 63.39,
+        "peak_rss_mb": 63.91,
         "verified": true
       },
       "jupyter": {
-        "median_ms": 1459.43,
-        "min_ms": 1453.324,
-        "max_ms": 1475.205,
+        "median_ms": 1400.343,
+        "min_ms": 1400.089,
+        "max_ms": 1405.104,
         "samples_ms": [
-          1453.324,
-          1475.205,
-          1465.637,
-          1455.95,
-          1459.43
+          1400.343,
+          1405.104,
+          1400.658,
+          1400.09,
+          1400.089
         ],
-        "peak_rss_mb": 61.34,
+        "peak_rss_mb": 61.15,
         "verified": true
       },
       "marimo": {
-        "median_ms": 683.342,
-        "min_ms": 674.979,
-        "max_ms": 697.29,
+        "median_ms": 634.671,
+        "min_ms": 629.221,
+        "max_ms": 640.919,
         "samples_ms": [
-          697.29,
-          683.342,
-          676.433,
-          684.169,
-          674.979
+          633.946,
+          640.919,
+          634.671,
+          637.986,
+          629.221
         ],
-        "peak_rss_mb": 49.66,
+        "peak_rss_mb": 49.67,
         "verified": true
       }
     },
     "warm_exec": {
       "upnote_cache_hit": {
-        "median_ms": 1.754,
-        "min_ms": 1.646,
-        "max_ms": 1.836,
+        "median_ms": 1.535,
+        "min_ms": 1.502,
+        "max_ms": 1.624,
         "samples_ms": [
-          1.836,
-          1.754,
-          1.802,
-          1.83,
-          1.675,
-          1.7,
-          1.646
+          1.624,
+          1.571,
+          1.611,
+          1.532,
+          1.535,
+          1.502,
+          1.514
         ],
-        "peak_rss_mb": 2.88,
+        "peak_rss_mb": 3.12,
         "verified": true
       },
       "upnote_warm_server_cache": {
-        "median_ms": 2.263,
-        "min_ms": 2.149,
-        "max_ms": 2.375,
+        "median_ms": 0.321,
+        "min_ms": 0.294,
+        "max_ms": 0.367,
         "samples_ms": [
-          2.375,
-          2.18,
-          2.223,
-          2.342,
-          2.295,
-          2.149,
-          2.263
+          0.367,
+          0.352,
+          0.325,
+          0.321,
+          0.302,
+          0.294,
+          0.305
         ],
-        "peak_rss_mb": 3.15,
+        "peak_rss_mb": 3.48,
         "verified": true
       },
       "upnote_warm_server_exec": {
-        "median_ms": 36.847,
-        "min_ms": 36.529,
-        "max_ms": 37.215,
+        "median_ms": 1.7,
+        "min_ms": 1.651,
+        "max_ms": 1.868,
         "samples_ms": [
-          36.847,
-          37.215,
-          36.529,
-          36.661,
-          36.915
+          1.868,
+          1.838,
+          1.651,
+          1.691,
+          1.7
         ],
-        "peak_rss_mb": 3.17,
+        "peak_rss_mb": 3.5,
         "verified": true
       },
       "jupyter_warm_kernel": {
-        "median_ms": 8.427,
-        "min_ms": 8.364,
-        "max_ms": 8.753,
+        "median_ms": 7.201,
+        "min_ms": 7.021,
+        "max_ms": 7.501,
         "samples_ms": [
-          8.753,
-          8.478,
-          8.364,
-          8.374,
-          8.427,
-          8.67,
-          8.401
+          7.501,
+          7.216,
+          7.021,
+          7.201,
+          7.028,
+          7.16,
+          7.211
         ],
         "peak_rss_mb": 0,
         "verified": true
       },
       "marimo_warm_app": {
-        "median_ms": 144.993,
-        "min_ms": 144.244,
-        "max_ms": 145.997,
+        "median_ms": 143.204,
+        "min_ms": 142.398,
+        "max_ms": 143.504,
         "samples_ms": [
-          144.981,
-          145.073,
-          144.686,
-          144.244,
-          145.997,
-          145.906,
-          144.993
+          142.44,
+          143.393,
+          142.499,
+          143.204,
+          142.398,
+          143.504,
+          143.312
         ],
-        "peak_rss_mb": 66.66,
+        "peak_rss_mb": 66.58,
         "verified": true
       }
     },
     "cascade_reactive": {
       "upnote_dirty_cascade": {
-        "median_ms": 106.244,
-        "min_ms": 104.572,
-        "max_ms": 112.448,
+        "median_ms": 5.881,
+        "min_ms": 5.769,
+        "max_ms": 5.942,
         "samples_ms": [
-          112.448,
-          104.617,
-          106.538,
-          106.244,
-          104.572
+          5.942,
+          5.919,
+          5.812,
+          5.769,
+          5.881
         ],
-        "peak_rss_mb": 63.5,
+        "peak_rss_mb": 3.3,
         "verified": true
       },
       "upnote_full_fresh": {
-        "median_ms": 121.372,
-        "min_ms": 120.665,
-        "max_ms": 122.864,
+        "median_ms": 117.21,
+        "min_ms": 115.144,
+        "max_ms": 118.137,
         "samples_ms": [
-          121.289,
-          121.831,
-          121.372,
-          122.864,
-          120.665
+          118.137,
+          115.144,
+          115.606,
+          117.294,
+          117.21
         ],
-        "peak_rss_mb": 63.45,
+        "peak_rss_mb": 64.02,
         "verified": true
       },
       "jupyter_warm_full_rerun": {
-        "median_ms": 63.794,
-        "min_ms": 61.358,
-        "max_ms": 64.435,
+        "median_ms": 56.828,
+        "min_ms": 55.642,
+        "max_ms": 57.028,
         "samples_ms": [
-          62.872,
-          64.435,
-          64.024,
-          63.794,
-          61.358
+          55.642,
+          56.828,
+          57.028,
+          56.849,
+          56.473
         ],
         "peak_rss_mb": 0,
         "verified": true
       },
       "jupyter_cold_full_rerun": {
-        "median_ms": 1513.647,
-        "min_ms": 1494.68,
-        "max_ms": 1517.135,
+        "median_ms": 1450.326,
+        "min_ms": 1448.685,
+        "max_ms": 1454.044,
         "samples_ms": [
-          1515.812,
-          1517.135,
-          1494.68,
-          1507.431,
-          1513.647
+          1449.218,
+          1448.685,
+          1453.853,
+          1450.326,
+          1454.044
         ],
-        "peak_rss_mb": 61.29,
+        "peak_rss_mb": 61.24,
         "verified": true
       },
       "marimo_warm_app_run": {
-        "median_ms": 172.493,
-        "min_ms": 172.147,
-        "max_ms": 174.057,
+        "median_ms": 169.566,
+        "min_ms": 169.234,
+        "max_ms": 170.827,
         "samples_ms": [
-          172.493,
-          172.147,
-          173.315,
-          174.057,
-          172.384
+          169.234,
+          169.477,
+          170.169,
+          170.827,
+          169.566
         ],
-        "peak_rss_mb": 67.38,
+        "peak_rss_mb": 67.32,
         "verified": true
       }
     },
     "parallel_4way": {
       "upnote_parallel_wave": {
-        "median_ms": 113.755,
-        "min_ms": 110.731,
-        "max_ms": 115.903,
+        "median_ms": 108.827,
+        "min_ms": 106.751,
+        "max_ms": 110.425,
         "samples_ms": [
-          115.903,
-          111.814,
-          110.731,
-          113.889,
-          113.755
+          107.997,
+          110.425,
+          109.238,
+          108.827,
+          106.751
         ],
-        "peak_rss_mb": 63.43,
+        "peak_rss_mb": 64.04,
         "verified": true
       },
       "upnote_profile_snapshot": {
-        "totalWallUs": 108803,
-        "sumCellWallUs": 235456,
-        "totalExecUs": 57013,
-        "parallelSpeedup": 2.16,
-        "peakRssMb": 2.62
+        "totalWallUs": 105771,
+        "sumCellWallUs": 225444,
+        "totalExecUs": 56568,
+        "parallelSpeedup": 2.13,
+        "peakRssMb": 2.61
       },
       "jupyter_warm_sequential": {
-        "median_ms": 128.905,
-        "min_ms": 127.775,
-        "max_ms": 133.355,
+        "median_ms": 119.858,
+        "min_ms": 118.592,
+        "max_ms": 121.222,
         "samples_ms": [
-          128.667,
-          128.905,
-          127.775,
-          133.355,
-          129.949
+          118.798,
+          118.592,
+          120.784,
+          121.222,
+          119.858
         ],
         "peak_rss_mb": 0,
         "verified": true
       },
       "jupyter_cold_sequential": {
-        "median_ms": 1589.709,
-        "min_ms": 1550.939,
-        "max_ms": 1594.997,
+        "median_ms": 1524.005,
+        "min_ms": 1481.561,
+        "max_ms": 1539.665,
         "samples_ms": [
-          1593.144,
-          1589.709,
-          1594.997,
-          1581.109,
-          1550.939
+          1515.792,
+          1481.561,
+          1539.665,
+          1531.717,
+          1524.005
         ],
-        "peak_rss_mb": 61.48,
+        "peak_rss_mb": 61.23,
         "verified": true
       },
       "marimo_warm_sequential": {
-        "median_ms": 247.34,
-        "min_ms": 241.4,
-        "max_ms": 276.387,
+        "median_ms": 239.751,
+        "min_ms": 237.854,
+        "max_ms": 256.557,
         "samples_ms": [
-          276.387,
-          247.34,
-          243.617,
-          241.4,
-          253.932
+          256.557,
+          237.854,
+          239.751,
+          238.933,
+          240.166
         ],
-        "peak_rss_mb": 67.89,
+        "peak_rss_mb": 67.83,
         "verified": true
       }
     },
     "export": {
       "upnote_html": {
-        "median_ms": 3.009,
-        "min_ms": 2.903,
-        "max_ms": 3.518,
+        "median_ms": 3.558,
+        "min_ms": 3.45,
+        "max_ms": 3.799,
         "samples_ms": [
-          2.99,
-          2.903,
-          2.91,
-          3.032,
-          3.009,
-          3.034,
-          3.518
+          3.558,
+          3.45,
+          3.571,
+          3.799,
+          3.499,
+          3.595,
+          3.541
         ],
-        "peak_rss_mb": 2.99,
+        "peak_rss_mb": 4.61,
         "verified": true
       },
       "upnote_ipynb": {
-        "median_ms": 2.212,
-        "min_ms": 2.052,
-        "max_ms": 2.319,
+        "median_ms": 1.92,
+        "min_ms": 1.877,
+        "max_ms": 1.992,
         "samples_ms": [
-          2.306,
-          2.254,
-          2.052,
-          2.121,
-          2.153,
-          2.212,
-          2.319
+          1.905,
+          1.972,
+          1.937,
+          1.92,
+          1.877,
+          1.992,
+          1.917
         ],
-        "peak_rss_mb": 2.68,
+        "peak_rss_mb": 3.04,
         "verified": true
       },
       "jupyter_html": {
-        "median_ms": 1104.379,
-        "min_ms": 1093.791,
-        "max_ms": 1112.024,
+        "median_ms": 1029.605,
+        "min_ms": 1028.812,
+        "max_ms": 1038.555,
         "samples_ms": [
-          1112.024,
-          1098.731,
-          1104.379,
-          1093.791,
-          1109.034
+          1029.605,
+          1031.681,
+          1028.812,
+          1029.392,
+          1038.555
         ],
-        "peak_rss_mb": 64.32,
+        "peak_rss_mb": 64.18,
         "verified": true
       },
       "marimo_html": {
-        "median_ms": 1631.911,
-        "min_ms": 1621.33,
-        "max_ms": 1667.341,
+        "median_ms": 1513.052,
+        "min_ms": 1501.825,
+        "max_ms": 1522.294,
         "samples_ms": [
-          1667.341,
-          1621.33,
-          1651.428,
-          1628.76,
-          1631.911
+          1504.993,
+          1515.043,
+          1501.825,
+          1522.294,
+          1513.052
         ],
-        "peak_rss_mb": 62.08,
+        "peak_rss_mb": 62.02,
         "verified": true
       }
     },
     "rss_memory": {
-      "upnote_cli_mb": 2.59,
-      "upnote_server_mb": 3.17,
-      "upnote_exec_mb": 63.39,
-      "jupyter_cold_mb": 61.34,
-      "marimo_cold_mb": 49.66,
-      "marimo_export_mb": 62.08
+      "upnote_cli_mb": 2.85,
+      "upnote_server_mb": 3.5,
+      "upnote_exec_mb": 63.91,
+      "jupyter_cold_mb": 61.15,
+      "marimo_cold_mb": 49.67,
+      "marimo_export_mb": 62.02
     }
   },
   "rows": [
     {
       "metric": "DAG reactive plan and check (24 cells)",
-      "upnote": "2.1 ms",
-      "jupyter": "25.6 ms",
-      "marimo": "797 ms",
+      "upnote": "1.8 ms",
+      "jupyter": "24.8 ms",
+      "marimo": "725 ms",
       "notes": "24 cell diamond DAG; Python AST and Kahn sort for Jupyter"
     },
     {
       "metric": "Cold cell execution (3 cells)",
-      "upnote": "37.1 ms",
-      "jupyter": "1,459 ms",
-      "marimo": "683 ms",
+      "upnote": "35.5 ms",
+      "jupyter": "1,400 ms",
+      "marimo": "635 ms",
       "notes": "Full process and kernel boot; verified sum=460.4441"
     },
     {
       "metric": "Warm cache hit (unchanged notebook)",
-      "upnote": "2.3 ms",
-      "jupyter": "8.4 ms",
-      "marimo": "145 ms",
+      "upnote": "0.3 ms",
+      "jupyter": "7.2 ms",
+      "marimo": "143 ms",
       "notes": "upnote SHA-256 fingerprint cache vs persistent Jupyter kernel and Marimo app.run()"
     },
     {
       "metric": "Warm dirty cell execution (live server/kernel)",
-      "upnote": "36.8 ms",
-      "jupyter": "8.4 ms",
-      "marimo": "145 ms",
-      "notes": "upnote native recompile and exec vs Python ZMQ and in-process eval"
+      "upnote": "1.7 ms",
+      "jupyter": "7.2 ms",
+      "marimo": "143 ms",
+      "notes": "Parameterized native binary cache exec (0 compile) vs Python ZMQ and Marimo app.run()"
     },
     {
       "metric": "8 cell dependency cascade (dirty branch only)",
-      "upnote": "106 ms",
-      "jupyter": "63.8 ms",
-      "marimo": "172 ms",
+      "upnote": "5.9 ms",
+      "jupyter": "56.8 ms",
+      "marimo": "170 ms",
       "notes": "Mutating gain skips untouched 300k iteration branch in upnote; warm rerun for Jupyter and Marimo"
     },
     {
       "metric": "8 cell cascade (cold full rerun)",
-      "upnote": "121 ms",
-      "jupyter": "1,514 ms",
+      "upnote": "117 ms",
+      "jupyter": "1,450 ms",
       "marimo": "-",
       "notes": "Fresh end to end execution of all 8 cells"
     },
     {
       "metric": "4 way parallel compute wave (warm peers)",
-      "upnote": "114 ms",
-      "jupyter": "129 ms",
-      "marimo": "247 ms",
-      "notes": "upnote runs 4 branches concurrently via UpFlow (2.16x parallel speedup)"
+      "upnote": "109 ms",
+      "jupyter": "120 ms",
+      "marimo": "240 ms",
+      "notes": "upnote runs 4 branches concurrently via UpFlow (2.13x parallel speedup)"
     },
     {
       "metric": "4 way parallel wave (cold Jupyter comparison)",
-      "upnote": "114 ms",
-      "jupyter": "1,590 ms",
+      "upnote": "109 ms",
+      "jupyter": "1,524 ms",
       "marimo": "-",
       "notes": "Cold CLI execution across identical 6 cell diamond"
     },
     {
       "metric": "Export standalone HTML (24 cells)",
-      "upnote": "3.0 ms",
-      "jupyter": "1,104 ms",
-      "marimo": "1,632 ms",
+      "upnote": "3.6 ms",
+      "jupyter": "1,030 ms",
+      "marimo": "1,513 ms",
       "notes": "Marimo export html bundles execution and static HTML generation"
     },
     {
       "metric": "Export Jupyter .ipynb (24 cells)",
-      "upnote": "2.2 ms",
+      "upnote": "1.9 ms",
       "jupyter": "-",
       "marimo": "-",
       "notes": "nbformat v4.5 JSON with preserved outputs"
     },
     {
       "metric": "Peak RSS memory (CLI / warm server)",
-      "upnote": "2.59 MB (CLI) / 3.17 MB (server)",
-      "jupyter": "61.34 MB",
-      "marimo": "49.66 MB",
-      "notes": "Kernel VmHWM / GNU time %M; upnote cold compile peaks at 63.39 MB"
+      "upnote": "2.85 MB (CLI) / 3.5 MB (server)",
+      "jupyter": "61.15 MB",
+      "marimo": "49.67 MB",
+      "notes": "Kernel VmHWM / GNU time %M; upnote cold compile peaks at 63.91 MB"
     }
   ]
 }

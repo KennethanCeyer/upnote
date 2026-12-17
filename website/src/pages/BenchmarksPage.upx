@@ -28,8 +28,12 @@ export func BenchmarksPage({ theme }) {
     const dagMar = s.dag_plan_24?.marimo?.median_ms
     const dagRatio = dagUp && dagMar ? `${Math.round(dagMar / dagUp)}x faster` : "24 cell DAG"
 
-    const warmCache = s.warm_exec?.upnote_warm_server_cache?.median_ms ?? s.warm_exec?.upnote_cache_hit?.median_ms ?? s.incremental_reactive?.upnote_cache_hit?.median_ms
-    const parSpeedup = s.parallel_4way?.upnote_profile_snapshot?.parallelSpeedup
+    const warmExec = s.warm_exec?.upnote_warm_server_exec?.median_ms
+    const warmJup = s.warm_exec?.jupyter_warm_kernel?.median_ms
+    const warmRatio = warmExec && warmJup ? `${(warmJup / warmExec).toFixed(1)}x faster` : "Parameterized native cache"
+    const cascUp = s.cascade_reactive?.upnote_dirty_cascade?.median_ms
+    const cascJup = s.cascade_reactive?.jupyter_warm_full_rerun?.median_ms
+    const cascRatio = cascUp && cascJup ? `${(cascJup / cascUp).toFixed(1)}x faster` : "Dirty-only cascade"
     const htmlUp = s.export?.upnote_html?.median_ms
     const htmlJup = s.export?.jupyter_html?.median_ms
     const htmlRatio = htmlUp && htmlJup ? `${Math.round(htmlJup / htmlUp)}x faster` : "Static HTML"
@@ -37,9 +41,9 @@ export func BenchmarksPage({ theme }) {
 
     const kpis = [
         { label: "Cold Cell Exec", value: fmtMs(coldUp), detail: `${coldRatio} vs Jupyter (${fmtMs(coldJup)})` },
+        { label: "Warm Dirty Cell Exec", value: fmtMs(warmExec), detail: `${warmRatio} vs Jupyter (${fmtMs(warmJup)})` },
+        { label: "8-Cell Dirty Cascade", value: fmtMs(cascUp), detail: `${cascRatio} vs Jupyter warm (${fmtMs(cascJup)})` },
         { label: "DAG Plan (24 cells)", value: fmtMs(dagUp), detail: `${dagRatio} vs Marimo (${fmtMs(dagMar)})` },
-        { label: "Warm Cache Hit", value: fmtMs(warmCache), detail: "SHA-256 content hash skip" },
-        { label: "Parallel Wave (4 branches)", value: parSpeedup ? `${parSpeedup}x` : fmtMs(s.parallel_4way?.upnote_parallel_wave?.median_ms), detail: "Concurrent UpFlow branch speedup" },
         { label: "Export HTML (24 cells)", value: fmtMs(htmlUp), detail: `${htmlRatio} vs Jupyter nbconvert` },
         { label: "Peak CLI RSS", value: cliRss ? `${cliRss} MB` : "-", detail: "Native -O3 binary (kernel VmHWM)" }
     ]
