@@ -1,0 +1,270 @@
+{
+  "environment": {
+    "machineType": "n2-standard-8",
+    "cpuPlatform": "Intel Ice Lake",
+    "zone": "us-central1-a",
+    "cpu": "Intel(R) Xeon(R) CPU @ 2.60GHz",
+    "vcpus": 8,
+    "memoryGb": 31.3,
+    "kernel": "7.0.0-1021-gcp",
+    "os": "Ubuntu 24.04.5 LTS (x86_64)",
+    "upVersion": "up 0.2.0",
+    "upCommit": "7a0611e",
+    "runId": "49937953105",
+    "runUrl": "https://github.com/KennethanCeyer/up/actions/runs/49937953105",
+    "timestampUtc": "2026-12-17T00:21:59Z",
+    "methodology": "Isolated ephemeral GCP n2-standard-8 (Intel Ice Lake) VM, OS page caches dropped before timing, auto-deleted upon completion."
+  },
+  "versions": {
+    "upnote": "upnote 0.2.0",
+    "up": "up 0.2.0",
+    "python": "3.12.3",
+    "jupyter_nbconvert": "7.18.0",
+    "jupyter_nbclient": "0.11.0",
+    "ipykernel": "7.4.0",
+    "marimo": "0.26.1"
+  },
+  "suites": {
+    "cold_exec": {
+      "upnote": {
+        "median_ms": 35.103,
+        "min_ms": 34.917,
+        "max_ms": 36.208,
+        "samples_ms": [
+          36.208,
+          35.103,
+          35.034,
+          34.917,
+          35.75
+        ],
+        "peak_rss_mb": 63.62
+      },
+      "jupyter": {
+        "median_ms": 1437.625,
+        "min_ms": 1414.307,
+        "max_ms": 1461.789,
+        "samples_ms": [
+          1414.307,
+          1455.137,
+          1461.789,
+          1437.625,
+          1429.732
+        ],
+        "peak_rss_mb": 61.22
+      },
+      "marimo": {
+        "median_ms": 1529.38,
+        "min_ms": 1514.763,
+        "max_ms": 1549.49,
+        "samples_ms": [
+          1549.49,
+          1535.333,
+          1529.38,
+          1514.763,
+          1518.74
+        ],
+        "peak_rss_mb": 61.68
+      }
+    },
+    "dag_plan_24": {
+      "upnote": {
+        "median_ms": 1.807,
+        "min_ms": 1.743,
+        "max_ms": 1.894,
+        "samples_ms": [
+          1.894,
+          1.827,
+          1.829,
+          1.805,
+          1.743,
+          1.77,
+          1.807
+        ],
+        "peak_rss_mb": 2.55
+      },
+      "jupyter_python_ast": {
+        "median_ms": 23.442,
+        "min_ms": 22.975,
+        "max_ms": 23.811,
+        "samples_ms": [
+          23.28,
+          23.166,
+          22.975,
+          23.527,
+          23.569,
+          23.442,
+          23.811
+        ],
+        "peak_rss_mb": 11.27
+      },
+      "marimo": {
+        "median_ms": 743.217,
+        "min_ms": 733.858,
+        "max_ms": 767.564,
+        "samples_ms": [
+          733.858,
+          743.217,
+          754.914,
+          767.564,
+          735.516
+        ],
+        "peak_rss_mb": 61.48
+      }
+    },
+    "incremental_reactive": {
+      "upnote_dirty_only": {
+        "median_ms": 34.98,
+        "min_ms": 34.449,
+        "max_ms": 36.769,
+        "samples_ms": [
+          34.449,
+          35.937,
+          34.889,
+          36.769,
+          34.98
+        ],
+        "peak_rss_mb": 63.7
+      },
+      "upnote_cache_hit": {
+        "median_ms": 1.71,
+        "min_ms": 1.68,
+        "max_ms": 1.761,
+        "samples_ms": [
+          1.753,
+          1.761,
+          1.708,
+          1.71,
+          1.68,
+          1.76,
+          1.681
+        ],
+        "peak_rss_mb": 2.93
+      },
+      "upnote_full_fresh": {
+        "median_ms": 71.466,
+        "min_ms": 70.172,
+        "max_ms": 72.18,
+        "samples_ms": [
+          71.466,
+          70.728,
+          72.18,
+          71.558,
+          70.172
+        ],
+        "peak_rss_mb": 63.73
+      },
+      "jupyter_full_rerun": {
+        "median_ms": 1428.971,
+        "min_ms": 1421.271,
+        "max_ms": 1440.963,
+        "samples_ms": [
+          1437.441,
+          1421.271,
+          1422.934,
+          1440.963,
+          1428.971
+        ],
+        "peak_rss_mb": 61.26
+      }
+    },
+    "parallel_4way": {
+      "upnote_parallel_wave": {
+        "median_ms": 109.968,
+        "min_ms": 107.725,
+        "max_ms": 119.162,
+        "samples_ms": [
+          109.968,
+          107.725,
+          108.399,
+          119.162,
+          110.137
+        ],
+        "peak_rss_mb": 63.84
+      },
+      "upnote_profile_snapshot": {
+        "totalWallUs": 107146,
+        "sumCellWallUs": 229579,
+        "totalExecUs": 56601,
+        "parallelSpeedup": 2.14,
+        "peakRssMb": 2.62
+      },
+      "jupyter_sequential": {
+        "median_ms": 1563.542,
+        "min_ms": 1560.99,
+        "max_ms": 1580.031,
+        "samples_ms": [
+          1580.031,
+          1567.167,
+          1563.542,
+          1560.99,
+          1562.199
+        ],
+        "peak_rss_mb": 61.13
+      }
+    },
+    "export": {
+      "upnote_html": {
+        "median_ms": 2.177,
+        "min_ms": 2.148,
+        "max_ms": 2.251,
+        "samples_ms": [
+          2.251,
+          2.199,
+          2.196,
+          2.177,
+          2.161,
+          2.148,
+          2.173
+        ],
+        "peak_rss_mb": 2.87
+      },
+      "upnote_ipynb": {
+        "median_ms": 1.671,
+        "min_ms": 1.653,
+        "max_ms": 1.785,
+        "samples_ms": [
+          1.671,
+          1.715,
+          1.66,
+          1.678,
+          1.659,
+          1.785,
+          1.653
+        ],
+        "peak_rss_mb": 2.68
+      },
+      "jupyter_html": {
+        "median_ms": 941.552,
+        "min_ms": 922.236,
+        "max_ms": 952.962,
+        "samples_ms": [
+          952.962,
+          941.552,
+          946.059,
+          922.236,
+          933.305
+        ],
+        "peak_rss_mb": 61.62
+      },
+      "marimo_html": {
+        "median_ms": 1481.504,
+        "min_ms": 1476.08,
+        "max_ms": 1486.052,
+        "samples_ms": [
+          1481.504,
+          1486.052,
+          1476.08,
+          1478.624,
+          1481.913
+        ],
+        "peak_rss_mb": 61.69
+      }
+    },
+    "rss_memory": {
+      "upnote_mb": 63.62,
+      "upnote_dag_mb": 2.55,
+      "jupyter_mb": 61.22,
+      "marimo_mb": 61.68
+    }
+  }
+}

@@ -147,7 +147,7 @@ function buildReadme(data) {
     rows.push(`| Export Jupyter .ipynb | ${fmtMs(s.export.upnote_ipynb?.median_ms)} | — | — |`);
   }
   if (s.rss_memory) {
-    const uRss = s.rss_memory.upnote_mb ? `${s.rss_memory.upnote_mb} MB` : "N/A";
+    const uRss = s.rss_memory.upnote_mb ? `${s.rss_memory.upnote_mb} MB (cold compile) / ${s.rss_memory.upnote_dag_mb} MB (CLI)` : "N/A";
     const jRss = s.rss_memory.jupyter_mb ? `${s.rss_memory.jupyter_mb} MB` : "N/A";
     const mRss = s.rss_memory.marimo_mb ? `${s.rss_memory.marimo_mb} MB` : "N/A";
     rows.push(`| Peak RSS Memory | ${uRss} | ${jRss} | ${mRss} |`);
