@@ -27,7 +27,7 @@ jobs:
         if: runner.os != 'Windows'
         shell: bash
         run: |
-          curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/main/install.sh | sh
+          curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/v0.4.1/install.sh | UP_VERSION=v0.4.1 sh
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           export PATH="$HOME/.local/bin:$PATH"
           if ! up version --verbose | grep -q "libLLVM 18 in-process"; then
@@ -40,7 +40,8 @@ jobs:
         shell: pwsh
         run: |
           $Script = Join-Path $env:RUNNER_TEMP "install-up.ps1"
-          Invoke-WebRequest -Uri "https://raw.githubusercontent.com/KennethanCeyer/up/main/install.ps1" -OutFile $Script -UseBasicParsing
+          Invoke-WebRequest -Uri "https://raw.githubusercontent.com/KennethanCeyer/up/v0.4.1/install.ps1" -OutFile $Script -UseBasicParsing
+          $env:UP_VERSION = "v0.4.1"
           pwsh -NoProfile -File $Script
           Add-Content -Path $env:GITHUB_PATH -Value (Join-Path $env:LOCALAPPDATA "up\bin")
       - name: Build native binary (Unix)

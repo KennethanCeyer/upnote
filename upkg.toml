@@ -6,4 +6,7 @@ description = "Interactive reactive notebook environment for up with rich charts
 license = "Apache-2.0"
 entry = "src/main.up"
 
+[toolchain]
+up = "0.4.1"
+
 [dependencies]
