@@ -515,31 +515,48 @@ func parseUpnbJson(text: str) -> Notebook {
     if doc.has("author") && doc.get("author").kind() == "string" { author = doc.get("author").asStr() }
     nb = Notebook(title, author)
     if doc.has("language") && doc.get("language").kind() == "string" { nb.language = doc.get("language").asStr() }
-    if doc.has("execSeq") && doc.get("execSeq").kind() == "int" { nb.execSeq = doc.get("execSeq").asInt() }
+    if doc.has("execSeq") && doc.get("execSeq").kind() == "int" {
+        seqVal = doc.get("execSeq").asInt()
+        if seqVal >= 0 { nb.execSeq = seqVal }
+    }
     if doc.has("cells") && doc.get("cells").kind() == "array" {
         arr = doc.get("cells")
         for i in range(arr.len()) {
             jc = arr.at(i)
+            if jc.kind() != "object" { continue }
             cid = "c" + str(i + 1)
             ckind = "code"
             csrc = ""
-            if jc.has("id") && jc.get("id").kind() == "string" { cid = jc.get("id").asStr() }
-            if jc.has("kind") && jc.get("kind").kind() == "string" { ckind = jc.get("kind").asStr() }
+            if jc.has("id") && jc.get("id").kind() == "string" && len(jc.get("id").asStr().trim()) > 0 {
+                cid = jc.get("id").asStr().trim()
+            }
+            if nb.findCell(cid) >= 0 {
+                cid = nb.nextCellId()
+            }
+            if jc.has("kind") && jc.get("kind").kind() == "string" {
+                rawKind = jc.get("kind").asStr()
+                if rawKind == "code" || rawKind == "markdown" || rawKind == "control" {
+                    ckind = rawKind
+                }
+            }
             if jc.has("source") && jc.get("source").kind() == "string" { csrc = jc.get("source").asStr() }
             cell = Cell(cid, ckind, csrc)
             if jc.has("language") && jc.get("language").kind() == "string" { cell.language = jc.get("language").asStr() }
             if jc.has("execCount") && jc.get("execCount").kind() == "int" {
-                cell.execCount = jc.get("execCount").asInt()
-                if cell.execCount > nb.execSeq { nb.execSeq = cell.execCount }
+                ec = jc.get("execCount").asInt()
+                if ec >= 0 {
+                    cell.execCount = ec
+                    if cell.execCount > nb.execSeq { nb.execSeq = cell.execCount }
+                }
             }
-            if jc.has("durationMs") && jc.get("durationMs").kind() == "int" { cell.durationMs = jc.get("durationMs").asInt() }
-            if jc.has("wallUs") && jc.get("wallUs").kind() == "int" { cell.wallUs = jc.get("wallUs").asInt() }
-            if jc.has("compileUs") && jc.get("compileUs").kind() == "int" { cell.compileUs = jc.get("compileUs").asInt() }
-            if jc.has("execUs") && jc.get("execUs").kind() == "int" { cell.execUs = jc.get("execUs").asInt() }
-            if jc.has("cpuUs") && jc.get("cpuUs").kind() == "int" { cell.cpuUs = jc.get("cpuUs").asInt() }
-            if jc.has("peakRssBytes") && jc.get("peakRssBytes").kind() == "int" { cell.peakRssBytes = jc.get("peakRssBytes").asInt() }
-            if jc.has("allocCount") && jc.get("allocCount").kind() == "int" { cell.allocCount = jc.get("allocCount").asInt() }
-            if jc.has("waveIndex") && jc.get("waveIndex").kind() == "int" { cell.waveIndex = jc.get("waveIndex").asInt() }
+            if jc.has("durationMs") && jc.get("durationMs").kind() == "int" && jc.get("durationMs").asInt() >= 0 { cell.durationMs = jc.get("durationMs").asInt() }
+            if jc.has("wallUs") && jc.get("wallUs").kind() == "int" && jc.get("wallUs").asInt() >= 0 { cell.wallUs = jc.get("wallUs").asInt() }
+            if jc.has("compileUs") && jc.get("compileUs").kind() == "int" && jc.get("compileUs").asInt() >= 0 { cell.compileUs = jc.get("compileUs").asInt() }
+            if jc.has("execUs") && jc.get("execUs").kind() == "int" && jc.get("execUs").asInt() >= 0 { cell.execUs = jc.get("execUs").asInt() }
+            if jc.has("cpuUs") && jc.get("cpuUs").kind() == "int" && jc.get("cpuUs").asInt() >= 0 { cell.cpuUs = jc.get("cpuUs").asInt() }
+            if jc.has("peakRssBytes") && jc.get("peakRssBytes").kind() == "int" && jc.get("peakRssBytes").asInt() >= 0 { cell.peakRssBytes = jc.get("peakRssBytes").asInt() }
+            if jc.has("allocCount") && jc.get("allocCount").kind() == "int" && jc.get("allocCount").asInt() >= 0 { cell.allocCount = jc.get("allocCount").asInt() }
+            if jc.has("waveIndex") && jc.get("waveIndex").kind() == "int" && jc.get("waveIndex").asInt() >= 0 { cell.waveIndex = jc.get("waveIndex").asInt() }
             if jc.has("cacheHit") && jc.get("cacheHit").kind() == "bool" { cell.cacheHit = jc.get("cacheHit").asBool() }
             if jc.has("contentHash") && jc.get("contentHash").kind() == "string" { cell.contentHash = jc.get("contentHash").asStr() }
             if jc.has("status") && jc.get("status").kind() == "string" { cell.status = jc.get("status").asStr() }
@@ -547,7 +564,7 @@ func parseUpnbJson(text: str) -> Notebook {
                 oarr = jc.get("outputs")
                 for oi in range(oarr.len()) {
                     jo = oarr.at(oi)
-                    if jo.has("mime") && jo.has("data") {
+                    if jo.kind() == "object" && jo.has("mime") && jo.has("data") && jo.get("mime").kind() == "string" && jo.get("data").kind() == "string" {
                         _ = cell.addOutput(jo.get("mime").asStr(), jo.get("data").asStr())
                     }
                 }
@@ -559,6 +576,33 @@ func parseUpnbJson(text: str) -> Notebook {
         }
     }
     return nb
+}
+
+## Recover a Notebook from a potentially corrupted or partially damaged .upnb JSON string.
+## Attempts strict parsing first, then tries extracting the outermost JSON object envelope,
+## and falls back to a safe diagnostic notebook instead of crashing on unparseable content.
+##
+## @param text Raw .upnb file text (possibly truncated or wrapped with trailing bytes).
+## @return Parsed or safely recovered Notebook document.
+func recoverUpnbJson(text: str) -> Notebook {
+    try {
+        return parseUpnbJson(text)
+    } catch e {
+        # Attempt to salvage an embedded JSON object surrounded by garbage bytes
+        firstObj = text.indexOf("{")
+        lastObj = text.lastIndexOf("}")
+        if firstObj >= 0 && lastObj > firstObj {
+            candidate = text.sliceBytes(firstObj, lastObj - firstObj + 1)
+            try {
+                return parseUpnbJson(candidate)
+            } catch e2 {
+                # Fall through to safe fallback notebook
+            }
+        }
+        fb = Notebook("Recovered Notebook", "")
+        _ = fb.addCell(Cell("c1", "markdown", "# Recovered Notebook\nOriginal `.upnb` content could not be parsed cleanly and was opened in safe recovery mode."))
+        return fb
+    }
 }
 
 ## Import a Jupyter nbformat v4 (.ipynb) JSON document into a native Notebook instance.
@@ -676,6 +720,29 @@ func readNotebook(path: str) -> Notebook {
         return parseIpynbJson(raw)
     }
     return parseUpnbJson(raw)
+}
+
+## Read a .upnb or .ipynb file from disk with automatic corruption recovery for damaged .upnb documents.
+##
+## @param path Path to a .upnb or .ipynb file.
+## @return Parsed or recovered Notebook document.
+func readNotebookRecover(path: str) -> Notebook {
+    if !file.exists(path) {
+        fb = Notebook("Recovered Notebook", "")
+        _ = fb.addCell(Cell("c1", "markdown", "# Missing File\nFile `" + path + "` did not exist; created a blank recovery notebook."))
+        return fb
+    }
+    raw = file.readAll(path)
+    if path.toLower().endsWith(".ipynb") {
+        try {
+            return parseIpynbJson(raw)
+        } catch e {
+            fb = Notebook("Recovered Notebook", "")
+            _ = fb.addCell(Cell("c1", "markdown", "# Recovered Notebook\nOriginal `.ipynb` content could not be parsed cleanly."))
+            return fb
+        }
+    }
+    return recoverUpnbJson(raw)
 }
 
 ## Write a Notebook document to a .upnb file on disk.

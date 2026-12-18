@@ -1,0 +1,101 @@
+# Reactive DAG cycle detection, partial subgraph scheduling, and dependency graph tests
+
+import { Cell, Notebook, WidgetSpec } from model
+import { buildNotebookDag, buildSubDagWaves, computeCellFingerprints, dagToJson, reactiveDownstream, transitiveUpstream } from dag
+import { runNotebook, runNotebookFresh, runReactiveFromCell } from kernel
+
+test "dag_cycles: 2-node and 3-node circular dependencies are detected and rejected by kernel" {
+    # 2-node direct cycle: a <-> b
+    nb2 = Notebook("Direct Cycle", "test")
+    _ = nb2.addCell(Cell("a", "code", "a = b + 1"))
+    _ = nb2.addCell(Cell("b", "code", "b = a + 1"))
+
+    plan2 = buildNotebookDag(nb2)
+    assert(plan2.hasCycle)
+    dagJson = dagToJson(nb2, plan2)
+    assert(dagJson.contains("\"hasCycle\":true"))
+
+    # Kernel must reject cyclic execution across all entry points
+    threwRun = false
+    try {
+        _ = runNotebook(nb2)
+    } catch e {
+        threwRun = true
+    }
+    assert(threwRun)
+
+    threwFresh = false
+    try {
+        _ = runNotebookFresh(nb2)
+    } catch e {
+        threwFresh = true
+    }
+    assert(threwFresh)
+
+    threwReactive = false
+    try {
+        _ = runReactiveFromCell(nb2, "a")
+    } catch e {
+        threwReactive = true
+    }
+    assert(threwReactive)
+
+    # 3-node transitive cycle: x -> y -> z -> x
+    nb3 = Notebook("Three-Node Cycle", "test")
+    _ = nb3.addCell(Cell("c1", "code", "x = z + 1"))
+    _ = nb3.addCell(Cell("c2", "code", "y = x + 1"))
+    _ = nb3.addCell(Cell("c3", "code", "z = y + 1"))
+    plan3 = buildNotebookDag(nb3)
+    assert(plan3.hasCycle)
+}
+
+test "dag_cycles: hybrid acyclic root feeding into cyclic subgraph is still detected" {
+    nb = Notebook("Hybrid Cycle", "test")
+    _ = nb.addCell(Cell("w1", "control", "seed = 10").withWidget(WidgetSpec("seed", "slider", "Seed", "10", 0.0, 20.0, 1.0, List<str>())))
+    _ = nb.addCell(Cell("ok1", "code", "base = seed * 2"))
+    _ = nb.addCell(Cell("cyc1", "code", "p = q + base"))
+    _ = nb.addCell(Cell("cyc2", "code", "q = p + 1"))
+
+    plan = buildNotebookDag(nb)
+    assert(plan.hasCycle)
+}
+
+test "dag_cycles: diamond DAG waves, sub-DAG slicing, and fingerprint invalidation" {
+    nb = Notebook("Diamond DAG", "test")
+    _ = nb.addCell(Cell("root", "code", "k = 5"))
+    _ = nb.addCell(Cell("left", "code", "l = k + 1"))
+    _ = nb.addCell(Cell("right", "code", "r = k * 2"))
+    _ = nb.addCell(Cell("join", "code", "out = l + r"))
+    _ = nb.addCell(Cell("indep", "code", "other = 99"))
+
+    plan = buildNotebookDag(nb)
+    assert(!plan.hasCycle)
+    assertEq(len(plan.order), 5)
+    assertEq(len(plan.waves), 3)
+
+    # Downstream of left should include left and join, never right or indep
+    dsLeft = reactiveDownstream(plan, 1)
+    assertEq(len(dsLeft), 2)
+    assertEq(dsLeft[0], 1)
+    assertEq(dsLeft[1], 3)
+
+    # Upstream of join should include root, left, right (3 cells)
+    upJoin = transitiveUpstream(plan, 3)
+    assertEq(len(upJoin), 3)
+
+    # Sub-DAG waves for dirty [1, 3] should produce 2 sequential waves
+    sub = buildSubDagWaves(plan, dsLeft)
+    assertEq(len(sub), 2)
+    assertEq(len(sub[0]), 1)
+    assertEq(len(sub[1]), 1)
+
+    # Changing root mutates fingerprints for root, left, right, join but NOT indep
+    fpBefore = computeCellFingerprints(nb, plan)
+    _ = nb.updateCellSource("root", "k = 6")
+    fpAfter = computeCellFingerprints(nb, plan)
+    assert(fpBefore[0] != fpAfter[0])
+    assert(fpBefore[1] != fpAfter[1])
+    assert(fpBefore[2] != fpAfter[2])
+    assert(fpBefore[3] != fpAfter[3])
+    assertEq(fpBefore[4], fpAfter[4])
+}

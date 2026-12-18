@@ -517,3 +517,32 @@
     padding: 8px 14px;
   }
 }
+
+/* Accessibility: high-contrast keyboard focus ring & reduced motion */
+:where(
+  .btn-primary,
+  .btn-ghost,
+  .search-input,
+  .nb-cell button,
+  .nb-cell input,
+  .nb-cell select,
+  .site-main a
+):focus-visible {
+  outline: 2px solid var(--accent, var(--text-primary));
+  outline-offset: 2px;
+}
+
+#main-content:focus {
+  outline: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}

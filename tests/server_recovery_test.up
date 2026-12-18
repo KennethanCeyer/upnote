@@ -1,0 +1,139 @@
+# HTTP server error recovery, auth enforcement, SSE replay, interrupt endpoint, and WebUI security tests
+
+import file
+import path
+import os
+import time
+import { Cell, Notebook } from model
+import { AuthConfig } from auth
+import { NoteServerContext, handleRawHttp, routeNoteContext } from server
+
+test "server_recovery: malformed HTTP and invalid JSON payloads recover cleanly with 400" {
+    nb = Notebook("Server Recovery", "test")
+    _ = nb.addCell(Cell("c1", "code", "x = 1\nprint(x)"))
+
+    # Malformed raw HTTP request line
+    badWire = handleRawHttp(nb, "GARBAGE_NO_SPACE\r\n\r\n")
+    assert(badWire.startsWith("HTTP/1.1 400 Bad Request"))
+
+    tmpDir = path.join(file.tempDir(), "upnote_srv_rec_" + str(os.pid()) + "_" + str(time.nowNs()))
+    _ = file.mkdirAll(tmpDir)
+    ctx = NoteServerContext(nb, tmpDir, AuthConfig("", ""))
+
+    # Invalid JSON across POST endpoints must return 400 and leave context intact
+    badEndpoints = [
+        "/api/run",
+        "/api/cell/add",
+        "/api/cell/update",
+        "/api/cell/delete",
+        "/api/cell/move",
+        "/api/cell/run",
+        "/api/widget",
+        "/api/widgets",
+        "/api/console",
+        "/api/files/read",
+        "/api/files/create",
+        "/api/dirs/create",
+        "/api/files/delete",
+        "/api/files/rename",
+        "/api/notebook/open",
+        "/api/import/ipynb",
+        "/api/extensions/validate"
+    ]
+    for i in range(len(badEndpoints)) {
+        r = routeNoteContext(ctx, "POST", badEndpoints[i], "", "{not valid json")
+        assertEq(r.statusCode, 400)
+    }
+
+    # Unknown route returns 404
+    assertEq(routeNoteContext(ctx, "GET", "/api/does-not-exist", "", "").statusCode, 404)
+
+    # Path traversal attempts are blocked
+    assertEq(routeNoteContext(ctx, "GET", "/api/files?dir=../../etc", "", "").statusCode, 400)
+    assertEq(routeNoteContext(ctx, "POST", "/api/files/read", "", "{\"path\":\"../../etc/passwd\"}").statusCode, 404)
+    assertEq(routeNoteContext(ctx, "GET", "/extensions/../secret/index.js", "", "").statusCode, 404)
+
+    # Server remains healthy and responsive after error storm
+    health = routeNoteContext(ctx, "GET", "/api/health", "", "")
+    assertEq(health.statusCode, 200)
+    assert(health.body.contains("\"ok\":true"))
+
+    _ = file.remove(tmpDir)
+}
+
+test "server_recovery: cyclic DAG returns 400 then recovers once cycle is fixed, and interrupt emits SSE event" {
+    nb = Notebook("Cycle Recovery", "test")
+    _ = nb.addCell(Cell("a", "code", "a = b + 1"))
+    _ = nb.addCell(Cell("b", "code", "b = a + 1"))
+
+    tmpDir = path.join(file.tempDir(), "upnote_srv_cyc_" + str(os.pid()) + "_" + str(time.nowNs()))
+    _ = file.mkdirAll(tmpDir)
+    ctx = NoteServerContext(nb, tmpDir, AuthConfig("", ""))
+
+    # Running cyclic notebook returns 400 JSON instead of crashing
+    rAll = routeNoteContext(ctx, "POST", "/api/run", "", "{}")
+    assertEq(rAll.statusCode, 400)
+    assert(rAll.body.contains("circular dependency"))
+
+    rCell = routeNoteContext(ctx, "POST", "/api/cell/run", "", "{\"id\":\"a\",\"reactive\":true}")
+    assertEq(rCell.statusCode, 400)
+
+    # Interrupt endpoint succeeds and appends kernel_interrupt to SSE stream
+    rInt = routeNoteContext(ctx, "POST", "/api/kernel/interrupt", "", "{}")
+    assertEq(rInt.statusCode, 200)
+    assert(rInt.body.contains("\"interrupted\":true"))
+    sse = routeNoteContext(ctx, "GET", "/api/events?since=0", "", "")
+    assertEq(sse.statusCode, 200)
+    assert(sse.body.contains("kernel_interrupt"))
+
+    # Fix cycle by updating cell b, then re-run succeeds (200)
+    assertEq(routeNoteContext(ctx, "POST", "/api/cell/update", "", "{\"id\":\"b\",\"source\":\"b = 10\\nprint(b)\"}").statusCode, 200)
+    rFixed = routeNoteContext(ctx, "POST", "/api/run", "", "{\"force\":true}")
+    assertEq(rFixed.statusCode, 200)
+    assert(rFixed.body.contains("\"ok\":true"))
+
+    # Undo cell restore supports explicit id on /api/cell/add
+    assertEq(routeNoteContext(ctx, "POST", "/api/cell/delete", "", "{\"id\":\"a\"}").statusCode, 200)
+    rUndo = routeNoteContext(ctx, "POST", "/api/cell/add", "", "{\"id\":\"a\",\"kind\":\"code\",\"source\":\"a = b + 1\",\"index\":0}")
+    assertEq(rUndo.statusCode, 200)
+    assert(rUndo.body.contains("\"id\":\"a\""))
+
+    # Corrupted .upnb open: strict fails with 400, recover:true succeeds with 200
+    badPath = path.join(tmpDir, "damaged.upnb")
+    _ = file.writeAll(badPath, "{truncated corrupted json")
+    assertEq(routeNoteContext(ctx, "POST", "/api/notebook/open", "", "{\"path\":\"damaged.upnb\"}").statusCode, 400)
+    rRec = routeNoteContext(ctx, "POST", "/api/notebook/open", "", "{\"path\":\"damaged.upnb\",\"recover\":true}")
+    assertEq(rRec.statusCode, 200)
+    assert(rRec.body.contains("Recovered Notebook"))
+
+    _ = file.remove(badPath)
+    _ = file.remove(tmpDir)
+}
+
+test "server_recovery: WebUI HTML shell accessibility and zero-innerHTML/confirm JS security gate" {
+    nb = Notebook("Security Gate", "test")
+    ctx = NoteServerContext(nb, ".", AuthConfig("secret123", "tok_abc"))
+
+    # Unauthenticated API call returns 401; login recovers with session cookie
+    assertEq(routeNoteContext(ctx, "GET", "/api/notebook", "", "").statusCode, 401)
+    badLogin = routeNoteContext(ctx, "POST", "/api/login", "", "{\"password\":\"wrong\"}")
+    assertEq(badLogin.statusCode, 401)
+    okLogin = routeNoteContext(ctx, "POST", "/api/login", "", "{\"password\":\"secret123\"}")
+    assertEq(okLogin.statusCode, 200)
+    assertEq(routeNoteContext(ctx, "GET", "/api/notebook", "Authorization: Bearer tok_abc", "").statusCode, 200)
+
+    # HTML shell must include accessibility landmarks, custom confirm modal, shortcuts modal, toast region, and interrupt button
+    html = routeNoteContext(ctx, "GET", "/", "", "").body
+    assert(html.contains("class=\"skip-link\""))
+    assert(html.contains("id=\"confirmModal\""))
+    assert(html.contains("id=\"shortcutsModal\""))
+    assert(html.contains("id=\"toastRegion\""))
+    assert(html.contains("aria-live=\"polite\""))
+    assert(html.contains("id=\"interruptBtn\""))
+
+    # Compiled JS asset must contain zero raw innerHTML assignments or blocking window.confirm calls
+    js = routeNoteContext(ctx, "GET", "/assets/upnote-app.js", "", "").body
+    assert(!js.contains(".innerHTML"))
+    assert(!js.contains("window.confirm("))
+    assert(!js.contains("window.alert("))
+}

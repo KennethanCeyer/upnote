@@ -70,7 +70,10 @@ for (const { route, expectedNav } of requiredRoutes) {
   check(Boolean(brandMatch && brandMatch[1].includes("upnote")), `${route}: missing brand text in SiteHeader`);
   check(Boolean(brandMatch && brandMatch[1].includes("brand-mark")), `${route}: missing brand mark in SiteHeader`);
 
-  // Header must include Search, GitHub, and Theme switcher
+  // Header must include Skip-to-Content, Search, GitHub, and Theme switcher
+  check(html.includes('class="wu-skip-link'), `${route}: missing Skip-to-Content link`);
+  const mainIdMatches = html.match(/id="main-content"/g) || [];
+  check(mainIdMatches.length === 1, `${route}: expected exactly 1 #main-content landmark, found ${mainIdMatches.length}`);
   check(html.includes('class="search-trigger"'), `${route}: missing Cmd+K search trigger`);
   check(html.includes('aria-label="GitHub repository"'), `${route}: missing GitHub button in SiteHeader`);
   check(/Switch to (dark|light) theme/i.test(html), `${route}: missing ThemeSwitcher button in SiteHeader`);

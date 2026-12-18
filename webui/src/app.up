@@ -1,13 +1,6 @@
 # upnote Live Studio Client (authored in .up and compiled to JavaScript via uptrans)
-# Includes:
-# - Two-tier minimalist IDE chrome (editable title, menu bar, icon-only toolbar)
-# - Expandable workspace file explorer with inline folder and notebook creation
-# - Executable cells with monotonic execution indices [1], [2], [*] and elapsed duration
-# - First-class up.data, up.num, and up.plot visualizers
-# - Public 3rd-party Extension Host SDK (window.UpNote.extensions) supporting:
-#     1. Source code syntax highlighters (UpLight semantic tokens)
-#     2. Custom MIME output widget renderers
-#     3. UI contributions (menu, toolbar, cell actions, sidebar panels, status bar)
+# Zero raw HTML injection: all core UI is built via safe DOM APIs and all untrusted
+# HTML/SVG/extension outputs pass through a strict DOMParser allowlist sanitizer.
 
 let currentNotebook = null
 let currentProfile = null
@@ -15,7 +8,11 @@ let currentDag = null
 let activePath = ""
 let activeTab = "cells"
 let selectedCellId = ""
+let studioMode = "command"
 let runningCells = {}
+let runningStartMs = {}
+let elapsedTimerId = null
+let activeRunController = null
 let editingCells = {}
 let tableSortState = {}
 let expandedDirs = { "examples": true }
@@ -27,6 +24,10 @@ let lastEventSeq = 0
 let sseSource = null
 let widgetTimer = null
 let loadedExtAssets = {}
+let deletedCellStack = []
+let pendingDeleteKeyTime = 0
+let confirmCallback = null
+let lastFocusedBeforeModal = null
 
 # Extension host state
 let extRegistry = []
@@ -42,6 +43,38 @@ const UP_KEYWORDS = new Set([
 const UP_TYPES = new Set([
     "int", "float", "str", "bool", "List", "Map", "Set", "StrBuf", "Json",
     "Cell", "Notebook", "DagPlan", "WidgetSpec", "DataFrame", "Tensor", "Figure"
+])
+
+const SVG_NS = "http://www.w3.org/2000/svg"
+
+const SAFE_HTML_TAGS = new Set([
+    "div", "span", "p", "br", "hr", "h1", "h2", "h3", "h4", "h5", "h6",
+    "strong", "b", "em", "i", "u", "s", "code", "pre", "blockquote",
+    "ul", "ol", "li", "table", "thead", "tbody", "tfoot", "tr", "th", "td",
+    "a", "img", "audio", "video", "source", "button", "small", "sub", "sup",
+    "mark", "dl", "dt", "dd", "figure", "figcaption", "kbd"
+])
+
+const SAFE_SVG_TAGS = new Set([
+    "svg", "g", "path", "rect", "circle", "ellipse", "line", "polyline",
+    "polygon", "text", "tspan", "title", "desc", "defs", "lineargradient",
+    "radialgradient", "stop", "clippath", "pattern", "symbol", "use"
+])
+
+const SAFE_HTML_ATTRS = new Set([
+    "class", "id", "title", "role", "tabindex", "type", "alt", "width", "height",
+    "controls", "colspan", "rowspan", "scope", "target", "rel", "href", "src",
+    "style", "data-focus-cell", "aria-label", "aria-hidden", "aria-expanded"
+])
+
+const SAFE_SVG_ATTRS = new Set([
+    "class", "id", "viewbox", "width", "height", "x", "y", "x1", "y1", "x2", "y2",
+    "cx", "cy", "r", "rx", "ry", "d", "points", "fill", "fill-opacity", "fill-rule",
+    "stroke", "stroke-width", "stroke-opacity", "stroke-dasharray", "stroke-linecap",
+    "stroke-linejoin", "opacity", "transform", "text-anchor", "dominant-baseline",
+    "font-family", "font-size", "font-weight", "letter-spacing", "offset", "stop-color",
+    "stop-opacity", "gradientunits", "clip-path", "preserveaspectratio", "xmlns",
+    "role", "aria-label", "style"
 ])
 
 func arrMin(arr) {
@@ -98,6 +131,280 @@ func isIdentStart(ch) {
     return (ch >= "A" && ch <= "Z") || (ch >= "a" && ch <= "z") || ch === "_"
 }
 
+func prefersReducedMotion() {
+    return typeof window !== "undefined" && window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches
+}
+
+# ============================================================================
+# Safe DOM Construction & Strict XSS Sanitizer (Zero Raw HTML Injection)
+# ============================================================================
+
+func clearNode(node) {
+    if (!node) { return }
+    while (node.firstChild) {
+        node.removeChild(node.firstChild)
+    }
+}
+
+func appendChildren(parent, children) {
+    if (children == null) { return }
+    if (Array.isArray(children)) {
+        for (let i = 0; i < children.length; i++) {
+            appendChildren(parent, children[i])
+        }
+        return
+    }
+    if (children === false || children === true) { return }
+    if (typeof children === "string" || typeof children === "number") {
+        parent.appendChild(document.createTextNode(String(children)))
+    } else if (children instanceof Node) {
+        parent.appendChild(children)
+    }
+}
+
+func domEl(tag, attrs, children) {
+    const el = document.createElement(tag)
+    if (attrs) {
+        const keys = Object.keys(attrs)
+        for (let i = 0; i < keys.length; i++) {
+            const k = keys[i]
+            const v = attrs[k]
+            if (v == null || v === false) { continue }
+            if (k === "className") {
+                el.className = String(v)
+            } else if (k === "textContent") {
+                el.textContent = String(v)
+            } else if (k === "value") {
+                el.value = String(v)
+            } else if (k === "checked") {
+                el.checked = !!v
+            } else if (k === "selected") {
+                el.selected = !!v
+            } else if (k === "disabled") {
+                el.disabled = !!v
+            } else if (k === "style" && typeof v === "object") {
+                const sKeys = Object.keys(v)
+                for (let j = 0; j < sKeys.length; j++) {
+                    el.style[sKeys[j]] = v[sKeys[j]]
+                }
+            } else if (k.startsWith("on") && typeof v === "function") {
+                el.addEventListener(k.slice(2).toLowerCase(), v)
+            } else {
+                el.setAttribute(k, v === true ? "" : String(v))
+            }
+        }
+    }
+    appendChildren(el, children)
+    return el
+}
+
+func iconEl(cls) {
+    return domEl("i", { className: cls, "aria-hidden": "true" })
+}
+
+func svgEl(tag, attrs, children) {
+    const el = document.createElementNS(SVG_NS, tag)
+    if (attrs) {
+        const keys = Object.keys(attrs)
+        for (let i = 0; i < keys.length; i++) {
+            const k = keys[i]
+            const v = attrs[k]
+            if (v == null || v === false) { continue }
+            el.setAttribute(k, String(v))
+        }
+    }
+    appendChildren(el, children)
+    return el
+}
+
+func isSafeUrl(raw, isMedia) {
+    const s = String(raw || "").trim()
+    if (!s) { return false }
+    const low = s.toLowerCase().replace(/[\u0000-\u0020]+/g, "")
+    if (low.startsWith("javascript:") || low.startsWith("vbscript:") || low.startsWith("data:text/html") || low.startsWith("data:image/svg")) {
+        return false
+    }
+    if (low.startsWith("http://") || low.startsWith("https://") || low.startsWith("/") || low.startsWith("#")) {
+        return true
+    }
+    if (isMedia && (low.startsWith("data:image/png;") || low.startsWith("data:image/jpeg;") || low.startsWith("data:image/jpg;") || low.startsWith("data:image/gif;") || low.startsWith("data:image/webp;") || low.startsWith("data:audio/") || low.startsWith("data:video/"))) {
+        return true
+    }
+    if (isMedia && /^[a-zA-Z0-9_./-]+\.(png|jpg|jpeg|gif|webp|wav|ogg|mp3|mp4|webm)$/.test(s)) {
+        return true
+    }
+    return false
+}
+
+func sanitizeStyleValue(raw) {
+    const s = String(raw || "")
+    const low = s.toLowerCase()
+    if (low.includes("expression(") || low.includes("javascript:") || low.includes("vbscript:") || low.includes("@import") || low.includes("behavior:") || low.includes("url(")) {
+        return ""
+    }
+    return s.slice(0, 512)
+}
+
+func sanitizeDomNode(node, inSvg) {
+    if (!node) { return null }
+    if (node.nodeType === 3) {
+        return document.createTextNode(node.nodeValue || "")
+    }
+    if (node.nodeType !== 1) { return null }
+    const rawTag = String(node.tagName || "").toLowerCase()
+    const isSvgTag = rawTag === "svg" || (inSvg && SAFE_SVG_TAGS.has(rawTag))
+    if (!isSvgTag && !SAFE_HTML_TAGS.has(rawTag)) {
+        return null
+    }
+    const out = isSvgTag
+        ? document.createElementNS(SVG_NS, rawTag === "lineargradient" ? "linearGradient" : (rawTag === "radialgradient" ? "radialGradient" : (rawTag === "clippath" ? "clipPath" : rawTag)))
+        : document.createElement(rawTag)
+    const allowAttrs = isSvgTag ? SAFE_SVG_ATTRS : SAFE_HTML_ATTRS
+    const attrs = node.attributes || []
+    for (let i = 0; i < attrs.length; i++) {
+        const a = attrs[i]
+        const name = String(a.name || "")
+        const lowName = name.toLowerCase()
+        const val = String(a.value || "")
+        if (lowName.startsWith("on")) {
+            # Safe bridge for legacy extension outline buttons: never execute inline JS
+            const fm = val.match(/^window\.upnoteFocusCell\(['"]([A-Za-z0-9_-]+)['"]\)$/)
+            if (fm) { out.setAttribute("data-focus-cell", fm[1]) }
+            continue
+        }
+        if (lowName === "href" || lowName === "xlink:href") {
+            if (isSvgTag) {
+                if (val.startsWith("#")) { out.setAttribute("href", val) }
+            } else if (isSafeUrl(val, false)) {
+                out.setAttribute("href", val)
+                if (val.startsWith("http://") || val.startsWith("https://")) {
+                    out.setAttribute("rel", "noopener noreferrer")
+                }
+            }
+            continue
+        }
+        if (lowName === "src") {
+            if (isSafeUrl(val, true)) { out.setAttribute("src", val) }
+            continue
+        }
+        if (lowName === "style") {
+            const safeStyle = sanitizeStyleValue(val)
+            if (safeStyle) { out.setAttribute("style", safeStyle) }
+            continue
+        }
+        if (allowAttrs.has(lowName)) {
+            out.setAttribute(name, val)
+        }
+    }
+    const kids = node.childNodes || []
+    for (let i = 0; i < kids.length; i++) {
+        const cleanKid = sanitizeDomNode(kids[i], isSvgTag)
+        if (cleanKid) { out.appendChild(cleanKid) }
+    }
+    return out
+}
+
+func sanitizeHtmlToFragment(rawHtml) {
+    const frag = document.createDocumentFragment()
+    const raw = String(rawHtml || "").trim()
+    if (!raw) { return frag }
+    try {
+        const parser = new DOMParser()
+        if (raw.toLowerCase().startsWith("<svg")) {
+            const svgDoc = parser.parseFromString(raw, "image/svg+xml")
+            const root = svgDoc && svgDoc.documentElement
+            if (root && root.tagName.toLowerCase() === "svg") {
+                const cleanSvg = sanitizeDomNode(root, true)
+                if (cleanSvg) { frag.appendChild(cleanSvg) }
+                return frag
+            }
+        }
+        const doc = parser.parseFromString(raw, "text/html")
+        const body = doc && doc.body
+        if (body) {
+            const kids = body.childNodes || []
+            for (let i = 0; i < kids.length; i++) {
+                const clean = sanitizeDomNode(kids[i], false)
+                if (clean) { frag.appendChild(clean) }
+            }
+        }
+    } catch (e) {
+        frag.appendChild(domEl("pre", { className: "un-out-text" }, raw))
+    }
+    return frag
+}
+
+# ============================================================================
+# Status Bar, Non-Blocking Toasts, Custom Modals, & Resilient API Client
+# ============================================================================
+
+func setMode(nextMode) {
+    studioMode = nextMode === "edit" ? "edit" : "command"
+    const el = document.getElementById("sbMode")
+    if (el) {
+        el.textContent = studioMode === "edit" ? "EDIT" : "CMD"
+        el.className = studioMode === "edit" ? "sb-mode edit" : "sb-mode"
+    }
+}
+
+func syncInterruptButton() {
+    const btn = document.getElementById("interruptBtn")
+    const busy = Object.keys(runningCells).length > 0 || activeRunController != null
+    if (btn) {
+        btn.disabled = !busy
+        btn.className = busy ? "icon-btn icon-btn-danger" : "icon-btn"
+    }
+}
+
+func updateLiveElapsedTick() {
+    const ids = Object.keys(runningStartMs)
+    if (ids.length === 0) {
+        if (elapsedTimerId) {
+            clearInterval(elapsedTimerId)
+            elapsedTimerId = null
+        }
+        return
+    }
+    const now = Date.now()
+    for (let i = 0; i < ids.length; i++) {
+        const id = ids[i]
+        const span = document.querySelector(`[data-live-elapsed="${id}"]`)
+        if (span) {
+            const ms = Math.max(0, now - runningStartMs[id])
+            span.textContent = ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`
+        }
+    }
+}
+
+func markCellsRunning(ids) {
+    const now = Date.now()
+    for (let i = 0; i < ids.length; i++) {
+        runningCells[ids[i]] = true
+        runningStartMs[ids[i]] = now
+    }
+    if (!elapsedTimerId && Object.keys(runningStartMs).length > 0) {
+        elapsedTimerId = setInterval(updateLiveElapsedTick, 100)
+    }
+    syncInterruptButton()
+}
+
+func clearCellsRunning(ids) {
+    if (!ids) {
+        runningCells = {}
+        runningStartMs = {}
+    } else {
+        for (let i = 0; i < ids.length; i++) {
+            delete runningCells[ids[i]]
+            delete runningStartMs[ids[i]]
+        }
+    }
+    if (Object.keys(runningStartMs).length === 0 && elapsedTimerId) {
+        clearInterval(elapsedTimerId)
+        elapsedTimerId = null
+    }
+    syncInterruptButton()
+}
+
 func setStatus(msg, state) {
     const el = document.getElementById("statusMsg")
     if (el) { el.textContent = msg }
@@ -107,13 +414,108 @@ func setStatus(msg, state) {
     }
 }
 
+func showToast(message, opts) {
+    const region = document.getElementById("toastRegion")
+    if (!region) { return }
+    const cfg = opts || {}
+    const kind = cfg.kind || "info"
+    const iconCls = kind === "error"
+        ? "ri-error-warning-line"
+        : (kind === "success" ? "ri-check-line" : "ri-information-line")
+    const toast = domEl("div", {
+        className: `toast toast-${kind}`,
+        role: kind === "error" ? "alert" : "status"
+    })
+    toast.appendChild(iconEl(iconCls))
+    toast.appendChild(domEl("span", { className: "toast-msg" }, String(message || "")))
+    if (cfg.actionLabel && typeof cfg.onAction === "function") {
+        const actBtn = domEl("button", {
+            type: "button",
+            className: "toast-action",
+            onClick: () => {
+                if (toast.parentNode) { toast.parentNode.removeChild(toast) }
+                cfg.onAction()
+            }
+        }, cfg.actionLabel)
+        toast.appendChild(actBtn)
+    }
+    const closeBtn = domEl("button", {
+        type: "button",
+        className: "toast-close",
+        "aria-label": "Dismiss notification",
+        onClick: () => {
+            if (toast.parentNode) { toast.parentNode.removeChild(toast) }
+        }
+    }, iconEl("ri-close-line"))
+    toast.appendChild(closeBtn)
+    region.appendChild(toast)
+    while (region.children.length > 4) {
+        region.removeChild(region.firstChild)
+    }
+    const ttl = Number(cfg.durationMs || (cfg.actionLabel ? 7000 : 4200))
+    setTimeout(() => {
+        if (toast.parentNode) { toast.parentNode.removeChild(toast) }
+    }, ttl)
+}
+
+func openConfirmModal(opts) {
+    const modal = document.getElementById("confirmModal")
+    const titleEl = document.getElementById("confirmTitle")
+    const descEl = document.getElementById("confirmDesc")
+    const okBtn = document.getElementById("confirmOkBtn")
+    if (!modal || !okBtn) { return }
+    lastFocusedBeforeModal = document.activeElement
+    if (titleEl) { titleEl.textContent = opts.title || "Confirm Action" }
+    if (descEl) { descEl.textContent = opts.message || "" }
+    okBtn.textContent = opts.confirmLabel || "Confirm"
+    okBtn.className = opts.danger ? "btn btn-danger" : "btn btn-primary"
+    confirmCallback = typeof opts.onConfirm === "function" ? opts.onConfirm : null
+    modal.classList.add("open")
+    modal.setAttribute("aria-hidden", "false")
+    okBtn.focus()
+}
+
+window.upnoteCloseConfirm = (accepted) => {
+    const modal = document.getElementById("confirmModal")
+    const cb = confirmCallback
+    confirmCallback = null
+    if (modal) {
+        modal.classList.remove("open")
+        modal.setAttribute("aria-hidden", "true")
+    }
+    if (lastFocusedBeforeModal && typeof lastFocusedBeforeModal.focus === "function") {
+        lastFocusedBeforeModal.focus()
+        lastFocusedBeforeModal = null
+    }
+    if (accepted && cb) { cb() }
+}
+
+window.upnoteToggleShortcuts = (forceState) => {
+    closeAllMenus()
+    const modal = document.getElementById("shortcutsModal")
+    if (!modal) { return }
+    const shouldOpen = typeof forceState === "boolean" ? forceState : !modal.matches(".open")
+    if (shouldOpen) {
+        lastFocusedBeforeModal = document.activeElement
+        modal.classList.add("open")
+        modal.setAttribute("aria-hidden", "false")
+        const closeBtn = modal.querySelector("button")
+        if (closeBtn) { closeBtn.focus() }
+    } else {
+        modal.classList.remove("open")
+        modal.setAttribute("aria-hidden", "true")
+        if (lastFocusedBeforeModal && typeof lastFocusedBeforeModal.focus === "function") {
+            lastFocusedBeforeModal.focus()
+            lastFocusedBeforeModal = null
+        }
+    }
+}
+
 func appendEventLog(ev) {
     const logEl = document.getElementById("streamFeed")
     if (!logEl) { return }
     const line = `#${ev.seq} ${ev.kind}${ev.cellId ? " " + ev.cellId : ""} w${ev.wave}${ev.durationUs > 0 ? " " + fmtDuration(ev.durationUs) : ""}${ev.detail ? " " + ev.detail : ""}`
-    const row = document.createElement("div")
-    row.className = "stream-row"
-    row.textContent = line
+    const row = domEl("div", { className: "stream-row" }, line)
     logEl.appendChild(row)
     while (logEl.children.length > 40) {
         logEl.removeChild(logEl.firstChild)
@@ -126,10 +528,25 @@ async func api(url, opts) {
     const r = await fetch(url, init)
     if (r.status === 401) {
         const gate = document.getElementById("authGate")
-        if (gate) { gate.style.display = "grid" }
-        throw new Error("unauthorized")
+        if (gate) {
+            gate.style.display = "grid"
+            gate.setAttribute("aria-hidden", "false")
+            const pw = document.getElementById("pwInput")
+            if (pw) { pw.focus() }
+        }
+        throw new Error("Workspace locked: authentication required")
     }
-    return await r.json()
+    let data = null
+    try {
+        data = await r.json()
+    } catch (e) {
+        if (!r.ok) { throw new Error(`HTTP ${r.status}`) }
+        return {}
+    }
+    if (!r.ok) {
+        throw new Error((data && data.error) ? data.error : `Request failed (${r.status})`)
+    }
+    return data
 }
 
 func normalizeMediaSrc(mime, data) {
@@ -219,6 +636,7 @@ func registerExtension(def) {
         },
         setStatus(msg) {
             setStatus(msg, "ready")
+            showToast(msg, { kind: "info", durationMs: 2600 })
         },
         getNotebook() {
             return currentNotebook
@@ -306,33 +724,73 @@ func findMimeRenderer(mime) {
     return best
 }
 
-func highlightCodeLine(line, langId) {
+# ============================================================================
+# Extension Chrome & Safe Built-in Visualizers (Pure DOM)
+# ============================================================================
+
+func highlightCodeLineDom(line, langId) {
+    const frag = document.createDocumentFragment()
     const hl = findSyntaxHighlighter(langId)
-    if (!hl) { return escHtml(line) }
+    if (!hl) {
+        frag.appendChild(document.createTextNode(line || " "))
+        return frag
+    }
     try {
         const toks = hl.tokenizeLine(line) || []
-        return toks.map((t) => {
-            const txt = escHtml(t.text || "")
-            if (!t.token) { return txt }
-            return `<span class="tok-${escHtml(t.token)}">${txt}</span>`
-        }).join("")
+        if (toks.length === 0) {
+            frag.appendChild(document.createTextNode(" "))
+            return frag
+        }
+        for (let i = 0; i < toks.length; i++) {
+            const t = toks[i]
+            const txt = String(t.text || "")
+            if (!t.token) {
+                frag.appendChild(document.createTextNode(txt))
+            } else {
+                frag.appendChild(domEl("span", { className: `tok-${t.token}` }, txt))
+            }
+        }
+        return frag
     } catch (e) {
-        return escHtml(line)
+        frag.appendChild(document.createTextNode(line || " "))
+        return frag
     }
 }
 
-func renderCodeViewHtml(cellId, src, langId) {
+func renderCodeViewDom(cellId, src, langId) {
     const lines = String(src || "").split("\n")
-    const rows = lines.map((ln, idx) => `<div class="code-line"><span class="code-ln">${idx + 1}</span><span class="code-src">${highlightCodeLine(ln, langId) || " "}</span></div>`).join("")
-    return `<div class="code-view" onclick="window.upnoteStartEdit('${escHtml(cellId)}')" title="Click to edit code">${rows}</div>`
+    const wrap = domEl("div", {
+        className: "code-view",
+        role: "button",
+        tabindex: "0",
+        title: "Click or press Enter to edit code",
+        "aria-label": `Edit code cell ${cellId}`,
+        onClick: (ev) => { ev.stopPropagation(); window.upnoteStartEdit(cellId) },
+        onKeydown: (ev) => {
+            if (ev.key === "Enter" && !ev.shiftKey && !ev.ctrlKey && !ev.metaKey) {
+                ev.preventDefault()
+                window.upnoteStartEdit(cellId)
+            }
+        }
+    })
+    for (let idx = 0; idx < lines.length; idx++) {
+        const row = domEl("div", { className: "code-line" }, [
+            domEl("span", { className: "code-ln", "aria-hidden": "true" }, String(idx + 1)),
+            domEl("span", { className: "code-src" }, highlightCodeLineDom(lines[idx], langId))
+        ])
+        wrap.appendChild(row)
+    }
+    return wrap
 }
 
 func renderExtensionChrome() {
     const exts = getEnabledExtensions()
-    # 1. Extensions menu items
+
+    # 1. Extensions menu items (pure DOM)
     const menuSlot = document.getElementById("extMenuSlot")
     const menuSep = document.getElementById("extMenuSep")
     if (menuSlot) {
+        clearNode(menuSlot)
         const items = []
         for (let i = 0; i < exts.length; i++) {
             const mi = exts[i].menuItems || []
@@ -341,17 +799,27 @@ func renderExtensionChrome() {
             }
         }
         if (menuSep) { menuSep.style.display = items.length > 0 ? "block" : "none" }
-        menuSlot.innerHTML = items.map((it) => {
-            const icon = it.spec.icon || "ri-puzzle-line"
-            const sc = it.spec.shortcut ? `<kbd>${escHtml(it.spec.shortcut)}</kbd>` : ""
-            return `<button type="button" class="menu-item" onclick="window.upnoteRunExtMenu('${escHtml(it.extId)}', ${it.idx})"><i class="${escHtml(icon)}"></i><span>${escHtml(it.spec.label)}</span>${sc}</button>`
-        }).join("")
+        for (let i = 0; i < items.length; i++) {
+            const it = items[i]
+            const btn = domEl("button", {
+                type: "button",
+                className: "menu-item",
+                role: "menuitem",
+                onClick: () => window.upnoteRunExtMenu(it.extId, it.idx)
+            }, [
+                iconEl(it.spec.icon || "ri-puzzle-line"),
+                domEl("span", null, String(it.spec.label || "")),
+                it.spec.shortcut ? domEl("kbd", null, String(it.spec.shortcut)) : null
+            ])
+            menuSlot.appendChild(btn)
+        }
     }
 
-    # 2. Toolbar icon actions
+    # 2. Toolbar icon actions (pure DOM)
     const tbSlot = document.getElementById("extToolbarSlot")
     const tbSep = document.getElementById("extToolbarSep")
     if (tbSlot) {
+        clearNode(tbSlot)
         const acts = []
         for (let i = 0; i < exts.length; i++) {
             const ta = exts[i].toolbarActions || []
@@ -360,28 +828,49 @@ func renderExtensionChrome() {
             }
         }
         if (tbSep) { tbSep.style.display = acts.length > 0 ? "inline-block" : "none" }
-        tbSlot.innerHTML = acts.map((a) =>
-            `<button type="button" class="icon-btn" title="${escHtml(a.spec.title || a.spec.id)}" onclick="window.upnoteRunExtToolbar('${escHtml(a.extId)}', ${a.idx})"><i class="${escHtml(a.spec.icon || "ri-puzzle-line")}"></i></button>`
-        ).join("")
+        for (let i = 0; i < acts.length; i++) {
+            const a = acts[i]
+            const lbl = String(a.spec.title || a.spec.id)
+            tbSlot.appendChild(domEl("button", {
+                type: "button",
+                className: "icon-btn",
+                title: lbl,
+                "aria-label": lbl,
+                onClick: () => window.upnoteRunExtToolbar(a.extId, a.idx)
+            }, iconEl(a.spec.icon || "ri-puzzle-line")))
+        }
     }
 
-    # 3. Sidebar panels
+    # 3. Sidebar panels (pure DOM + strict sanitizer for third-party HTML)
     const sbSlot = document.getElementById("extSidebarPanels")
     if (sbSlot) {
-        const panels = []
+        clearNode(sbSlot)
         const helpers = getHostHelpers()
         for (let i = 0; i < exts.length; i++) {
             const sp = exts[i].sidebarPanels || []
             for (let j = 0; j < sp.length; j++) {
-                let body = ""
-                try { body = String(sp[j].render(currentNotebook, helpers) || "") } catch (e) {}
-                panels.push(`<div class="side-section"><div class="side-hdr"><span class="side-title"><i class="${escHtml(sp[j].icon || "ri-puzzle-line")}"></i> ${escHtml(sp[j].title || sp[j].id)}</span></div>${body}</div>`)
+                const sec = domEl("div", { className: "side-section" })
+                sec.appendChild(domEl("div", { className: "side-hdr" },
+                    domEl("span", { className: "side-title" }, [
+                        iconEl(sp[j].icon || "ri-puzzle-line"),
+                        " ",
+                        String(sp[j].title || sp[j].id)
+                    ])
+                ))
+                try {
+                    const rendered = sp[j].render(currentNotebook, helpers)
+                    if (rendered instanceof Node) {
+                        sec.appendChild(rendered)
+                    } else if (rendered) {
+                        sec.appendChild(sanitizeHtmlToFragment(String(rendered)))
+                    }
+                } catch (e) {}
+                sbSlot.appendChild(sec)
             }
         }
-        sbSlot.innerHTML = panels.join("")
     }
 
-    # 4. Status bar items
+    # 4. Status bar items (pure textContent)
     const stSlot = document.getElementById("extStatusBar")
     if (stSlot) {
         const parts = []
@@ -391,93 +880,150 @@ func renderExtensionChrome() {
             for (let j = 0; j < ss.length; j++) {
                 try {
                     const txt = String(ss[j].render(currentNotebook, helpers) || "")
-                    if (txt) { parts.push(escHtml(txt)) }
+                    if (txt) { parts.push(txt) }
                 } catch (e) {}
             }
         }
-        stSlot.innerHTML = parts.join(", ")
+        stSlot.textContent = parts.join(", ")
     }
 }
 
-# ============================================================================
-# Built-in Core Extensions (up language, up.data, up.num, up.plot, media)
-# ============================================================================
-
-func renderDataTableHtml(cellId, rawJson) {
+func renderDataTableDom(cellId, rawJson) {
     try {
         const obj = typeof rawJson === "string" ? JSON.parse(rawJson) : rawJson
         const cols = obj.columns || []
-        const rows = (obj.rows || []).slice()
+        const allRows = (obj.rows || []).slice()
         const sort = tableSortState[cellId] || { col: "", dir: 1, q: "" }
-        const query = String(sort.q || "").toLowerCase()
-        const filtered = query
-            ? rows.filter((r) => cols.some((c) => String(r[c.name] == null ? "" : r[c.name]).toLowerCase().includes(query)))
-            : rows
-        if (sort.col) {
-            filtered.sort((a, b) => {
-                const av = a[sort.col]
-                const bv = b[sort.col]
-                if (typeof av === "number" && typeof bv === "number") { return (av - bv) * sort.dir }
-                return String(av == null ? "" : av).localeCompare(String(bv == null ? "" : bv)) * sort.dir
-            })
-        }
+
         const numCols = {}
-        const colMax = {}
         for (let ci = 0; ci < cols.length; ci++) {
-            const c = cols[ci]
-            const dt = String(c.dtype || "").toLowerCase()
-            const isNum = dt === "f64" || dt === "f32" || dt === "i64" || dt === "i32" || dt === "float" || dt === "int" || dt === "number"
-            numCols[c.name] = isNum
-            if (isNum) {
-                let mx = 0.0001
-                for (let ri = 0; ri < filtered.length; ri++) {
-                    const v = Math.abs(Number(filtered[ri][c.name] || 0))
-                    if (v > mx) { mx = v }
+            const dt = String(cols[ci].dtype || "").toLowerCase()
+            numCols[cols[ci].name] = dt === "f64" || dt === "f32" || dt === "i64" || dt === "i32" || dt === "float" || dt === "int" || dt === "number"
+        }
+
+        const countSpan = domEl("span", null, "")
+        const theadRow = domEl("tr")
+        const tbody = domEl("tbody")
+
+        const rebuildRows = () => {
+            const st = tableSortState[cellId] || { col: "", dir: 1, q: "" }
+            const query = String(st.q || "").toLowerCase()
+            const filtered = query
+                ? allRows.filter((r) => cols.some((c) => String(r[c.name] == null ? "" : r[c.name]).toLowerCase().includes(query)))
+                : allRows.slice()
+            if (st.col) {
+                filtered.sort((a, b) => {
+                    const av = a[st.col]
+                    const bv = b[st.col]
+                    if (typeof av === "number" && typeof bv === "number") { return (av - bv) * st.dir }
+                    return String(av == null ? "" : av).localeCompare(String(bv == null ? "" : bv)) * st.dir
+                })
+            }
+            const colMax = {}
+            for (let ci = 0; ci < cols.length; ci++) {
+                const cn = cols[ci].name
+                if (numCols[cn]) {
+                    let mx = 0.0001
+                    for (let ri = 0; ri < filtered.length; ri++) {
+                        const v = Math.abs(Number(filtered[ri][cn] || 0))
+                        if (v > mx) { mx = v }
+                    }
+                    colMax[cn] = mx
                 }
-                colMax[c.name] = mx
+            }
+            countSpan.textContent = `${filtered.length} / ${allRows.length} rows x ${cols.length} cols`
+            clearNode(theadRow)
+            for (let ci = 0; ci < cols.length; ci++) {
+                const c = cols[ci]
+                const arrow = st.col === c.name ? (st.dir > 0 ? " ▲" : " ▼") : ""
+                const th = domEl("th", {
+                    className: numCols[c.name] ? "num" : "",
+                    style: { cursor: "pointer" },
+                    onClick: () => {
+                        const cur = tableSortState[cellId] || { col: "", dir: 1, q: "" }
+                        if (cur.col === c.name) { cur.dir = -cur.dir } else { cur.col = c.name; cur.dir = 1 }
+                        tableSortState[cellId] = cur
+                        rebuildRows()
+                    }
+                }, [
+                    String(c.name) + " ",
+                    domEl("span", { className: "un-dtype" }, `${c.dtype || ""}${arrow}`)
+                ])
+                theadRow.appendChild(th)
+            }
+            clearNode(tbody)
+            const lim = Math.min(filtered.length, 120)
+            for (let ri = 0; ri < lim; ri++) {
+                const r = filtered[ri]
+                const tr = domEl("tr")
+                for (let ci = 0; ci < cols.length; ci++) {
+                    const c = cols[ci]
+                    const val = r[c.name]
+                    if (numCols[c.name] && typeof val === "number") {
+                        const pct = Math.min(82, Math.max(4, Math.round((Math.abs(val) / colMax[c.name]) * 78)))
+                        const fmt = Number.isInteger(val) ? String(val) : val.toFixed(2)
+                        tr.appendChild(domEl("td", { className: "num num-bar-cell" }, [
+                            domEl("span", { className: "num-bar-fill", style: { width: `${pct}%` } }),
+                            domEl("span", { className: "num-bar-val" }, fmt)
+                        ]))
+                    } else {
+                        tr.appendChild(domEl("td", null, val == null ? "" : String(val)))
+                    }
+                }
+                tbody.appendChild(tr)
             }
         }
-        const ths = cols.map((c) => {
-            const arrow = sort.col === c.name ? (sort.dir > 0 ? " ▲" : " ▼") : ""
-            const cls = numCols[c.name] ? "num" : ""
-            return `<th class="${cls}" onclick="window.upnoteSortTable('${escHtml(cellId)}','${escHtml(c.name)}')" style="cursor:pointer">${escHtml(c.name)} <span class="un-dtype">${escHtml(c.dtype || "")}${arrow}</span></th>`
-        }).join("")
-        const trs = filtered.slice(0, 120).map((r) => {
-            const tds = cols.map((c) => {
-                const val = r[c.name]
-                if (numCols[c.name] && typeof val === "number") {
-                    const pct = Math.min(82, Math.max(4, Math.round((Math.abs(val) / colMax[c.name]) * 78)))
-                    const fmt = Number.isInteger(val) ? String(val) : val.toFixed(2)
-                    return `<td class="num num-bar-cell"><span class="num-bar-fill" style="width:${pct}%"></span><span class="num-bar-val">${escHtml(fmt)}</span></td>`
-                }
-                return `<td>${escHtml(val)}</td>`
-            }).join("")
-            return `<tr>${tds}</tr>`
-        }).join("")
-        return `<div class="un-tbl-box">
-            <div class="un-tbl-bar">
-                <input class="un-tbl-search" type="search" placeholder="Filter rows..." value="${escHtml(sort.q || "")}" oninput="window.upnoteFilterTable('${escHtml(cellId)}', this.value)" />
-                <div class="un-tbl-meta">
-                    <span>up.data</span>
-                    <span>${filtered.length} / ${rows.length} rows x ${cols.length} cols</span>
-                    <button type="button" class="icon-btn-sm" title="Download CSV" onclick="window.upnoteDownloadCsv('${escHtml(cellId)}')"><i class="ri-download-2-line"></i></button>
-                </div>
-            </div>
-            <div class="un-rich-table-wrap"><table class="un-rich-table"><thead><tr>${ths}</tr></thead><tbody>${trs}</tbody></table></div>
-        </div>`
+
+        const searchInput = domEl("input", {
+            className: "un-tbl-search",
+            type: "search",
+            placeholder: "Filter rows...",
+            "aria-label": `Filter table rows in ${cellId}`,
+            value: sort.q || "",
+            onInput: (ev) => {
+                const cur = tableSortState[cellId] || { col: "", dir: 1, q: "" }
+                cur.q = ev.target.value
+                tableSortState[cellId] = cur
+                rebuildRows()
+            }
+        })
+        rebuildRows()
+
+        return domEl("div", { className: "un-tbl-box" }, [
+            domEl("div", { className: "un-tbl-bar" }, [
+                searchInput,
+                domEl("div", { className: "un-tbl-meta" }, [
+                    domEl("span", null, "up.data"),
+                    countSpan,
+                    domEl("button", {
+                        type: "button",
+                        className: "icon-btn-sm",
+                        title: "Download CSV",
+                        "aria-label": "Download CSV",
+                        onClick: () => window.upnoteDownloadCsv(cellId)
+                    }, iconEl("ri-download-2-line"))
+                ])
+            ]),
+            domEl("div", { className: "un-rich-table-wrap" },
+                domEl("table", { className: "un-rich-table" }, [
+                    domEl("thead", null, theadRow),
+                    tbody
+                ])
+            )
+        ])
     } catch (e) {
-        return `<pre class="un-out-text">${escHtml(rawJson)}</pre>`
+        return domEl("pre", { className: "un-out-text" }, String(rawJson || ""))
     }
 }
 
-func renderNumTensorHtml(rawJson) {
+func renderNumTensorDom(rawJson) {
     try {
         const obj = typeof rawJson === "string" ? JSON.parse(rawJson) : rawJson
         const title = obj.title || "up.num Tensor"
         const dtype = obj.dtype || "f64"
         const shape = Array.isArray(obj.shape) ? `[${obj.shape.join(", ")}]` : ""
         const isDark = document.documentElement.dataset.theme === "dark"
-        let matrixHtml = ""
+        let matrixNode = null
         let flat = []
         if (Array.isArray(obj.values) && obj.values.length > 0) {
             if (Array.isArray(obj.values[0])) {
@@ -489,17 +1035,24 @@ func renderNumTensorHtml(rawJson) {
                 const mn = arrMin(flat)
                 const mx = arrMax(flat)
                 const span = mx - mn || 1
-                const cellsHtml = []
+                const grid = domEl("div", {
+                    className: "un-matrix-grid",
+                    style: { gridTemplateColumns: `repeat(${Math.min(colsCount, 10)}, minmax(44px, 1fr))` }
+                })
                 for (let r = 0; r < Math.min(rows.length, 10); r++) {
                     for (let c = 0; c < Math.min(colsCount, 10); c++) {
                         const v = Number(rows[r][c] || 0)
                         const norm = (v - mn) / span
                         const alpha = (0.04 + norm * 0.24).toFixed(3)
                         const bg = isDark ? `rgba(255,255,255,${alpha})` : `rgba(16,18,22,${alpha})`
-                        cellsHtml.push(`<div class="un-matrix-cell" style="background:${bg}" title="[${r}, ${c}] = ${v}">${v.toFixed(2)}</div>`)
+                        grid.appendChild(domEl("div", {
+                            className: "un-matrix-cell",
+                            style: { background: bg },
+                            title: `[${r}, ${c}] = ${v}`
+                        }, v.toFixed(2)))
                     }
                 }
-                matrixHtml = `<div class="un-matrix-wrap"><div class="un-matrix-grid" style="grid-template-columns:repeat(${Math.min(colsCount, 10)}, minmax(44px, 1fr))">${cellsHtml.join("")}</div></div>`
+                matrixNode = domEl("div", { className: "un-matrix-wrap" }, grid)
             } else {
                 flat = obj.values.map((v) => Number(v || 0))
                 const mn = arrMin(flat)
@@ -508,15 +1061,28 @@ func renderNumTensorHtml(rawJson) {
                 const w = 520
                 const h = 88
                 const bw = Math.max(4, Math.floor((w - 24) / Math.max(1, flat.length)) - 2)
-                const bars = flat.slice(0, 64).map((v, idx) => {
+                const svg = svgEl("svg", { viewBox: `0 0 ${w} ${h}`, width: String(w), height: String(h), role: "img", "aria-label": title }, [
+                    svgEl("line", { x1: "12", y1: String(h - 14), x2: String(w - 12), y2: String(h - 14), stroke: "var(--border-strong)", "stroke-width": "1" })
+                ])
+                const lim = Math.min(flat.length, 64)
+                for (let idx = 0; idx < lim; idx++) {
+                    const v = flat[idx]
                     const bh = Math.max(3, Math.round(((v - mn) / span) * 62))
                     const x = 12 + idx * (bw + 2)
-                    return `<rect x="${x}" y="${h - 14 - bh}" width="${bw}" height="${bh}" rx="2" fill="var(--fg)" opacity="${(0.35 + ((v - mn) / span) * 0.65).toFixed(2)}"><title>[${idx}] = ${v}</title></rect>`
-                }).join("")
-                matrixHtml = `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}"><line x1="12" y1="${h - 14}" x2="${w - 12}" y2="${h - 14}" stroke="var(--border-strong)" stroke-width="1"/>${bars}</svg>`
+                    svg.appendChild(svgEl("rect", {
+                        x: String(x),
+                        y: String(h - 14 - bh),
+                        width: String(bw),
+                        height: String(bh),
+                        rx: "2",
+                        fill: "var(--fg)",
+                        opacity: (0.35 + ((v - mn) / span) * 0.65).toFixed(2)
+                    }, svgEl("title", null, `[${idx}] = ${v}`)))
+                }
+                matrixNode = svg
             }
         }
-        let statsHtml = ""
+        let statsNode = null
         if (flat.length > 0) {
             const mn = arrMin(flat)
             const mx = arrMax(flat)
@@ -525,36 +1091,38 @@ func renderNumTensorHtml(rawJson) {
             for (let i = 0; i < flat.length; i++) { sum += flat[i]; sq += flat[i] * flat[i] }
             const mean = sum / flat.length
             const l2 = Math.sqrt(sq)
-            statsHtml = `<div class="un-tensor-stats">
-                <span>min <strong>${mn.toFixed(3)}</strong></span>
-                <span>max <strong>${mx.toFixed(3)}</strong></span>
-                <span>mean <strong>${mean.toFixed(3)}</strong></span>
-                <span>L2 <strong>${l2.toFixed(3)}</strong></span>
-                <span>elems <strong>${flat.length}</strong></span>
-            </div>`
+            statsNode = domEl("div", { className: "un-tensor-stats" }, [
+                domEl("span", null, ["min ", domEl("strong", null, mn.toFixed(3))]),
+                domEl("span", null, ["max ", domEl("strong", null, mx.toFixed(3))]),
+                domEl("span", null, ["mean ", domEl("strong", null, mean.toFixed(3))]),
+                domEl("span", null, ["L2 ", domEl("strong", null, l2.toFixed(3))]),
+                domEl("span", null, ["elems ", domEl("strong", null, String(flat.length))])
+            ])
         }
-        const svgHtml = obj.svg ? `<div class="un-rich-svg">${obj.svg}</div>` : ""
-        const sumHtml = obj.summary ? `<div class="un-eco-meta">${escHtml(obj.summary)}</div>` : ""
-        return `<div class="un-tensor-card">
-            <div class="un-tensor-hdr">
-                <span class="un-tensor-title">${escHtml(title)}</span>
-                <span class="un-tensor-shape">${escHtml(dtype)} ${escHtml(shape)}</span>
-            </div>
-            <div class="un-tensor-body">
-                ${statsHtml}
-                ${matrixHtml}
-                ${svgHtml}
-                ${sumHtml}
-            </div>
-        </div>`
+        const bodyKids = []
+        if (statsNode) { bodyKids.push(statsNode) }
+        if (matrixNode) { bodyKids.push(matrixNode) }
+        if (obj.svg) {
+            bodyKids.push(domEl("div", { className: "un-rich-svg" }, sanitizeHtmlToFragment(String(obj.svg))))
+        }
+        if (obj.summary) {
+            bodyKids.push(domEl("div", { className: "un-eco-meta" }, String(obj.summary)))
+        }
+        return domEl("div", { className: "un-tensor-card" }, [
+            domEl("div", { className: "un-tensor-hdr" }, [
+                domEl("span", { className: "un-tensor-title" }, String(title)),
+                domEl("span", { className: "un-tensor-shape" }, `${dtype} ${shape}`)
+            ]),
+            domEl("div", { className: "un-tensor-body" }, bodyKids)
+        ])
     } catch (e) {
-        return `<pre class="un-out-text">${escHtml(rawJson)}</pre>`
+        return domEl("pre", { className: "un-out-text" }, String(rawJson || ""))
     }
 }
 
-func renderDeclarativePlotSvg(obj) {
+func renderDeclarativePlotSvgDom(obj) {
     const series = Array.isArray(obj.series) ? obj.series : []
-    if (series.length === 0) { return "" }
+    if (series.length === 0) { return null }
     const w = 680
     const h = 230
     const padL = 52
@@ -564,63 +1132,89 @@ func renderDeclarativePlotSvg(obj) {
     const pw = w - padL - padR
     const ph = h - padT - padB
     let ys = []
-    let maxLen = 1
     for (let s = 0; s < series.length; s++) {
         const vals = series[s].values || series[s].y || []
-        if (vals.length > maxLen) { maxLen = vals.length }
         for (let i = 0; i < vals.length; i++) { ys.push(Number(vals[i] || 0)) }
     }
     const yMin = arrMin(ys)
     const yMax = arrMax(ys)
     const span = yMax - yMin || 1
-    const parts = [`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">`]
-    parts.push(`<line x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT + ph}" stroke="var(--fg)" stroke-width="1.2"/>`)
-    parts.push(`<line x1="${padL}" y1="${padT + ph}" x2="${padL + pw}" y2="${padT + ph}" stroke="var(--border-strong)" stroke-width="1"/>`)
+    const svg = svgEl("svg", {
+        xmlns: SVG_NS,
+        viewBox: `0 0 ${w} ${h}`,
+        width: String(w),
+        height: String(h),
+        role: "img",
+        "aria-label": String(obj.title || "up.plot figure")
+    }, [
+        svgEl("line", { x1: String(padL), y1: String(padT), x2: String(padL), y2: String(padT + ph), stroke: "var(--fg)", "stroke-width": "1.2" }),
+        svgEl("line", { x1: String(padL), y1: String(padT + ph), x2: String(padL + pw), y2: String(padT + ph), stroke: "var(--border-strong)", "stroke-width": "1" })
+    ])
     for (let g = 0; g <= 3; g++) {
         const gy = padT + (ph * g) / 3
         const gv = yMax - (span * g) / 3
-        parts.push(`<line x1="${padL}" y1="${gy.toFixed(1)}" x2="${padL + pw}" y2="${gy.toFixed(1)}" stroke="var(--border)" stroke-width="1"/>`)
-        parts.push(`<text x="${padL - 8}" y="${(gy + 4).toFixed(1)}" text-anchor="end" fill="var(--subtle)" font-family="Roboto Mono, monospace" font-size="10.5">${gv.toFixed(1)}</text>`)
+        svg.appendChild(svgEl("line", { x1: String(padL), y1: gy.toFixed(1), x2: String(padL + pw), y2: gy.toFixed(1), stroke: "var(--border)", "stroke-width": "1" }))
+        svg.appendChild(svgEl("text", {
+            x: String(padL - 8),
+            y: (gy + 4).toFixed(1),
+            "text-anchor": "end",
+            fill: "var(--subtle)",
+            "font-family": "Roboto Mono, monospace",
+            "font-size": "10.5"
+        }, gv.toFixed(1)))
     }
     for (let s = 0; s < series.length; s++) {
         const vals = series[s].values || series[s].y || []
-        const dash = s > 0 ? ` stroke-dasharray="5 3"` : ""
-        const stroke = s === 0 ? "var(--fg)" : "var(--muted)"
         const pts = vals.map((v, idx) => {
             const x = padL + (vals.length > 1 ? (idx / (vals.length - 1)) * pw : pw / 2)
             const y = padT + ph - ((Number(v || 0) - yMin) / span) * ph
             return `${x.toFixed(1)},${y.toFixed(1)}`
         }).join(" ")
-        parts.push(`<polyline fill="none" stroke="${stroke}" stroke-width="${s === 0 ? "2" : "1.5"}"${dash} points="${pts}"/>`)
+        svg.appendChild(svgEl("polyline", {
+            fill: "none",
+            stroke: s === 0 ? "var(--fg)" : "var(--muted)",
+            "stroke-width": s === 0 ? "2" : "1.5",
+            "stroke-dasharray": s > 0 ? "5 3" : null,
+            points: pts
+        }))
     }
-    parts.push("</svg>")
-    return parts.join("")
+    return svg
 }
 
-func renderPlotHtml(cellId, rawJson) {
+func renderPlotDom(cellId, rawJson) {
     try {
         const obj = typeof rawJson === "string" ? JSON.parse(rawJson) : rawJson
         const title = obj.title || "up.plot Figure"
-        const svg = obj.svg || renderDeclarativePlotSvg(obj)
-        if (!svg) { return `<pre class="un-out-text">${escHtml(rawJson)}</pre>` }
-        return `<div class="un-plot-card">
-            <div class="un-plot-hdr">
-                <span class="un-plot-title">${escHtml(title)}</span>
-                <div class="side-actions">
-                    <span class="un-dtype">up.plot</span>
-                    <button type="button" class="icon-btn-sm" title="Download SVG" onclick="window.upnoteDownloadSvg('${escHtml(cellId)}')"><i class="ri-download-2-line"></i></button>
-                </div>
-            </div>
-            <div class="un-plot-body">${svg}</div>
-        </div>`
+        const bodyContent = obj.svg
+            ? sanitizeHtmlToFragment(String(obj.svg))
+            : renderDeclarativePlotSvgDom(obj)
+        if (!bodyContent) {
+            return domEl("pre", { className: "un-out-text" }, String(rawJson || ""))
+        }
+        return domEl("div", { className: "un-plot-card" }, [
+            domEl("div", { className: "un-plot-hdr" }, [
+                domEl("span", { className: "un-plot-title" }, String(title)),
+                domEl("div", { className: "side-actions" }, [
+                    domEl("span", { className: "un-dtype" }, "up.plot"),
+                    domEl("button", {
+                        type: "button",
+                        className: "icon-btn-sm",
+                        title: "Download SVG",
+                        "aria-label": "Download SVG",
+                        onClick: () => window.upnoteDownloadSvg(cellId)
+                    }, iconEl("ri-download-2-line"))
+                ])
+            ]),
+            domEl("div", { className: "un-plot-body" }, bodyContent)
+        ])
     } catch (e) {
-        return `<pre class="un-out-text">${escHtml(rawJson)}</pre>`
+        return domEl("pre", { className: "un-out-text" }, String(rawJson || ""))
     }
 }
 
-func renderAudioWaveBars(amps) {
+func renderAudioWaveBars(arr) {
+    if (!Array.isArray(arr) || arr.length === 0) { return "▁▂▃▅▆▇▆▅▃▂▁▂▄▆█▆▄▂▁" }
     const glyphs = ["▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"]
-    const arr = Array.isArray(amps) && amps.length > 0 ? amps : [0.2, 0.5, 0.9, 0.7, 0.4, 0.8, 1.0, 0.6, 0.3, 0.7, 0.5, 0.2, 0.6, 0.8, 0.4, 0.2]
     let peak = 0.0001
     for (let i = 0; i < arr.length; i++) {
         const a = Math.abs(Number(arr[i] || 0))
@@ -766,7 +1360,7 @@ func registerBuiltinExtensions() {
                 mime: "application/vnd.up.table+json",
                 mimes: ["application/vnd.up.table+json", "application/vnd.up.data+json"],
                 priority: 20,
-                render(data, host) { return renderDataTableHtml(host.cellId || "c", data) }
+                render(data, host) { return renderDataTableDom(host.cellId || "c", data) }
             })
         }
     })
@@ -783,7 +1377,7 @@ func registerBuiltinExtensions() {
                 mime: "application/vnd.up.tensor+json",
                 mimes: ["application/vnd.up.tensor+json", "application/vnd.up.num+json"],
                 priority: 20,
-                render(data) { return renderNumTensorHtml(data) }
+                render(data) { return renderNumTensorDom(data) }
             })
         }
     })
@@ -799,17 +1393,17 @@ func registerBuiltinExtensions() {
             ctx.registerMimeRenderer({
                 mime: "application/vnd.up.plot+json",
                 priority: 20,
-                render(data, host) { return renderPlotHtml(host.cellId || "c", data) }
+                render(data, host) { return renderPlotDom(host.cellId || "c", data) }
             })
             ctx.registerMimeRenderer({
                 mime: "image/svg+xml",
                 priority: 15,
-                render(data) { return `<div class="un-rich-svg">${data}</div>` }
+                render(data) { return domEl("div", { className: "un-rich-svg" }, sanitizeHtmlToFragment(String(data || ""))) }
             })
         }
     })
 
-    # 6. Built-in Media & Ecosystem Cards (up.audio, up.image, up.ml, HTML, PNG/WAV/MP4)
+    # 6. Built-in Media & Ecosystem Cards (sanitized DOM, zero XSS)
     registerExtension({
         id: "upnote.vis-media",
         name: "up.audio / up.image / up.ml Media Renderers",
@@ -820,14 +1414,15 @@ func registerBuiltinExtensions() {
             ctx.registerMimeRenderer({
                 mime: "text/html",
                 priority: 15,
-                render(data) { return `<div class="un-rich-svg">${data}</div>` }
+                render(data) { return domEl("div", { className: "un-rich-svg" }, sanitizeHtmlToFragment(String(data || ""))) }
             })
             ctx.registerMimeRenderer({
                 mime: "image/*",
                 priority: 10,
                 render(data, host) {
                     const src = normalizeMediaSrc(host.mime, data)
-                    return `<div class="un-media-wrap"><img class="un-rich-img" src="${escHtml(src)}" alt="cell image output" /></div>`
+                    if (!isSafeUrl(src, true)) { return domEl("pre", { className: "un-out-text" }, "Blocked unsafe image URL") }
+                    return domEl("div", { className: "un-media-wrap" }, domEl("img", { className: "un-rich-img", src, alt: "cell image output" }))
                 }
             })
             ctx.registerMimeRenderer({
@@ -835,7 +1430,11 @@ func registerBuiltinExtensions() {
                 priority: 10,
                 render(data, host) {
                     const src = normalizeMediaSrc(host.mime, data)
-                    return `<div class="un-audio-wrap"><audio controls src="${escHtml(src)}"></audio><div class="un-wave-strip">${renderAudioWaveBars([])}</div></div>`
+                    if (!isSafeUrl(src, true)) { return domEl("pre", { className: "un-out-text" }, "Blocked unsafe audio URL") }
+                    return domEl("div", { className: "un-audio-wrap" }, [
+                        domEl("audio", { controls: true, src }),
+                        domEl("div", { className: "un-wave-strip" }, renderAudioWaveBars([]))
+                    ])
                 }
             })
             ctx.registerMimeRenderer({
@@ -843,7 +1442,8 @@ func registerBuiltinExtensions() {
                 priority: 10,
                 render(data, host) {
                     const src = normalizeMediaSrc(host.mime, data)
-                    return `<div class="un-media-wrap"><video controls class="un-rich-video" src="${escHtml(src)}"></video></div>`
+                    if (!isSafeUrl(src, true)) { return domEl("pre", { className: "un-out-text" }, "Blocked unsafe video URL") }
+                    return domEl("div", { className: "un-media-wrap" }, domEl("video", { controls: true, className: "un-rich-video", src }))
                 }
             })
             ctx.registerMimeRenderer({
@@ -853,14 +1453,17 @@ func registerBuiltinExtensions() {
                 render(data) {
                     try {
                         const obj = typeof data === "string" ? JSON.parse(data) : data
-                        const ttl = obj.title ? `<div class="un-eco-hdr">${escHtml(obj.title)}</div>` : ""
-                        const svg = obj.svg ? `<div class="un-rich-svg">${obj.svg}</div>` : ""
-                        const wave = obj.waveform ? `<div class="un-wave-strip">${renderAudioWaveBars(obj.waveform)}</div>` : ""
-                        const audio = obj.audioDataUrl ? `<audio controls src="${escHtml(obj.audioDataUrl)}" style="width:100%;margin-top:8px"></audio>` : ""
-                        const sum = obj.summary ? `<div class="un-eco-meta">${escHtml(obj.summary)}</div>` : ""
-                        return `<div class="un-eco-card">${ttl}${svg}${wave}${audio}${sum}</div>`
+                        const kids = []
+                        if (obj.title) { kids.push(domEl("div", { className: "un-eco-hdr" }, String(obj.title))) }
+                        if (obj.svg) { kids.push(domEl("div", { className: "un-rich-svg" }, sanitizeHtmlToFragment(String(obj.svg)))) }
+                        if (obj.waveform) { kids.push(domEl("div", { className: "un-wave-strip" }, renderAudioWaveBars(obj.waveform))) }
+                        if (obj.audioDataUrl && isSafeUrl(obj.audioDataUrl, true)) {
+                            kids.push(domEl("audio", { controls: true, src: String(obj.audioDataUrl), style: { width: "100%", marginTop: "8px" } }))
+                        }
+                        if (obj.summary) { kids.push(domEl("div", { className: "un-eco-meta" }, String(obj.summary))) }
+                        return domEl("div", { className: "un-eco-card" }, kids)
                     } catch (e) {
-                        return `<pre class="un-out-text">${escHtml(data)}</pre>`
+                        return domEl("pre", { className: "un-out-text" }, String(data || ""))
                     }
                 }
             })
@@ -915,122 +1518,219 @@ window.UpNote = {
 }
 
 # ============================================================================
-# Markdown, Output, Widget, and Cell Rendering
+# Safe Markdown, Output, Widget, and Cell Rendering (Pure DOM)
 # ============================================================================
 
-func renderInlineMd(raw) {
-    let s = escHtml(raw)
-    s = s.replace(/`([^`]+)`/g, "<code>$1</code>")
-    s = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
-    return s
+func appendInlineMdNodes(parent, raw) {
+    const s = String(raw || "")
+    const re = /`([^`]+)`|\*\*([^*]+)\*\*/g
+    let last = 0
+    let m = re.exec(s)
+    while (m) {
+        if (m.index > last) {
+            parent.appendChild(document.createTextNode(s.slice(last, m.index)))
+        }
+        if (m[1] != null) {
+            parent.appendChild(domEl("code", null, m[1]))
+        } else if (m[2] != null) {
+            parent.appendChild(domEl("strong", null, m[2]))
+        }
+        last = m.index + m[0].length
+        m = re.exec(s)
+    }
+    if (last < s.length) {
+        parent.appendChild(document.createTextNode(s.slice(last)))
+    }
 }
 
-func renderMarkdownViewHtml(cellId, src) {
+func renderMarkdownViewDom(cellId, src) {
     const lines = String(src || "").split("\n")
-    const out = []
+    const wrap = domEl("div", {
+        className: "md-view",
+        title: "Double-click to edit markdown",
+        onDblclick: () => window.upnoteStartEdit(cellId)
+    })
     for (let i = 0; i < lines.length; i++) {
         const ln = lines[i].trim()
         if (!ln) { continue }
+        let block = null
         if (ln.startsWith("### ")) {
-            out.push(`<h3>${renderInlineMd(ln.slice(4))}</h3>`)
+            block = domEl("h3")
+            appendInlineMdNodes(block, ln.slice(4))
         } else if (ln.startsWith("## ")) {
-            out.push(`<h2>${renderInlineMd(ln.slice(3))}</h2>`)
+            block = domEl("h2")
+            appendInlineMdNodes(block, ln.slice(3))
         } else if (ln.startsWith("# ")) {
-            out.push(`<h1>${renderInlineMd(ln.slice(2))}</h1>`)
+            block = domEl("h1")
+            appendInlineMdNodes(block, ln.slice(2))
         } else {
-            out.push(`<p>${renderInlineMd(ln)}</p>`)
+            block = domEl("p")
+            appendInlineMdNodes(block, ln)
         }
+        wrap.appendChild(block)
     }
-    return `<div class="md-view" ondblclick="window.upnoteStartEdit('${escHtml(cellId)}')">${out.join("")}</div>`
+    return wrap
 }
 
-func renderOutputHtml(cellId, o) {
+func renderOutputDom(cellId, o) {
     const m = o.mime || "text/plain"
     const d = o.data || ""
     const renderer = findMimeRenderer(m)
     if (renderer) {
         try {
             const host = Object.assign({ cellId, mime: m }, getHostHelpers())
-            return String(renderer.render(d, host) || "")
+            const res = renderer.render(d, host)
+            if (res instanceof Node) { return res }
+            if (typeof res === "string" && res.length > 0) {
+                return sanitizeHtmlToFragment(res)
+            }
         } catch (e) {}
     }
-    return `<pre class="un-out-text">${escHtml(d)}</pre>`
+    return domEl("pre", { className: "un-out-text" }, String(d))
 }
 
-func renderWidgetHtml(c) {
+func renderWidgetDom(c) {
     const w = c.widget
-    if (!w) { return "" }
-    const vn = escHtml(w.varName)
-    const lbl = escHtml(w.label || w.varName)
-    const val = escHtml(w.value)
+    if (!w) { return null }
+    const vn = String(w.varName || "")
+    const lbl = String(w.label || vn)
+    const val = String(w.value == null ? "" : w.value)
+    const labelNode = domEl("label", { className: "un-widget-label" }, [
+        lbl + " ",
+        domEl("code", null, w.kind === "range" ? `${vn}_min..${vn}_max` : vn)
+    ])
+    const ctrl = domEl("div", { className: "un-widget-ctrl" })
     if (w.kind === "slider" || w.kind === "number") {
-        return `<div class="un-widget">
-            <label class="un-widget-label">${lbl} <code>${vn}</code></label>
-            <div class="un-widget-ctrl">
-                <input type="range" min="${w.min}" max="${w.max}" step="${w.step || 0.1}" value="${val}" oninput="window.upnoteWidgetInput('${vn}', this.value, this.nextElementSibling)" />
-                <span class="un-wval">${val}</span>
-            </div>
-        </div>`
+        const valSpan = domEl("span", { className: "un-wval" }, val)
+        ctrl.appendChild(domEl("input", {
+            type: "range",
+            min: String(w.min),
+            max: String(w.max),
+            step: String(w.step || 0.1),
+            value: val,
+            "aria-label": lbl,
+            onInput: (ev) => window.upnoteWidgetInput(vn, ev.target.value, valSpan)
+        }))
+        ctrl.appendChild(valSpan)
+    } else if (w.kind === "range") {
+        const parts = val.split("..")
+        const loVal = parts[0] || String(w.min)
+        const hiVal = parts[1] || String(w.max)
+        const loIn = domEl("input", { type: "number", className: "un-num-in", value: loVal, step: String(w.step || 1), "aria-label": `${lbl} minimum` })
+        const hiIn = domEl("input", { type: "number", className: "un-num-in", value: hiVal, step: String(w.step || 1), "aria-label": `${lbl} maximum` })
+        loIn.addEventListener("change", () => window.upnoteRangeUpdate(vn, loIn.value, hiIn.value))
+        hiIn.addEventListener("change", () => window.upnoteRangeUpdate(vn, loIn.value, hiIn.value))
+        ctrl.appendChild(loIn)
+        ctrl.appendChild(domEl("span", { className: "un-dtype" }, "to"))
+        ctrl.appendChild(hiIn)
+        ctrl.appendChild(domEl("span", { className: "un-wval" }, val))
+    } else if (w.kind === "select" || w.kind === "tabs") {
+        const sel = domEl("select", {
+            className: "un-select",
+            "aria-label": lbl,
+            onChange: (ev) => window.upnoteSetWidget(vn, ev.target.value)
+        })
+        const opts = w.options || []
+        for (let i = 0; i < opts.length; i++) {
+            sel.appendChild(domEl("option", { value: String(opts[i]), selected: opts[i] === w.value }, String(opts[i])))
+        }
+        ctrl.appendChild(sel)
+    } else if (w.kind === "checkbox" || w.kind === "toggle") {
+        ctrl.appendChild(domEl("input", {
+            type: "checkbox",
+            checked: val.toLowerCase() === "true",
+            "aria-label": lbl,
+            onChange: (ev) => window.upnoteSetWidget(vn, ev.target.checked ? "true" : "false")
+        }))
+        ctrl.appendChild(domEl("span", { className: "un-wval" }, val))
+    } else if (w.kind === "button") {
+        ctrl.appendChild(domEl("button", {
+            type: "button",
+            className: "btn btn-primary",
+            onClick: () => window.upnoteSetWidget(vn, "click")
+        }, `${lbl} (${val || "0"})`))
+    } else {
+        ctrl.appendChild(domEl("input", {
+            type: "text",
+            className: "un-txt-in",
+            value: val,
+            "aria-label": lbl,
+            onChange: (ev) => window.upnoteSetWidget(vn, ev.target.value)
+        }))
     }
-    if (w.kind === "range") {
-        const parts = String(w.value || "").split("..")
-        const lo = parts[0] || String(w.min)
-        const hi = parts[1] || String(w.max)
-        return `<div class="un-widget">
-            <label class="un-widget-label">${lbl} <code>${vn}_min..${vn}_max</code></label>
-            <div class="un-widget-ctrl">
-                <input type="number" class="un-num-in" value="${escHtml(lo)}" step="${w.step || 1}" onchange="window.upnoteRangeUpdate('${vn}', this.value, this.nextElementSibling.nextElementSibling.value)" />
-                <span class="un-dtype">to</span>
-                <input type="number" class="un-num-in" value="${escHtml(hi)}" step="${w.step || 1}" onchange="window.upnoteRangeUpdate('${vn}', this.previousElementSibling.previousElementSibling.value, this.value)" />
-                <span class="un-wval">${val}</span>
-            </div>
-        </div>`
-    }
-    if (w.kind === "select" || w.kind === "tabs") {
-        const opts = (w.options || []).map((opt) => `<option value="${escHtml(opt)}"${opt === w.value ? " selected" : ""}>${escHtml(opt)}</option>`).join("")
-        return `<div class="un-widget">
-            <label class="un-widget-label">${lbl} <code>${vn}</code></label>
-            <div class="un-widget-ctrl">
-                <select class="un-select" onchange="window.upnoteSetWidget('${vn}', this.value)">${opts}</select>
-            </div>
-        </div>`
-    }
-    if (w.kind === "checkbox" || w.kind === "toggle") {
-        const checked = String(w.value).toLowerCase() === "true" ? " checked" : ""
-        return `<div class="un-widget">
-            <label class="un-widget-label">${lbl} <code>${vn}</code></label>
-            <div class="un-widget-ctrl">
-                <input type="checkbox"${checked} onchange="window.upnoteSetWidget('${vn}', this.checked ? 'true' : 'false')" />
-                <span class="un-wval">${val}</span>
-            </div>
-        </div>`
-    }
-    if (w.kind === "button") {
-        return `<div class="un-widget">
-            <label class="un-widget-label">${lbl} <code>${vn}</code></label>
-            <div class="un-widget-ctrl">
-                <button type="button" class="btn btn-primary" onclick="window.upnoteSetWidget('${vn}', 'click')">${lbl} (${val || "0"})</button>
-            </div>
-        </div>`
-    }
-    return `<div class="un-widget">
-        <label class="un-widget-label">${lbl} <code>${vn}</code></label>
-        <div class="un-widget-ctrl">
-            <input type="text" class="un-txt-in" value="${val}" onchange="window.upnoteSetWidget('${vn}', this.value)" />
-        </div>
-    </div>`
+    return domEl("div", { className: "un-widget" }, [labelNode, ctrl])
 }
 
-func renderExtCellActions(cell) {
-    const exts = getEnabledExtensions()
-    const btns = []
-    for (let i = 0; i < exts.length; i++) {
-        const ca = exts[i].cellActions || []
-        for (let j = 0; j < ca.length; j++) {
-            btns.push(`<button type="button" class="icon-btn-sm" title="${escHtml(ca[j].title || ca[j].id)}" onclick="window.upnoteRunExtCellAction('${escHtml(exts[i].id)}', ${j}, '${escHtml(cell.id)}')"><i class="${escHtml(ca[j].icon || "ri-puzzle-line")}"></i></button>`)
+func getDagNeighbors(cellId) {
+    const upSet = new Set()
+    const downSet = new Set()
+    if (!currentDag || !Array.isArray(currentDag.nodes) || !cellId) {
+        return { upstream: upSet, downstream: downSet }
+    }
+    const nodes = currentDag.nodes
+    for (let i = 0; i < nodes.length; i++) {
+        const n = nodes[i]
+        if (n.id === cellId && Array.isArray(n.deps)) {
+            for (let j = 0; j < n.deps.length; j++) { upSet.add(n.deps[j]) }
+        }
+        if (Array.isArray(n.deps) && n.deps.includes(cellId)) {
+            downSet.add(n.id)
         }
     }
-    return btns.join("")
+    return { upstream: upSet, downstream: downSet }
+}
+
+func syncDagHighlightClasses() {
+    const nb = getDagNeighbors(selectedCellId)
+    const cards = document.querySelectorAll(".cell[data-id]")
+    cards.forEach((card) => {
+        const cid = card.getAttribute("data-id")
+        card.classList.toggle("selected", cid === selectedCellId)
+        card.classList.toggle("dag-upstream", nb.upstream.has(cid))
+        card.classList.toggle("dag-downstream", nb.downstream.has(cid))
+    })
+}
+
+func renderExtCellActionsDom(cell) {
+    const frag = document.createDocumentFragment()
+    const exts = getEnabledExtensions()
+    for (let i = 0; i < exts.length; i++) {
+        const extId = exts[i].id
+        const ca = exts[i].cellActions || []
+        for (let j = 0; j < ca.length; j++) {
+            const spec = ca[j]
+            const idx = j
+            const lbl = String(spec.title || spec.id)
+            frag.appendChild(domEl("button", {
+                type: "button",
+                className: "icon-btn-sm",
+                title: lbl,
+                "aria-label": lbl,
+                onClick: (ev) => { ev.stopPropagation(); window.upnoteRunExtCellAction(extId, idx, cell.id) }
+            }, iconEl(spec.icon || "ri-puzzle-line")))
+        }
+    }
+    return frag
+}
+
+func renderEmptyStateDom() {
+    return domEl("div", { className: "empty-state", role: "region", "aria-label": "Empty notebook onboarding" }, [
+        domEl("div", { className: "empty-state-icon" }, iconEl("ri-booklet-line")),
+        domEl("h2", { className: "empty-state-title" }, "Start your reactive notebook"),
+        domEl("p", { className: "empty-state-desc" }, "Add native up code cells, markdown notes, or interactive slider controls. Cells automatically link by symbol dependencies and execute in parallel DAG waves."),
+        domEl("div", { className: "empty-state-actions" }, [
+            domEl("button", { type: "button", className: "btn btn-primary", onClick: () => window.upnoteAddCell("code") }, [iconEl("ri-code-s-slash-line"), " Add Code Cell"]),
+            domEl("button", { type: "button", className: "btn", onClick: () => window.upnoteAddCell("markdown") }, [iconEl("ri-markdown-line"), " Add Markdown"]),
+            domEl("button", { type: "button", className: "btn", onClick: () => window.upnoteAddCell("control") }, [iconEl("ri-equalizer-line"), " Add Control"]),
+            domEl("button", { type: "button", className: "btn", onClick: () => window.upnoteLoadStarter() }, [iconEl("ri-sparkling-line"), " Load Starter Example"])
+        ]),
+        domEl("div", { className: "empty-state-hints" }, [
+            domEl("span", null, [domEl("kbd", null, "B"), " add cell"]),
+            domEl("span", null, [domEl("kbd", null, "Shift+Enter"), " run & advance"]),
+            domEl("span", null, [domEl("kbd", null, "D D"), " delete with Undo"]),
+            domEl("span", null, [domEl("kbd", null, "?"), " shortcuts"])
+        ])
+    ])
 }
 
 func renderCells() {
@@ -1048,101 +1748,196 @@ func renderCells() {
     if (!selectedCellId && cells.length > 0) {
         const firstCode = cells.find((c) => c.kind === "code")
         selectedCellId = firstCode ? firstCode.id : cells[0].id
+    } else if (selectedCellId && !cells.some((c) => c.id === selectedCellId)) {
+        selectedCellId = cells.length > 0 ? cells[0].id : ""
     }
     const langs = getAvailableLanguages()
+    const dagNb = getDagNeighbors(selectedCellId)
 
-    const html = cells.map((c, idx) => {
+    clearNode(el)
+
+    if (cells.length === 0) {
+        el.appendChild(renderEmptyStateDom())
+    }
+
+    for (let idx = 0; idx < cells.length; idx++) {
+        const c = cells[idx]
         const isEditing = !!editingCells[c.id]
         const isSelected = selectedCellId === c.id
         const isRunning = !!runningCells[c.id]
         const cellLang = c.language || "up"
+        const isUpDep = dagNb.upstream.has(c.id)
+        const isDownDep = dagNb.downstream.has(c.id)
 
         if (c.kind === "markdown" && !isEditing) {
-            return `<article class="cell cell-markdown${isSelected ? " selected" : ""}" data-id="${escHtml(c.id)}" onclick="window.upnoteSelectCell('${escHtml(c.id)}')">
-                <div class="cell-meta-bar" style="margin-bottom:4px">
-                    <div class="cell-meta-left"><span class="un-dtype">markdown</span></div>
-                    <div class="cell-actions">
-                        <button type="button" class="icon-btn-sm" title="Edit Markdown" onclick="event.stopPropagation();window.upnoteStartEdit('${escHtml(c.id)}')"><i class="ri-edit-line"></i></button>
-                        <button type="button" class="icon-btn-sm" title="Move Up" ${idx === 0 ? "disabled" : ""} onclick="event.stopPropagation();window.upnoteMoveCell('${escHtml(c.id)}', ${idx - 1})"><i class="ri-arrow-up-line"></i></button>
-                        <button type="button" class="icon-btn-sm" title="Move Down" ${idx === cells.length - 1 ? "disabled" : ""} onclick="event.stopPropagation();window.upnoteMoveCell('${escHtml(c.id)}', ${idx + 1})"><i class="ri-arrow-down-line"></i></button>
-                        <button type="button" class="icon-btn-sm" title="Delete Cell" onclick="event.stopPropagation();window.upnoteDeleteCell('${escHtml(c.id)}')"><i class="ri-delete-bin-6-line"></i></button>
-                    </div>
-                </div>
-                ${renderMarkdownViewHtml(c.id, c.source)}
-            </article>`
+            const mdCard = domEl("article", {
+                className: `cell cell-markdown${isSelected ? " selected" : ""}`,
+                "data-id": c.id,
+                onClick: () => window.upnoteSelectCell(c.id)
+            }, [
+                domEl("div", { className: "cell-meta-bar", style: { marginBottom: "4px" } }, [
+                    domEl("div", { className: "cell-meta-left" }, domEl("span", { className: "un-dtype" }, "markdown")),
+                    domEl("div", { className: "cell-actions" }, [
+                        domEl("button", { type: "button", className: "icon-btn-sm", title: "Edit Markdown", "aria-label": "Edit Markdown", onClick: (ev) => { ev.stopPropagation(); window.upnoteStartEdit(c.id) } }, iconEl("ri-edit-line")),
+                        domEl("button", { type: "button", className: "icon-btn-sm", title: "Move Up", "aria-label": "Move cell up", disabled: idx === 0, onClick: (ev) => { ev.stopPropagation(); window.upnoteMoveCell(c.id, idx - 1) } }, iconEl("ri-arrow-up-line")),
+                        domEl("button", { type: "button", className: "icon-btn-sm", title: "Move Down", "aria-label": "Move cell down", disabled: idx === cells.length - 1, onClick: (ev) => { ev.stopPropagation(); window.upnoteMoveCell(c.id, idx + 1) } }, iconEl("ri-arrow-down-line")),
+                        domEl("button", { type: "button", className: "icon-btn-sm", title: "Delete Cell (DD)", "aria-label": "Delete cell", onClick: (ev) => { ev.stopPropagation(); window.upnoteDeleteCell(c.id) } }, iconEl("ri-delete-bin-6-line"))
+                    ])
+                ]),
+                renderMarkdownViewDom(c.id, c.source)
+            ])
+            el.appendChild(mdCard)
+            continue
         }
 
         const execIdxText = isRunning
             ? "[*]"
-            : (c.status === "error" ? "[!]" : (c.execCount > 0 ? `[${c.execCount}]` : "[ ]"))
-        const idxCls = c.status === "error" ? "gutter-idx err" : (c.execCount > 0 ? "gutter-idx done" : "gutter-idx")
-        const runIcon = isRunning ? "ri-loader-4-line" : "ri-play-fill"
+            : (c.status === "error" || c.status === "timeout" || c.status === "cancelled" ? "[!]" : (c.execCount > 0 ? `[${c.execCount}]` : "[ ]"))
+        const idxCls = (c.status === "error" || c.status === "timeout" || c.status === "cancelled")
+            ? "gutter-idx err"
+            : (c.execCount > 0 ? "gutter-idx done" : "gutter-idx")
 
-        let execStatusHtml = ""
+        const execMeta = domEl("div", { className: "cell-exec-meta" })
         if (isRunning) {
-            execStatusHtml = `<span class="exec-ok">running...</span>`
+            const elapsedMs = runningStartMs[c.id] ? Math.max(0, Date.now() - runningStartMs[c.id]) : 0
+            execMeta.appendChild(domEl("span", { className: "exec-running" }, [
+                iconEl("ri-loader-4-line spin"),
+                " running ",
+                domEl("span", { className: "live-elapsed", "data-live-elapsed": c.id }, `${elapsedMs} ms`)
+            ]))
+            execMeta.appendChild(domEl("button", {
+                type: "button",
+                className: "exec-stop-chip",
+                title: "Interrupt cell execution",
+                "aria-label": `Interrupt cell ${c.id}`,
+                onClick: (ev) => { ev.stopPropagation(); window.upnoteInterruptKernel() }
+            }, [iconEl("ri-stop-fill"), " Stop"]))
+        } else if (c.status === "timeout") {
+            execMeta.appendChild(domEl("span", { className: "exec-err" }, "timeout"))
+            execMeta.appendChild(domEl("span", { className: "exec-time" }, fmtDuration(c.wallUs)))
+        } else if (c.status === "cancelled") {
+            execMeta.appendChild(domEl("span", { className: "exec-err" }, "cancelled"))
         } else if (c.status === "error") {
-            execStatusHtml = `<span class="exec-err">error</span><span class="exec-time">${fmtDuration(c.wallUs)}</span>`
+            execMeta.appendChild(domEl("span", { className: "exec-err" }, "error"))
+            execMeta.appendChild(domEl("span", { className: "exec-time" }, fmtDuration(c.wallUs)))
         } else if (c.status === "ok") {
-            const cacheStr = c.cacheHit ? "<span>cached</span>" : ""
-            const durStr = c.wallUs > 0 ? `<span class="exec-time">${fmtDuration(c.wallUs)}</span>` : `<span class="exec-time">&lt;1 ms</span>`
-            execStatusHtml = `<span class="exec-ok"><i class="ri-check-line"></i></span>${durStr}${cacheStr}<span>w${c.waveIndex || 0}</span>`
+            execMeta.appendChild(domEl("span", { className: "exec-ok", "aria-label": "Succeeded" }, iconEl("ri-check-line")))
+            execMeta.appendChild(domEl("span", { className: "exec-time" }, c.wallUs > 0 ? fmtDuration(c.wallUs) : "<1 ms"))
+            if (c.cacheHit) { execMeta.appendChild(domEl("span", null, "cached")) }
+            execMeta.appendChild(domEl("span", null, `w${c.waveIndex || 0}`))
         } else {
-            execStatusHtml = `<span>idle</span>`
+            execMeta.appendChild(domEl("span", null, "idle"))
         }
 
-        const langOptions = langs.map((lg) => `<option value="${escHtml(lg)}"${lg === cellLang ? " selected" : ""}>${escHtml(lg)}</option>`).join("")
-        const langSelect = c.kind === "code"
-            ? `<select class="cell-lang-select" title="Cell syntax language" onchange="window.upnoteChangeCellLang('${escHtml(c.id)}', this.value)" onclick="event.stopPropagation()">${langOptions}</select>`
-            : `<span class="un-dtype">${escHtml(c.kind)}</span>`
+        if (isUpDep) {
+            execMeta.appendChild(domEl("span", { className: "dag-rel-tag dag-rel-up", title: "Upstream dependency of selected cell" }, "upstream"))
+        } else if (isDownDep) {
+            execMeta.appendChild(domEl("span", { className: "dag-rel-tag dag-rel-down", title: "Reactive downstream dependent of selected cell" }, "reactive"))
+        }
 
-        let bodyHtml = ""
+        let langNode = null
+        if (c.kind === "code") {
+            const sel = domEl("select", {
+                className: "cell-lang-select",
+                title: "Cell syntax language",
+                "aria-label": `Syntax language for cell ${c.id}`,
+                onClick: (ev) => ev.stopPropagation(),
+                onChange: (ev) => window.upnoteChangeCellLang(c.id, ev.target.value)
+            })
+            for (let li = 0; li < langs.length; li++) {
+                sel.appendChild(domEl("option", { value: langs[li], selected: langs[li] === cellLang }, langs[li]))
+            }
+            langNode = sel
+        } else {
+            langNode = domEl("span", { className: "un-dtype" }, String(c.kind))
+        }
+
+        let bodyNode = null
         if (c.kind === "control" && c.widget) {
-            bodyHtml = renderWidgetHtml(c)
+            bodyNode = renderWidgetDom(c)
         } else if (c.kind === "code" && !isEditing) {
-            bodyHtml = renderCodeViewHtml(c.id, c.source, cellLang)
+            bodyNode = renderCodeViewDom(c.id, c.source, cellLang)
         } else {
-            bodyHtml = `<textarea class="cell-editor" data-cell="${escHtml(c.id)}" onkeydown="window.upnoteEditorKey(event, '${escHtml(c.id)}', this)" onblur="window.upnoteFinishEdit('${escHtml(c.id)}', this.value)">${escHtml(c.source || "")}</textarea>`
+            bodyNode = domEl("textarea", {
+                className: "cell-editor",
+                "data-cell": c.id,
+                "aria-label": `Source editor for ${c.kind} cell ${c.id}`,
+                value: c.source || "",
+                onFocus: () => setMode("edit"),
+                onKeydown: (ev) => window.upnoteEditorKey(ev, c.id, ev.target),
+                onBlur: (ev) => window.upnoteFinishEdit(c.id, ev.target.value)
+            })
         }
 
-        const outs = (c.outputs || []).map((o) => renderOutputHtml(c.id, o)).join("")
-        const outBlock = outs ? `<div class="cell-outs">${outs}</div>` : ""
-        const stateCls = isRunning ? " running" : (c.status === "error" ? " error" : "")
+        let outBlock = null
+        const outs = c.outputs || []
+        if (outs.length > 0) {
+            outBlock = domEl("div", { className: "cell-outs" })
+            for (let oi = 0; oi < outs.length; oi++) {
+                outBlock.appendChild(renderOutputDom(c.id, outs[oi]))
+            }
+        }
+
+        const stateCls = isRunning ? " running" : ((c.status === "error" || c.status === "timeout" || c.status === "cancelled") ? " error" : "")
         const kindCls = c.kind === "control" ? " cell-control" : ""
+        const depCls = isUpDep ? " dag-upstream" : (isDownDep ? " dag-downstream" : "")
 
-        return `<article class="cell${kindCls}${isSelected ? " selected" : ""}${stateCls}" data-id="${escHtml(c.id)}" onclick="window.upnoteSelectCell('${escHtml(c.id)}')">
-            <div class="cell-shell">
-                <div class="cell-gutter">
-                    <button type="button" class="gutter-run" title="Run cell and downstream (Shift+Enter)" onclick="event.stopPropagation();window.upnoteRunCell('${escHtml(c.id)}')"><i class="${runIcon}"></i></button>
-                    <span class="${idxCls}" title="Execution index">${execIdxText}</span>
-                </div>
-                <div class="cell-body">
-                    <div class="cell-meta-bar">
-                        <div class="cell-meta-left">
-                            ${langSelect}
-                            <div class="cell-exec-meta">${execStatusHtml}</div>
-                        </div>
-                        <div class="cell-actions">
-                            ${renderExtCellActions(c)}
-                            ${c.kind !== "control" ? `<button type="button" class="icon-btn-sm" title="Edit cell" onclick="event.stopPropagation();window.upnoteStartEdit('${escHtml(c.id)}')"><i class="ri-edit-line"></i></button>` : ""}
-                            <button type="button" class="icon-btn-sm" title="Insert code cell below" onclick="event.stopPropagation();window.upnoteInsertBelow(${idx})"><i class="ri-add-line"></i></button>
-                            <button type="button" class="icon-btn-sm" title="Move up" ${idx === 0 ? "disabled" : ""} onclick="event.stopPropagation();window.upnoteMoveCell('${escHtml(c.id)}', ${idx - 1})"><i class="ri-arrow-up-line"></i></button>
-                            <button type="button" class="icon-btn-sm" title="Move down" ${idx === cells.length - 1 ? "disabled" : ""} onclick="event.stopPropagation();window.upnoteMoveCell('${escHtml(c.id)}', ${idx + 1})"><i class="ri-arrow-down-line"></i></button>
-                            <button type="button" class="icon-btn-sm" title="Delete cell" onclick="event.stopPropagation();window.upnoteDeleteCell('${escHtml(c.id)}')"><i class="ri-delete-bin-6-line"></i></button>
-                        </div>
-                    </div>
-                    ${bodyHtml}
-                    ${outBlock}
-                </div>
-            </div>
-        </article>`
-    }).join("")
+        const actionsDiv = domEl("div", { className: "cell-actions" }, [
+            renderExtCellActionsDom(c),
+            c.kind !== "control"
+                ? domEl("button", { type: "button", className: "icon-btn-sm", title: "Edit cell (Enter)", "aria-label": `Edit cell ${c.id}`, onClick: (ev) => { ev.stopPropagation(); window.upnoteStartEdit(c.id) } }, iconEl("ri-edit-line"))
+                : null,
+            domEl("button", { type: "button", className: "icon-btn-sm", title: "Insert code cell below (B)", "aria-label": `Insert cell below ${c.id}`, onClick: (ev) => { ev.stopPropagation(); window.upnoteInsertBelow(idx) } }, iconEl("ri-add-line")),
+            domEl("button", { type: "button", className: "icon-btn-sm", title: "Move up", "aria-label": `Move cell ${c.id} up`, disabled: idx === 0, onClick: (ev) => { ev.stopPropagation(); window.upnoteMoveCell(c.id, idx - 1) } }, iconEl("ri-arrow-up-line")),
+            domEl("button", { type: "button", className: "icon-btn-sm", title: "Move down", "aria-label": `Move cell ${c.id} down`, disabled: idx === cells.length - 1, onClick: (ev) => { ev.stopPropagation(); window.upnoteMoveCell(c.id, idx + 1) } }, iconEl("ri-arrow-down-line")),
+            domEl("button", { type: "button", className: "icon-btn-sm", title: "Delete cell (DD)", "aria-label": `Delete cell ${c.id}`, onClick: (ev) => { ev.stopPropagation(); window.upnoteDeleteCell(c.id) } }, iconEl("ri-delete-bin-6-line"))
+        ])
 
-    el.innerHTML = html + `<div class="add-cell-footer">
-        <button type="button" class="add-cell-chip" onclick="window.upnoteAddCell('code')"><i class="ri-code-s-slash-line"></i> Code</button>
-        <button type="button" class="add-cell-chip" onclick="window.upnoteAddCell('markdown')"><i class="ri-markdown-line"></i> Markdown</button>
-        <button type="button" class="add-cell-chip" onclick="window.upnoteAddCell('control')"><i class="ri-equalizer-line"></i> Control</button>
-    </div>`
+        const gutterBtn = isRunning
+            ? domEl("button", {
+                type: "button",
+                className: "gutter-run gutter-stop",
+                title: "Stop running cell",
+                "aria-label": `Stop cell ${c.id}`,
+                onClick: (ev) => { ev.stopPropagation(); window.upnoteInterruptKernel() }
+            }, iconEl("ri-stop-fill"))
+            : domEl("button", {
+                type: "button",
+                className: "gutter-run",
+                title: "Run cell and downstream (Shift+Enter)",
+                "aria-label": `Run cell ${c.id}`,
+                onClick: (ev) => { ev.stopPropagation(); window.upnoteRunCell(c.id) }
+            }, iconEl("ri-play-fill"))
+
+        const card = domEl("article", {
+            className: `cell${kindCls}${isSelected ? " selected" : ""}${stateCls}${depCls}`,
+            "data-id": c.id,
+            "aria-busy": isRunning ? "true" : "false",
+            onClick: () => window.upnoteSelectCell(c.id)
+        }, domEl("div", { className: "cell-shell" }, [
+            domEl("div", { className: "cell-gutter" }, [
+                gutterBtn,
+                domEl("span", { className: idxCls, title: "Execution index" }, execIdxText)
+            ]),
+            domEl("div", { className: "cell-body" }, [
+                domEl("div", { className: "cell-meta-bar" }, [
+                    domEl("div", { className: "cell-meta-left" }, [langNode, execMeta]),
+                    actionsDiv
+                ]),
+                bodyNode,
+                outBlock
+            ])
+        ]))
+        el.appendChild(card)
+    }
+
+    if (cells.length > 0) {
+        el.appendChild(domEl("div", { className: "add-cell-footer" }, [
+            domEl("button", { type: "button", className: "add-cell-chip", onClick: () => window.upnoteAddCell("code") }, [iconEl("ri-code-s-slash-line"), " Code"]),
+            domEl("button", { type: "button", className: "add-cell-chip", onClick: () => window.upnoteAddCell("markdown") }, [iconEl("ri-markdown-line"), " Markdown"]),
+            domEl("button", { type: "button", className: "add-cell-chip", onClick: () => window.upnoteAddCell("control") }, [iconEl("ri-equalizer-line"), " Control"])
+        ]))
+    }
 
     renderExtensionChrome()
     const sbStats = document.getElementById("sbStats")
@@ -1156,110 +1951,184 @@ func renderCells() {
 func renderProfilePanel() {
     const el = document.getElementById("profilePanel")
     if (!el || !currentProfile) { return }
+    clearNode(el)
     const p = currentProfile
     const maxWall = Math.max(1, Number(p.hotspotWallUs || 1))
-    const rows = (p.cells || []).filter((c) => c.kind !== "markdown").map((c) => {
+    const cards = domEl("div", { className: "prof-cards" }, [
+        domEl("div", { className: "prof-card" }, [domEl("div", { className: "prof-lbl" }, "Wall Time"), domEl("div", { className: "prof-val" }, fmtDuration(p.totalWallUs))]),
+        domEl("div", { className: "prof-card" }, [domEl("div", { className: "prof-lbl" }, "Parallel Speedup"), domEl("div", { className: "prof-val" }, `${Number(p.parallelSpeedup || 1).toFixed(2)}x`)]),
+        domEl("div", { className: "prof-card" }, [domEl("div", { className: "prof-lbl" }, "Compile / Exec"), domEl("div", { className: "prof-val" }, `${fmtDuration(p.totalCompileUs)} / ${fmtDuration(p.totalExecUs)}`)]),
+        domEl("div", { className: "prof-card" }, [domEl("div", { className: "prof-lbl" }, "Peak RSS"), domEl("div", { className: "prof-val" }, fmtBytes(p.peakRssBytes))]),
+        domEl("div", { className: "prof-card" }, [domEl("div", { className: "prof-lbl" }, "Executed / Cached"), domEl("div", { className: "prof-val" }, `${p.executedCells || 0} / ${p.cachedCells || 0}`)]),
+        domEl("div", { className: "prof-card" }, [domEl("div", { className: "prof-lbl" }, "Hotspot"), domEl("div", { className: "prof-val" }, `${p.hotspotCellId || "-"} (${fmtDuration(p.hotspotWallUs)})`)])
+    ])
+    const tbody = domEl("tbody")
+    const pCells = (p.cells || []).filter((c) => c.kind !== "markdown")
+    for (let i = 0; i < pCells.length; i++) {
+        const c = pCells[i]
         const pctTotal = Math.min(100, Math.round((Number(c.wallUs || 0) / maxWall) * 100))
         const pctComp = c.wallUs > 0 ? Math.round((Number(c.compileUs || 0) / Number(c.wallUs)) * pctTotal) : 0
         const pctExec = Math.max(0, pctTotal - pctComp)
         const bar = c.cacheHit
-            ? `<div class="gantt-bar"><span class="gantt-cache" style="width:18%"></span></div>`
-            : `<div class="gantt-bar"><span class="gantt-cmp" style="width:${pctComp}%"></span><span class="gantt-exe" style="width:${pctExec}%"></span></div>`
-        return `<tr>
-            <td><code>${escHtml(c.id)}</code></td>
-            <td>w${c.wave}</td>
-            <td>${c.cacheHit ? "cached" : escHtml(c.status)}</td>
-            <td style="width:28%">${bar}</td>
-            <td class="num">${fmtDuration(c.wallUs)}</td>
-            <td class="num">${fmtDuration(c.compileUs)}</td>
-            <td class="num">${fmtDuration(c.execUs)}</td>
-            <td class="num">${fmtDuration(c.cpuUs)}</td>
-            <td class="num">${fmtBytes(c.peakRssBytes)}</td>
-            <td class="num">${c.allocCount || 0}</td>
-        </tr>`
-    }).join("")
-    el.innerHTML = `<div class="prof-cards">
-        <div class="prof-card"><div class="prof-lbl">Wall Time</div><div class="prof-val">${fmtDuration(p.totalWallUs)}</div></div>
-        <div class="prof-card"><div class="prof-lbl">Parallel Speedup</div><div class="prof-val">${Number(p.parallelSpeedup || 1).toFixed(2)}x</div></div>
-        <div class="prof-card"><div class="prof-lbl">Compile / Exec</div><div class="prof-val">${fmtDuration(p.totalCompileUs)} / ${fmtDuration(p.totalExecUs)}</div></div>
-        <div class="prof-card"><div class="prof-lbl">Peak RSS</div><div class="prof-val">${fmtBytes(p.peakRssBytes)}</div></div>
-        <div class="prof-card"><div class="prof-lbl">Executed / Cached</div><div class="prof-val">${p.executedCells || 0} / ${p.cachedCells || 0}</div></div>
-        <div class="prof-card"><div class="prof-lbl">Hotspot</div><div class="prof-val">${escHtml(p.hotspotCellId || "-")} (${fmtDuration(p.hotspotWallUs)})</div></div>
-    </div>
-    <div class="un-tbl-box">
-        <div class="un-rich-table-wrap">
-            <table class="un-rich-table">
-                <thead><tr><th>Cell</th><th>Wave</th><th>State</th><th>Timeline (compile / exec)</th><th class="num">Wall</th><th class="num">Compile</th><th class="num">Exec</th><th class="num">CPU</th><th class="num">Peak RSS</th><th class="num">Allocs</th></tr></thead>
-                <tbody>${rows}</tbody>
-            </table>
-        </div>
-    </div>`
+            ? domEl("div", { className: "gantt-bar" }, domEl("span", { className: "gantt-cache", style: { width: "18%" } }))
+            : domEl("div", { className: "gantt-bar" }, [
+                domEl("span", { className: "gantt-cmp", style: { width: `${pctComp}%` } }),
+                domEl("span", { className: "gantt-exe", style: { width: `${pctExec}%` } })
+            ])
+        tbody.appendChild(domEl("tr", null, [
+            domEl("td", null, domEl("code", null, String(c.id))),
+            domEl("td", null, `w${c.wave}`),
+            domEl("td", null, c.cacheHit ? "cached" : String(c.status)),
+            domEl("td", { style: { width: "28%" } }, bar),
+            domEl("td", { className: "num" }, fmtDuration(c.wallUs)),
+            domEl("td", { className: "num" }, fmtDuration(c.compileUs)),
+            domEl("td", { className: "num" }, fmtDuration(c.execUs)),
+            domEl("td", { className: "num" }, fmtDuration(c.cpuUs)),
+            domEl("td", { className: "num" }, fmtBytes(c.peakRssBytes)),
+            domEl("td", { className: "num" }, String(c.allocCount || 0))
+        ]))
+    }
+    el.appendChild(cards)
+    el.appendChild(domEl("div", { className: "un-tbl-box" },
+        domEl("div", { className: "un-rich-table-wrap" },
+            domEl("table", { className: "un-rich-table" }, [
+                domEl("thead", null, domEl("tr", null, [
+                    domEl("th", null, "Cell"),
+                    domEl("th", null, "Wave"),
+                    domEl("th", null, "State"),
+                    domEl("th", null, "Timeline (compile / exec)"),
+                    domEl("th", { className: "num" }, "Wall"),
+                    domEl("th", { className: "num" }, "Compile"),
+                    domEl("th", { className: "num" }, "Exec"),
+                    domEl("th", { className: "num" }, "CPU"),
+                    domEl("th", { className: "num" }, "Peak RSS"),
+                    domEl("th", { className: "num" }, "Allocs")
+                ])),
+                tbody
+            ])
+        )
+    ))
 }
 
 func renderDagPanel() {
     const el = document.getElementById("dagPanel")
     if (!el || !currentDag) { return }
-    const waves = (currentDag.waves || []).map((w, idx) => {
-        const pills = w.map((cid) => `<span class="dag-pill">${escHtml(cid)}</span>`).join("")
-        return `<div class="dag-wave"><span class="dag-wlbl">Wave ${idx}</span><div class="dag-pills">${pills}</div></div>`
-    }).join("")
-    const edges = (currentDag.nodes || []).map((n) => {
-        const defs = (n.defs || []).join(", ") || "-"
-        const deps = (n.deps || []).join(", ") || "(root)"
-        return `<tr><td><code>${escHtml(n.id)}</code></td><td>${escHtml(n.kind)}</td><td>w${n.wave}</td><td><code>${escHtml(defs)}</code></td><td><code>${escHtml(deps)}</code></td></tr>`
-    }).join("")
-    el.innerHTML = `<div class="panel-card">
-        <div class="panel-hdr">
-            <div>
-                <h2 class="panel-title">Reactive Dependency DAG</h2>
-                <p class="panel-sub">Cycle detected: <strong>${currentDag.hasCycle ? "yes" : "no"}</strong>, parallel waves: <strong>${currentDag.waveCount || 0}</strong></p>
-            </div>
-        </div>
-        <div class="dag-waves">${waves}</div>
-    </div>
-    <div class="un-tbl-box">
-        <div class="un-rich-table-wrap"><table class="un-rich-table"><thead><tr><th>Cell</th><th>Kind</th><th>Wave</th><th>Defines</th><th>Depends On</th></tr></thead><tbody>${edges}</tbody></table></div>
-    </div>`
+    clearNode(el)
+    const wavesWrap = domEl("div", { className: "dag-waves" })
+    const rawWaves = currentDag.waves || []
+    for (let idx = 0; idx < rawWaves.length; idx++) {
+        const w = rawWaves[idx]
+        const pills = domEl("div", { className: "dag-pills" })
+        for (let j = 0; j < w.length; j++) {
+            const cid = w[j]
+            pills.appendChild(domEl("button", {
+                type: "button",
+                className: "dag-pill",
+                onClick: () => window.upnoteFocusCell(cid)
+            }, String(cid)))
+        }
+        wavesWrap.appendChild(domEl("div", { className: "dag-wave" }, [
+            domEl("span", { className: "dag-wlbl" }, `Wave ${idx}`),
+            pills
+        ]))
+    }
+    const tbody = domEl("tbody")
+    const nodes = currentDag.nodes || []
+    for (let i = 0; i < nodes.length; i++) {
+        const n = nodes[i]
+        tbody.appendChild(domEl("tr", null, [
+            domEl("td", null, domEl("code", null, String(n.id))),
+            domEl("td", null, String(n.kind)),
+            domEl("td", null, `w${n.wave}`),
+            domEl("td", null, domEl("code", null, (n.defs || []).join(", ") || "-")),
+            domEl("td", null, domEl("code", null, (n.deps || []).join(", ") || "(root)"))
+        ]))
+    }
+    el.appendChild(domEl("div", { className: "panel-card" }, [
+        domEl("div", { className: "panel-hdr" }, domEl("div", null, [
+            domEl("h2", { className: "panel-title" }, "Reactive Dependency DAG"),
+            domEl("p", { className: "panel-sub" }, [
+                "Cycle detected: ",
+                domEl("strong", null, currentDag.hasCycle ? "yes" : "no"),
+                ", parallel waves: ",
+                domEl("strong", null, String(currentDag.waveCount || 0))
+            ])
+        ])),
+        wavesWrap
+    ]))
+    el.appendChild(domEl("div", { className: "un-tbl-box" },
+        domEl("div", { className: "un-rich-table-wrap" },
+            domEl("table", { className: "un-rich-table" }, [
+                domEl("thead", null, domEl("tr", null, [
+                    domEl("th", null, "Cell"),
+                    domEl("th", null, "Kind"),
+                    domEl("th", null, "Wave"),
+                    domEl("th", null, "Defines"),
+                    domEl("th", null, "Depends On")
+                ])),
+                tbody
+            ])
+        )
+    ))
 }
 
 func renderExtensionsPanel() {
     const el = document.getElementById("extensionsPanel")
     if (!el) { return }
-    const cards = extRegistry.map((ex) => {
-        const tags = []
-        tags.push(`<span class="ext-tag">${escHtml(ex.source)}</span>`)
-        tags.push(`<span class="ext-tag">v${escHtml(ex.version)}</span>`)
-        if (ex.languages.length > 0) { tags.push(`<span class="ext-tag">syntax: ${escHtml(ex.languages.map((l) => l.id).join(", "))}</span>`) }
-        if (ex.mimeRenderers.length > 0) { tags.push(`<span class="ext-tag">widgets: ${ex.mimeRenderers.length}</span>`) }
+    clearNode(el)
+    const grid = domEl("div", { className: "ext-grid" })
+    for (let i = 0; i < extRegistry.length; i++) {
+        const ex = extRegistry[i]
+        const tags = domEl("div", { className: "ext-tags" }, [
+            domEl("span", { className: "ext-tag" }, String(ex.source)),
+            domEl("span", { className: "ext-tag" }, `v${ex.version}`)
+        ])
+        if (ex.languages.length > 0) {
+            tags.appendChild(domEl("span", { className: "ext-tag" }, `syntax: ${ex.languages.map((l) => l.id).join(", ")}`))
+        }
+        if (ex.mimeRenderers.length > 0) {
+            tags.appendChild(domEl("span", { className: "ext-tag" }, `widgets: ${ex.mimeRenderers.length}`))
+        }
         const uiCount = ex.menuItems.length + ex.toolbarActions.length + ex.cellActions.length + ex.sidebarPanels.length + ex.statusBarItems.length
-        if (uiCount > 0) { tags.push(`<span class="ext-tag">ui slots: ${uiCount}</span>`) }
-        return `<div class="ext-card">
-            <div class="ext-card-top">
-                <div>
-                    <div class="ext-name">${escHtml(ex.name)}</div>
-                    <div class="ext-id">${escHtml(ex.id)}</div>
-                </div>
-                <button type="button" class="btn${ex.enabled ? " btn-primary" : ""}" onclick="window.upnoteToggleExtension('${escHtml(ex.id)}')">${ex.enabled ? "Enabled" : "Disabled"}</button>
-            </div>
-            <p class="ext-desc">${escHtml(ex.description)}</p>
-            <div class="ext-tags">${tags.join("")}</div>
-        </div>`
-    }).join("")
-    el.innerHTML = `<div class="panel-card">
-        <div class="panel-hdr">
-            <div>
-                <h2 class="panel-title">Studio Extensions</h2>
-                <p class="panel-sub">Extend syntax highlighting (UpLight tokens), output MIME widgets, and workspace UI slots via <code>.upnote/extensions/&lt;id&gt;/extension.json</code>.</p>
-            </div>
-            <button type="button" class="btn" onclick="window.upnoteReloadExtensions()"><i class="ri-refresh-line"></i> Reload</button>
-        </div>
-        <pre class="un-out-text" style="margin-bottom:14px">upnote ext init my-pack --name "My Analytics Pack"\nupnote ext list</pre>
-        <div class="ext-grid">${cards}</div>
-    </div>`
+        if (uiCount > 0) {
+            tags.appendChild(domEl("span", { className: "ext-tag" }, `ui slots: ${uiCount}`))
+        }
+        grid.appendChild(domEl("div", { className: "ext-card" }, [
+            domEl("div", { className: "ext-card-top" }, [
+                domEl("div", null, [
+                    domEl("div", { className: "ext-name" }, String(ex.name)),
+                    domEl("div", { className: "ext-id" }, String(ex.id))
+                ]),
+                domEl("button", {
+                    type: "button",
+                    className: ex.enabled ? "btn btn-primary" : "btn",
+                    "aria-pressed": ex.enabled ? "true" : "false",
+                    onClick: () => window.upnoteToggleExtension(ex.id)
+                }, ex.enabled ? "Enabled" : "Disabled")
+            ]),
+            domEl("p", { className: "ext-desc" }, String(ex.description)),
+            tags
+        ]))
+    }
+    el.appendChild(domEl("div", { className: "panel-card" }, [
+        domEl("div", { className: "panel-hdr" }, [
+            domEl("div", null, [
+                domEl("h2", { className: "panel-title" }, "Studio Extensions"),
+                domEl("p", { className: "panel-sub" }, [
+                    "Extend syntax highlighting (UpLight tokens), output MIME widgets, and workspace UI slots via ",
+                    domEl("code", null, ".upnote/extensions/<id>/extension.json"),
+                    "."
+                ])
+            ]),
+            domEl("button", { type: "button", className: "btn", onClick: () => window.upnoteReloadExtensions() }, [iconEl("ri-refresh-line"), " Reload"])
+        ]),
+        domEl("pre", { className: "un-out-text", style: { marginBottom: "14px" } }, "upnote ext init my-pack --name \"My Analytics Pack\"\nupnote ext list"),
+        grid
+    ]))
 }
 
 # ============================================================================
-# Expandable File Explorer Tree with Inline Create / Delete
+# Expandable File Explorer Tree (Pure DOM, ARIA tree, Custom Confirm Modal)
 # ============================================================================
 
 async func loadDirEntries(relDir) {
@@ -1269,36 +2138,97 @@ async func loadDirEntries(relDir) {
     return dirCache[relDir]
 }
 
-func renderFileTreeRows(relDir) {
+func renderFileTreeNodes(relDir) {
+    const frag = document.createDocumentFragment()
     const entries = dirCache[relDir] || []
-    return entries.map((e) => {
+    for (let i = 0; i < entries.length; i++) {
+        const e = entries[i]
         if (e.isDir) {
             const isExp = !!expandedDirs[e.path]
             const isSelDir = selectedDir === e.path
             const chev = isExp ? "ri-arrow-down-s-line" : "ri-arrow-right-s-line"
             const icon = isExp ? "ri-folder-open-line" : "ri-folder-line"
-            const kids = isExp ? `<div class="file-children">${renderFileTreeRows(e.path)}</div>` : ""
-            return `<div>
-                <div class="file-row${isSelDir ? " folder-selected" : ""}" onclick="window.upnoteToggleDir('${escHtml(e.path)}')">
-                    <span class="file-row-main"><i class="${chev}"></i><i class="${icon}"></i><span class="file-row-name">${escHtml(e.name)}</span></span>
-                    <span class="file-row-acts">
-                        <button type="button" class="icon-btn-sm" title="New Notebook in ${escHtml(e.name)}" onclick="event.stopPropagation();window.upnoteBeginCreate('notebook','${escHtml(e.path)}')"><i class="ri-file-add-line"></i></button>
-                        <button type="button" class="icon-btn-sm" title="New Folder in ${escHtml(e.name)}" onclick="event.stopPropagation();window.upnoteBeginCreate('folder','${escHtml(e.path)}')"><i class="ri-folder-add-line"></i></button>
-                    </span>
-                </div>
-                ${kids}
-            </div>`
+            const row = domEl("div", {
+                className: `file-row${isSelDir ? " folder-selected" : ""}`,
+                role: "treeitem",
+                "aria-expanded": isExp ? "true" : "false",
+                tabindex: "0",
+                onClick: () => window.upnoteToggleDir(e.path),
+                onKeydown: (ev) => {
+                    if (ev.key === "Enter" || ev.key === " ") {
+                        ev.preventDefault()
+                        window.upnoteToggleDir(e.path)
+                    }
+                }
+            }, [
+                domEl("span", { className: "file-row-main" }, [
+                    iconEl(chev),
+                    iconEl(icon),
+                    domEl("span", { className: "file-row-name" }, String(e.name))
+                ]),
+                domEl("span", { className: "file-row-acts" }, [
+                    domEl("button", {
+                        type: "button",
+                        className: "icon-btn-sm",
+                        title: `New Notebook in ${e.name}`,
+                        "aria-label": `New Notebook in ${e.name}`,
+                        onClick: (ev) => { ev.stopPropagation(); window.upnoteBeginCreate("notebook", e.path) }
+                    }, iconEl("ri-file-add-line")),
+                    domEl("button", {
+                        type: "button",
+                        className: "icon-btn-sm",
+                        title: `New Folder in ${e.name}`,
+                        "aria-label": `New Folder in ${e.name}`,
+                        onClick: (ev) => { ev.stopPropagation(); window.upnoteBeginCreate("folder", e.path) }
+                    }, iconEl("ri-folder-add-line"))
+                ])
+            ])
+            const wrap = domEl("div", null, row)
+            if (isExp) {
+                wrap.appendChild(domEl("div", { className: "file-children", role: "group" }, renderFileTreeNodes(e.path)))
+            }
+            frag.appendChild(wrap)
+            continue
         }
         const isNb = e.name.endsWith(".upnb") || e.name.endsWith(".ipynb")
         const isAct = activePath === e.path
         const icon = isNb ? "ri-booklet-line" : "ri-file-text-line"
-        return `<div class="file-row${isAct ? " active" : ""}" onclick="window.upnoteClickFile('${escHtml(e.path)}')">
-            <span class="file-row-main"><i class="${icon}"></i><span class="file-row-name">${escHtml(e.name)}</span></span>
-            <span class="file-row-acts">
-                <button type="button" class="icon-btn-sm" title="Delete ${escHtml(e.name)}" onclick="event.stopPropagation();window.upnoteDeleteFile('${escHtml(e.path)}')"><i class="ri-delete-bin-6-line"></i></button>
-            </span>
-        </div>`
-    }).join("")
+        frag.appendChild(domEl("div", {
+            className: `file-row${isAct ? " active" : ""}`,
+            role: "treeitem",
+            "aria-selected": isAct ? "true" : "false",
+            tabindex: "0",
+            onClick: () => window.upnoteClickFile(e.path),
+            onKeydown: (ev) => {
+                if (ev.key === "Enter" || ev.key === " ") {
+                    ev.preventDefault()
+                    window.upnoteClickFile(e.path)
+                }
+            }
+        }, [
+            domEl("span", { className: "file-row-main" }, [
+                iconEl(icon),
+                domEl("span", { className: "file-row-name" }, String(e.name))
+            ]),
+            domEl("span", { className: "file-row-acts" }, [
+                domEl("button", {
+                    type: "button",
+                    className: "icon-btn-sm",
+                    title: `Delete ${e.name}`,
+                    "aria-label": `Delete ${e.name}`,
+                    onClick: (ev) => { ev.stopPropagation(); window.upnoteDeleteFile(e.path) }
+                }, iconEl("ri-delete-bin-6-line"))
+            ])
+        ]))
+    }
+    return frag
+}
+
+func renderExplorerTree() {
+    const fl = document.getElementById("fileList")
+    if (!fl) { return }
+    clearNode(fl)
+    fl.appendChild(renderFileTreeNodes(""))
 }
 
 async func refreshExplorer() {
@@ -1309,8 +2239,7 @@ async func refreshExplorer() {
             try { await loadDirEntries(dirs[i]) } catch (e) {}
         }
     }
-    const fl = document.getElementById("fileList")
-    if (fl) { fl.innerHTML = renderFileTreeRows("") }
+    renderExplorerTree()
 }
 
 async func refreshAll() {
@@ -1331,7 +2260,12 @@ async func refreshAll() {
         renderExtensionsPanel()
         await refreshExplorer()
         setStatus(`Idle, ${(nb.cells || []).length} cells`, "ready")
-    } catch (e) {}
+    } catch (e) {
+        if (e && e.message && !String(e.message).includes("authentication")) {
+            setStatus("Sync error", "err")
+            showToast(String(e.message), { kind: "error" })
+        }
+    }
 }
 
 func connectEventStream() {
@@ -1360,7 +2294,10 @@ func closeAllMenus() {
     const drops = document.querySelectorAll(".menu-drop.open")
     drops.forEach((d) => d.classList.remove("open"))
     const trigs = document.querySelectorAll(".menu-trigger.open")
-    trigs.forEach((t) => t.classList.remove("open"))
+    trigs.forEach((t) => {
+        t.classList.remove("open")
+        t.setAttribute("aria-expanded", "false")
+    })
 }
 
 func switchTab(tab) {
@@ -1373,16 +2310,24 @@ func switchTab(tab) {
         const pane = document.getElementById(ids[t])
         const btn = document.getElementById(`tab-${t}`)
         if (pane) { pane.style.display = t === tab ? "block" : "none" }
-        if (btn) { btn.className = t === tab ? "view-tab active" : "view-tab" }
+        if (btn) {
+            btn.className = t === tab ? "view-tab active" : "view-tab"
+            btn.setAttribute("aria-selected", t === tab ? "true" : "false")
+        }
     }
     if (tab === "extensions") { renderExtensionsPanel() }
 }
 
 # ============================================================================
-# Window Action Handlers
+# Window Action Handlers & Full Keyboard Workflow
 # ============================================================================
 
 window.upnoteSwitchTab = switchTab
+
+window.upnoteNotifyExport = (fmt) => {
+    closeAllMenus()
+    showToast(`Exporting ${fmt}...`, { kind: "info", durationMs: 2600 })
+}
 
 func isMobileViewport() {
     return typeof window !== "undefined" && window.innerWidth <= 768
@@ -1419,7 +2364,10 @@ window.upnoteToggleMenu = (name, ev) => {
                 }
             }
         }
-        if (ev && ev.currentTarget) { ev.currentTarget.classList.add("open") }
+        if (ev && ev.currentTarget) {
+            ev.currentTarget.classList.add("open")
+            ev.currentTarget.setAttribute("aria-expanded", "true")
+        }
     }
 }
 
@@ -1451,25 +2399,41 @@ window.upnoteToggleConsole = () => {
 window.upnoteRenameTitle = async (newTitle) => {
     const t = String(newTitle || "").trim()
     if (!t) { return }
-    await api("/api/notebook/meta", { method: "POST", body: JSON.stringify({ title: t }) })
-    if (currentNotebook) { currentNotebook.title = t }
-    document.title = `${t} | upnote`
-    setStatus(`Renamed to "${t}"`, "ready")
+    try {
+        await api("/api/notebook/meta", { method: "POST", body: JSON.stringify({ title: t }) })
+        if (currentNotebook) { currentNotebook.title = t }
+        document.title = `${t} | upnote`
+        setStatus(`Renamed to "${t}"`, "ready")
+        showToast(`Renamed notebook to "${t}"`, { kind: "success" })
+    } catch (e) {
+        showToast(`Rename failed: ${e.message || e}`, { kind: "error" })
+    }
 }
 
 window.upnoteSaveNotebook = async () => {
     closeAllMenus()
-    const res = await api("/api/notebook/save", { method: "POST", body: JSON.stringify({ path: activePath }) })
-    if (res.path) { activePath = res.path }
-    setStatus(`Saved ${activePath}`, "ready")
-    await refreshExplorer()
+    try {
+        const res = await api("/api/notebook/save", { method: "POST", body: JSON.stringify({ path: activePath }) })
+        if (res.path) { activePath = res.path }
+        setStatus(`Saved ${activePath}`, "ready")
+        showToast(`Saved ${activePath}`, { kind: "success" })
+        await refreshExplorer()
+    } catch (e) {
+        setStatus("Save failed", "err")
+        showToast(`Save failed: ${e.message || e}`, { kind: "error" })
+    }
 }
 
 window.upnoteClearOutputs = async () => {
     closeAllMenus()
-    await api("/api/notebook/clear", { method: "POST", body: "{}" })
-    await refreshAll()
-    setStatus("Cleared outputs", "ready")
+    try {
+        await api("/api/notebook/clear", { method: "POST", body: "{}" })
+        await refreshAll()
+        setStatus("Cleared outputs", "ready")
+        showToast("Cleared all cell outputs", { kind: "info" })
+    } catch (e) {
+        showToast(`Clear outputs failed: ${e.message || e}`, { kind: "error" })
+    }
 }
 
 window.upnoteBeginCreate = (mode, targetDir) => {
@@ -1511,40 +2475,52 @@ window.upnoteCommitCreate = async () => {
     const raw = inp ? inp.value.trim() : ""
     if (!raw) { window.upnoteCancelCreate(); return }
     const fullRel = selectedDir ? `${selectedDir}/${raw}` : raw
-    if (createMode === "folder") {
-        await api("/api/dirs/create", { method: "POST", body: JSON.stringify({ path: fullRel }) })
-        expandedDirs[fullRel] = true
-        setStatus(`Created folder ${fullRel}`, "ready")
-    } else {
-        const res = await api("/api/files/create", { method: "POST", body: JSON.stringify({ path: fullRel, kind: "notebook", open: true }) })
-        if (res.path) { activePath = res.path }
-        setStatus(`Created ${activePath}`, "ready")
+    try {
+        if (createMode === "folder") {
+            await api("/api/dirs/create", { method: "POST", body: JSON.stringify({ path: fullRel }) })
+            expandedDirs[fullRel] = true
+            setStatus(`Created folder ${fullRel}`, "ready")
+            showToast(`Created folder ${fullRel}`, { kind: "success" })
+        } else {
+            const res = await api("/api/files/create", { method: "POST", body: JSON.stringify({ path: fullRel, kind: "notebook", open: true }) })
+            if (res.path) { activePath = res.path }
+            setStatus(`Created ${activePath}`, "ready")
+            showToast(`Created notebook ${activePath}`, { kind: "success" })
+        }
+        window.upnoteCancelCreate()
+        await refreshAll()
+    } catch (e) {
+        showToast(`Create failed: ${e.message || e}`, { kind: "error" })
     }
-    window.upnoteCancelCreate()
-    await refreshAll()
 }
 
 window.upnoteToggleDir = async (relPath) => {
     selectedDir = relPath
     expandedDirs[relPath] = !expandedDirs[relPath]
     if (expandedDirs[relPath]) {
-        await loadDirEntries(relPath)
+        try { await loadDirEntries(relPath) } catch (e) {}
     }
-    const fl = document.getElementById("fileList")
-    if (fl) { fl.innerHTML = renderFileTreeRows("") }
+    renderExplorerTree()
 }
 
 window.upnoteClickFile = async (relPath) => {
     if (relPath.endsWith(".upnb") || relPath.endsWith(".ipynb")) {
         if (isMobileViewport()) { window.upnoteCloseSidebar() }
         setStatus(`Opening ${relPath}...`, "busy")
-        const res = await api("/api/notebook/open", { method: "POST", body: JSON.stringify({ path: relPath }) })
-        if (res.ok) {
-            activePath = res.path || relPath
-            selectedCellId = ""
-            await refreshAll()
-            switchTab("cells")
-            setStatus(`Opened ${activePath}`, "ready")
+        try {
+            const res = await api("/api/notebook/open", { method: "POST", body: JSON.stringify({ path: relPath }) })
+            if (res.ok) {
+                activePath = res.path || relPath
+                selectedCellId = ""
+                deletedCellStack = []
+                await refreshAll()
+                switchTab("cells")
+                setStatus(`Opened ${activePath}`, "ready")
+                showToast(`Opened ${activePath}`, { kind: "info", durationMs: 2600 })
+            }
+        } catch (e) {
+            setStatus("Open failed", "err")
+            showToast(`Failed to open ${relPath}: ${e.message || e}`, { kind: "error" })
         }
         return
     }
@@ -1555,38 +2531,54 @@ window.upnoteClickFile = async (relPath) => {
             out.textContent += `\n--- ${relPath} ---\n${String(res.content || "").slice(0, 800)}`
             out.scrollTop = out.scrollHeight
         }
-    } catch (e) {}
+    } catch (e) {
+        showToast(`Could not read ${relPath}`, { kind: "error" })
+    }
 }
 
-window.upnoteDeleteFile = async (relPath) => {
-    if (!window.confirm(`Delete ${relPath}?`)) { return }
-    await api("/api/files/delete", { method: "POST", body: JSON.stringify({ path: relPath }) })
-    await refreshExplorer()
-    setStatus(`Deleted ${relPath}`, "ready")
+window.upnoteDeleteFile = (relPath) => {
+    openConfirmModal({
+        title: "Delete Workspace File",
+        message: `Are you sure you want to permanently delete "${relPath}" from the workspace?`,
+        confirmLabel: "Delete",
+        danger: true,
+        onConfirm: async () => {
+            try {
+                await api("/api/files/delete", { method: "POST", body: JSON.stringify({ path: relPath }) })
+                await refreshExplorer()
+                setStatus(`Deleted ${relPath}`, "ready")
+                showToast(`Deleted ${relPath}`, { kind: "info" })
+            } catch (e) {
+                showToast(`Delete failed: ${e.message || e}`, { kind: "error" })
+            }
+        }
+    })
 }
 
-window.upnoteRefreshExplorer = () => { refreshExplorer() }
+window.upnoteRefreshExplorer = () => {
+    refreshExplorer()
+    showToast("Refreshed workspace explorer", { kind: "info", durationMs: 2000 })
+}
 
 window.upnoteSelectCell = (id) => {
     if (selectedCellId === id) { return }
     selectedCellId = id
-    const cards = document.querySelectorAll(".cell[data-id]")
-    cards.forEach((el) => {
-        if (el.getAttribute("data-id") === id) { el.classList.add("selected") }
-        else { el.classList.remove("selected") }
-    })
+    syncDagHighlightClasses()
 }
 
 window.upnoteFocusCell = (id) => {
     switchTab("cells")
     window.upnoteSelectCell(id)
     const card = document.querySelector(`.cell[data-id="${id}"]`)
-    if (card) { card.scrollIntoView({ behavior: "smooth", block: "center" }) }
+    if (card) {
+        card.scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth", block: "center" })
+    }
 }
 
 window.upnoteStartEdit = (id) => {
     selectedCellId = id
     editingCells[id] = true
+    setMode("edit")
     renderCells()
     const ta = document.querySelector(`textarea[data-cell="${id}"]`)
     if (ta) { ta.focus() }
@@ -1594,29 +2586,24 @@ window.upnoteStartEdit = (id) => {
 
 window.upnoteFinishEdit = async (id, source) => {
     delete editingCells[id]
-    await api("/api/cell/update", { method: "POST", body: JSON.stringify({ id, source }) })
-    await refreshAll()
+    setMode("command")
+    try {
+        await api("/api/cell/update", { method: "POST", body: JSON.stringify({ id, source }) })
+        await refreshAll()
+    } catch (e) {
+        showToast(`Failed to update cell ${id}: ${e.message || e}`, { kind: "error" })
+    }
 }
 
 window.upnoteChangeCellLang = async (id, lang) => {
     const cell = currentNotebook && (currentNotebook.cells || []).find((c) => c.id === id)
     if (!cell) { return }
-    await api("/api/cell/update", { method: "POST", body: JSON.stringify({ id, source: cell.source, language: lang }) })
-    await refreshAll()
-}
-
-window.upnoteSortTable = (cellId, col) => {
-    const cur = tableSortState[cellId] || { col: "", dir: 1, q: "" }
-    if (cur.col === col) { cur.dir = -cur.dir } else { cur.col = col; cur.dir = 1 }
-    tableSortState[cellId] = cur
-    renderCells()
-}
-
-window.upnoteFilterTable = (cellId, q) => {
-    const cur = tableSortState[cellId] || { col: "", dir: 1, q: "" }
-    cur.q = q
-    tableSortState[cellId] = cur
-    renderCells()
+    try {
+        await api("/api/cell/update", { method: "POST", body: JSON.stringify({ id, source: cell.source, language: lang }) })
+        await refreshAll()
+    } catch (e) {
+        showToast(`Language change failed: ${e.message || e}`, { kind: "error" })
+    }
 }
 
 window.upnoteDownloadCsv = (cellId) => {
@@ -1637,7 +2624,10 @@ window.upnoteDownloadCsv = (cellId) => {
         a.href = URL.createObjectURL(blob)
         a.download = `${cellId}_data.csv`
         a.click()
-    } catch (e) {}
+        showToast(`Downloaded ${cellId}_data.csv`, { kind: "success", durationMs: 2500 })
+    } catch (e) {
+        showToast("CSV export failed", { kind: "error" })
+    }
 }
 
 window.upnoteDownloadSvg = (cellId) => {
@@ -1653,7 +2643,10 @@ window.upnoteDownloadSvg = (cellId) => {
         a.href = URL.createObjectURL(blob)
         a.download = `${cellId}_plot.svg`
         a.click()
-    } catch (e) {}
+        showToast(`Downloaded ${cellId}_plot.svg`, { kind: "success", durationMs: 2500 })
+    } catch (e) {
+        showToast("SVG export failed", { kind: "error" })
+    }
 }
 
 window.upnoteDoLogin = async () => {
@@ -1662,29 +2655,76 @@ window.upnoteDoLogin = async () => {
     const r = await fetch("/api/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password: pw }) })
     if (r.ok) {
         const gate = document.getElementById("authGate")
-        if (gate) { gate.style.display = "none" }
+        if (gate) {
+            gate.style.display = "none"
+            gate.setAttribute("aria-hidden", "true")
+        }
         await loadWorkspaceExtensions()
         await refreshAll()
         connectEventStream()
+        showToast("Workspace unlocked", { kind: "success" })
     } else {
         const err = document.getElementById("authErr")
         if (err) { err.textContent = "Invalid password" }
     }
 }
 
-window.upnoteAddCell = async (kind, customSource, language) => {
+window.upnoteAddCell = async (kind, customSource, language, insertIdx) => {
     closeAllMenus()
     const payload = kind === "control"
         ? { kind: "control", source: "param = 5.0", widget: { varName: "param", kind: "slider", label: "Parameter", value: "5.0", min: 0.0, max: 10.0, step: 0.5, options: [] } }
         : { kind, source: customSource != null ? customSource : (kind === "code" ? "print(\"hello from upnote\")" : "## Section"), language: language || "up" }
-    const res = await api("/api/cell/add", { method: "POST", body: JSON.stringify(payload) })
-    if (res.id) { selectedCellId = res.id }
-    await refreshAll()
+    if (typeof insertIdx === "number" && insertIdx >= 0) {
+        payload.index = insertIdx
+    }
+    try {
+        const res = await api("/api/cell/add", { method: "POST", body: JSON.stringify(payload) })
+        if (res.id) { selectedCellId = res.id }
+        await refreshAll()
+        if (res.id) { window.upnoteFocusCell(res.id) }
+        return res.id || ""
+    } catch (e) {
+        showToast(`Add cell failed: ${e.message || e}`, { kind: "error" })
+        return ""
+    }
+}
+
+window.upnoteLoadStarter = async () => {
+    try {
+        await api("/api/cell/add", { method: "POST", body: JSON.stringify({ kind: "markdown", source: "# Reactive Signal Explorer\nAdjust the slider or edit cells and press `Shift+Enter` to recompute downstream waves." }) })
+        await api("/api/cell/add", { method: "POST", body: JSON.stringify({ kind: "control", source: "gain = 2.5", widget: { varName: "gain", kind: "slider", label: "Signal Gain", value: "2.5", min: 0.5, max: 10.0, step: 0.5, options: [] } }) })
+        await api("/api/cell/add", { method: "POST", body: JSON.stringify({ kind: "code", source: "peak = gain * 12.0\nprint(\"Peak amplitude = \" + str(peak))" }) })
+        await refreshAll()
+        showToast("Loaded reactive starter notebook", { kind: "success" })
+    } catch (e) {
+        showToast(`Failed to load starter: ${e.message || e}`, { kind: "error" })
+    }
+}
+
+window.upnoteInsertAbove = async (idx) => {
+    const target = Math.max(0, Number(idx || 0))
+    const id = await window.upnoteAddCell("code", "", "up", target)
+    if (id) { window.upnoteStartEdit(id) }
 }
 
 window.upnoteInsertBelow = async (idx) => {
-    const res = await api("/api/cell/add", { method: "POST", body: JSON.stringify({ kind: "code", source: "print(\"cell\")", index: idx + 1 }) })
-    if (res.id) { selectedCellId = res.id }
+    const target = Math.max(0, Number(idx || 0) + 1)
+    const id = await window.upnoteAddCell("code", "", "up", target)
+    if (id) { window.upnoteStartEdit(id) }
+}
+
+window.upnoteInterruptKernel = async () => {
+    closeAllMenus()
+    try {
+        await fetch("/api/kernel/interrupt", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })
+    } catch (e) {}
+    if (activeRunController) {
+        try { activeRunController.abort() } catch (e) {}
+        activeRunController = null
+    }
+    clearCellsRunning(null)
+    setStatus("Execution interrupted", "err")
+    showToast("Kernel execution interrupted", { kind: "info" })
     await refreshAll()
 }
 
@@ -1693,78 +2733,195 @@ window.upnoteEditorKey = (ev, id, el) => {
     if (ev.key === "Enter" && (ev.shiftKey || ev.ctrlKey || ev.metaKey)) {
         ev.preventDefault()
         delete editingCells[id]
+        setMode("command")
         window.upnoteSaveAndRun(id, el.value, ev.shiftKey)
     } else if (ev.key === "Escape") {
+        ev.preventDefault()
         delete editingCells[id]
+        setMode("command")
         renderCells()
     }
 }
 
 window.upnoteSaveAndRun = async (id, source, advance) => {
-    runningCells[id] = true
+    markCellsRunning([id])
     renderCells()
     setStatus(`Running ${id}...`, "busy")
-    await api("/api/cell/update", { method: "POST", body: JSON.stringify({ id, source }) })
-    const res = await api("/api/cell/run", { method: "POST", body: JSON.stringify({ id, reactive: true }) })
-    delete runningCells[id]
-    if (res.events) { res.events.forEach(appendEventLog) }
-    await refreshAll()
-    if (advance && currentNotebook && currentNotebook.cells) {
-        const idx = currentNotebook.cells.findIndex((c) => c.id === id)
-        if (idx >= 0 && idx + 1 < currentNotebook.cells.length) {
-            window.upnoteSelectCell(currentNotebook.cells[idx + 1].id)
+    const ctrl = new AbortController()
+    activeRunController = ctrl
+    syncInterruptButton()
+    try {
+        await api("/api/cell/update", { method: "POST", body: JSON.stringify({ id, source }), signal: ctrl.signal })
+        const res = await api("/api/cell/run", { method: "POST", body: JSON.stringify({ id, reactive: true }), signal: ctrl.signal })
+        clearCellsRunning([id])
+        if (activeRunController === ctrl) { activeRunController = null; syncInterruptButton() }
+        if (res.events) { res.events.forEach(appendEventLog) }
+        await refreshAll()
+        if (advance && currentNotebook && currentNotebook.cells) {
+            const idx = currentNotebook.cells.findIndex((c) => c.id === id)
+            if (idx >= 0 && idx + 1 < currentNotebook.cells.length) {
+                window.upnoteFocusCell(currentNotebook.cells[idx + 1].id)
+            }
         }
+        const dur = fmtDuration(res.wallUs || (res.durationMs * 1000))
+        const msg = `Ran ${res.executed} cell(s) in ${dur}`
+        setStatus(msg, res.failed > 0 ? "err" : "ready")
+        showToast(res.failed > 0 ? `${msg} (${res.failed} failed)` : msg, { kind: res.failed > 0 ? "error" : "success", durationMs: 3200 })
+    } catch (e) {
+        clearCellsRunning([id])
+        if (activeRunController === ctrl) { activeRunController = null; syncInterruptButton() }
+        if (e && e.name === "AbortError") { return }
+        setStatus("Run failed", "err")
+        showToast(`Run failed: ${e.message || e}`, { kind: "error" })
+        renderCells()
     }
-    setStatus(`Ran ${res.executed} cell(s) in ${fmtDuration(res.wallUs || (res.durationMs * 1000))}`, res.failed > 0 ? "err" : "ready")
 }
 
-window.upnoteRunCell = async (id) => {
+window.upnoteRunCell = async (id, advance) => {
     selectedCellId = id
-    runningCells[id] = true
+    markCellsRunning([id])
     renderCells()
     setStatus(`Running ${id}...`, "busy")
-    const res = await api("/api/cell/run", { method: "POST", body: JSON.stringify({ id, reactive: true }) })
-    delete runningCells[id]
-    if (res.events) { res.events.forEach(appendEventLog) }
-    await refreshAll()
-    setStatus(`Ran ${res.executed} cell(s) in ${fmtDuration(res.wallUs || (res.durationMs * 1000))}`, res.failed > 0 ? "err" : "ready")
+    const ctrl = new AbortController()
+    activeRunController = ctrl
+    syncInterruptButton()
+    try {
+        const res = await api("/api/cell/run", { method: "POST", body: JSON.stringify({ id, reactive: true }), signal: ctrl.signal })
+        clearCellsRunning([id])
+        if (activeRunController === ctrl) { activeRunController = null; syncInterruptButton() }
+        if (res.events) { res.events.forEach(appendEventLog) }
+        await refreshAll()
+        if (advance && currentNotebook && currentNotebook.cells) {
+            const idx = currentNotebook.cells.findIndex((c) => c.id === id)
+            if (idx >= 0 && idx + 1 < currentNotebook.cells.length) {
+                window.upnoteFocusCell(currentNotebook.cells[idx + 1].id)
+            }
+        }
+        const dur = fmtDuration(res.wallUs || (res.durationMs * 1000))
+        const msg = `Ran ${res.executed} cell(s) in ${dur}`
+        setStatus(msg, res.failed > 0 ? "err" : "ready")
+        showToast(res.failed > 0 ? `${msg} (${res.failed} failed)` : msg, { kind: res.failed > 0 ? "error" : "success", durationMs: 3200 })
+    } catch (e) {
+        clearCellsRunning([id])
+        if (activeRunController === ctrl) { activeRunController = null; syncInterruptButton() }
+        if (e && e.name === "AbortError") { return }
+        setStatus("Run failed", "err")
+        showToast(`Run failed: ${e.message || e}`, { kind: "error" })
+        renderCells()
+    }
 }
 
 window.upnoteRunSelected = async () => {
     closeAllMenus()
     if (selectedCellId) {
-        await window.upnoteRunCell(selectedCellId)
+        await window.upnoteRunCell(selectedCellId, false)
     } else {
         await window.upnoteRunAll(false)
     }
 }
 
 window.upnoteDeleteCell = async (id) => {
-    await api("/api/cell/delete", { method: "POST", body: JSON.stringify({ id }) })
-    if (selectedCellId === id) { selectedCellId = "" }
-    await refreshAll()
+    const cells = (currentNotebook && currentNotebook.cells) || []
+    const idx = cells.findIndex((c) => c.id === id)
+    if (idx < 0) { return }
+    const snapshot = JSON.parse(JSON.stringify(cells[idx]))
+    try {
+        await api("/api/cell/delete", { method: "POST", body: JSON.stringify({ id }) })
+        deletedCellStack.push({ index: idx, cell: snapshot })
+        if (deletedCellStack.length > 20) { deletedCellStack.shift() }
+        if (selectedCellId === id) {
+            const nextCell = cells[idx + 1] || cells[idx - 1]
+            selectedCellId = nextCell ? nextCell.id : ""
+        }
+        await refreshAll()
+        showToast(`Deleted cell ${id}`, {
+            kind: "info",
+            actionLabel: "Undo",
+            durationMs: 7000,
+            onAction: () => window.upnoteUndoDeleteCell()
+        })
+    } catch (e) {
+        showToast(`Delete cell failed: ${e.message || e}`, { kind: "error" })
+    }
+}
+
+window.upnoteUndoDeleteCell = async () => {
+    closeAllMenus()
+    if (deletedCellStack.length === 0) {
+        showToast("Nothing to undo", { kind: "info", durationMs: 2200 })
+        return
+    }
+    const item = deletedCellStack.pop()
+    const c = item.cell
+    const payload = {
+        id: c.id,
+        kind: c.kind || "code",
+        source: c.source || "",
+        language: c.language || "up",
+        index: item.index
+    }
+    if (c.kind === "control" && c.widget) {
+        payload.widget = c.widget
+    }
+    try {
+        const res = await api("/api/cell/add", { method: "POST", body: JSON.stringify(payload) })
+        if (res.id) { selectedCellId = res.id }
+        await refreshAll()
+        showToast(`Restored cell ${res.id || c.id}`, { kind: "success", durationMs: 2800 })
+    } catch (e) {
+        showToast(`Undo failed: ${e.message || e}`, { kind: "error" })
+    }
 }
 
 window.upnoteMoveCell = async (id, targetIdx) => {
-    await api("/api/cell/move", { method: "POST", body: JSON.stringify({ id, targetIdx }) })
-    await refreshAll()
+    try {
+        await api("/api/cell/move", { method: "POST", body: JSON.stringify({ id, targetIdx }) })
+        await refreshAll()
+    } catch (e) {
+        showToast(`Move cell failed: ${e.message || e}`, { kind: "error" })
+    }
 }
 
 window.upnoteRunAll = async (force) => {
     closeAllMenus()
+    const codeIds = ((currentNotebook && currentNotebook.cells) || []).filter((c) => c.kind === "code").map((c) => c.id)
+    markCellsRunning(codeIds)
+    renderCells()
     setStatus(force ? "Re-running all waves..." : "Running DAG waves...", "busy")
-    const res = await api("/api/run", { method: "POST", body: JSON.stringify({ force: !!force }) })
-    if (res.events) { res.events.forEach(appendEventLog) }
-    await refreshAll()
-    setStatus(`Ran ${res.executed} (${res.cached || 0} cached) in ${fmtDuration(res.wallUs || (res.durationMs * 1000))}`, res.failed > 0 ? "err" : "ready")
+    const ctrl = new AbortController()
+    activeRunController = ctrl
+    syncInterruptButton()
+    try {
+        const res = await api("/api/run", { method: "POST", body: JSON.stringify({ force: !!force }), signal: ctrl.signal })
+        clearCellsRunning(null)
+        if (activeRunController === ctrl) { activeRunController = null; syncInterruptButton() }
+        if (res.events) { res.events.forEach(appendEventLog) }
+        await refreshAll()
+        const dur = fmtDuration(res.wallUs || (res.durationMs * 1000))
+        const msg = `Ran ${res.executed} (${res.cached || 0} cached) in ${dur}`
+        setStatus(msg, res.failed > 0 ? "err" : "ready")
+        showToast(res.failed > 0 ? `${msg} — ${res.failed} failed` : msg, { kind: res.failed > 0 ? "error" : "success", durationMs: 3600 })
+    } catch (e) {
+        clearCellsRunning(null)
+        if (activeRunController === ctrl) { activeRunController = null; syncInterruptButton() }
+        if (e && e.name === "AbortError") { return }
+        setStatus("Run failed", "err")
+        showToast(`Run failed: ${e.message || e}`, { kind: "error" })
+        renderCells()
+    }
 }
 
 window.upnoteSetWidget = async (varName, value) => {
     setStatus(`Updating ${varName} = ${value}...`, "busy")
-    const res = await api("/api/widget", { method: "POST", body: JSON.stringify({ varName, value: String(value) }) })
-    if (res.events) { res.events.forEach(appendEventLog) }
-    await refreshAll()
-    setStatus(`Updated ${varName} in ${fmtDuration(res.wallUs || (res.durationMs * 1000))}`, "ready")
+    try {
+        const res = await api("/api/widget", { method: "POST", body: JSON.stringify({ varName, value: String(value) }) })
+        if (res.events) { res.events.forEach(appendEventLog) }
+        await refreshAll()
+        setStatus(`Updated ${varName} in ${fmtDuration(res.wallUs || (res.durationMs * 1000))}`, "ready")
+    } catch (e) {
+        setStatus("Widget error", "err")
+        showToast(`Widget update failed: ${e.message || e}`, { kind: "error" })
+    }
 }
 
 window.upnoteWidgetInput = (varName, value, labelEl) => {
@@ -1783,19 +2940,24 @@ window.upnoteRunConsole = async () => {
     const cmd = inp.value.trim()
     if (!cmd) { return }
     inp.value = ""
-    const res = await api("/api/console", { method: "POST", body: JSON.stringify({ command: cmd }) })
-    const out = document.getElementById("consoleOut")
-    if (out) {
-        out.textContent += `\nupnote> ${cmd}\n${res.output || ""}`
-        out.scrollTop = out.scrollHeight
+    try {
+        const res = await api("/api/console", { method: "POST", body: JSON.stringify({ command: cmd }) })
+        const out = document.getElementById("consoleOut")
+        if (out) {
+            out.textContent += `\nupnote> ${cmd}\n${res.output || ""}`
+            out.scrollTop = out.scrollHeight
+        }
+        await refreshAll()
+    } catch (e) {
+        showToast(`Console error: ${e.message || e}`, { kind: "error" })
     }
-    await refreshAll()
 }
 
 window.upnoteToggleExtension = (extId) => {
     const ex = extMap[extId]
     if (!ex) { return }
     window.UpNote.extensions.setEnabled(extId, !ex.enabled)
+    showToast(`${ex.name} ${ex.enabled ? "enabled" : "disabled"}`, { kind: "info", durationMs: 2400 })
 }
 
 window.upnoteReloadExtensions = async () => {
@@ -1805,6 +2967,7 @@ window.upnoteReloadExtensions = async () => {
     renderExtensionChrome()
     renderExtensionsPanel()
     setStatus("Reloaded extensions", "ready")
+    showToast("Reloaded workspace extensions", { kind: "success", durationMs: 2600 })
 }
 
 window.upnoteRunExtMenu = (extId, idx) => {
@@ -1834,22 +2997,158 @@ window.upnoteToggleTheme = () => {
     renderCells()
 }
 
-document.addEventListener("click", () => { closeAllMenus() })
+func isTypingElement(target) {
+    if (!target || !target.tagName) { return false }
+    const tag = target.tagName.toLowerCase()
+    return tag === "input" || tag === "textarea" || tag === "select" || target.isContentEditable
+}
+
+document.addEventListener("click", (ev) => {
+    closeAllMenus()
+    const focusBtn = ev.target && ev.target.closest ? ev.target.closest("[data-focus-cell]") : null
+    if (focusBtn) {
+        const cid = focusBtn.getAttribute("data-focus-cell")
+        if (cid) { window.upnoteFocusCell(cid) }
+    }
+    const confirmModal = document.getElementById("confirmModal")
+    if (confirmModal && ev.target === confirmModal) {
+        window.upnoteCloseConfirm(false)
+    }
+    const scModal = document.getElementById("shortcutsModal")
+    if (scModal && ev.target === scModal) {
+        window.upnoteToggleShortcuts(false)
+    }
+})
 
 document.addEventListener("keydown", (ev) => {
     if (ev.isComposing || ev.keyCode === 229) { return }
-    if (ev.key === "Escape") {
-        closeAllMenus()
-        if (isMobileViewport()) { window.upnoteCloseSidebar() }
+
+    const confirmModal = document.getElementById("confirmModal")
+    if (confirmModal && confirmModal.matches(".open")) {
+        if (ev.key === "Escape") {
+            ev.preventDefault()
+            window.upnoteCloseConfirm(false)
+        } else if (ev.key === "Tab") {
+            const cBtn = document.getElementById("confirmCancelBtn")
+            const oBtn = document.getElementById("confirmOkBtn")
+            if (cBtn && oBtn) {
+                ev.preventDefault()
+                if (document.activeElement === cBtn) { oBtn.focus() } else { cBtn.focus() }
+            }
+        }
         return
     }
+
+    const scModal = document.getElementById("shortcutsModal")
+    if (scModal && scModal.matches(".open")) {
+        if (ev.key === "Escape") {
+            ev.preventDefault()
+            window.upnoteToggleShortcuts(false)
+        }
+        return
+    }
+
+    if (ev.key === "Escape") {
+        pendingDeleteKeyTime = 0
+        closeAllMenus()
+        if (isMobileViewport()) { window.upnoteCloseSidebar() }
+        if (Object.keys(editingCells).length > 0) {
+            editingCells = {}
+            setMode("command")
+            renderCells()
+        } else {
+            setMode("command")
+        }
+        return
+    }
+
     if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "s") {
         ev.preventDefault()
         window.upnoteSaveNotebook()
-    } else if ((ev.ctrlKey || ev.metaKey) && ev.altKey && ev.key.toLowerCase() === "n") {
+        return
+    }
+    if ((ev.ctrlKey || ev.metaKey) && ev.altKey && ev.key.toLowerCase() === "n") {
         ev.preventDefault()
         window.upnoteBeginCreate("notebook")
+        return
     }
+
+    if (isTypingElement(ev.target)) { return }
+    if (activeTab !== "cells") { return }
+
+    const cells = (currentNotebook && currentNotebook.cells) || []
+    const curIdx = cells.findIndex((c) => c.id === selectedCellId)
+
+    if (ev.key === "Enter" && (ev.shiftKey || ev.ctrlKey || ev.metaKey)) {
+        if (selectedCellId) {
+            ev.preventDefault()
+            window.upnoteRunCell(selectedCellId, ev.shiftKey)
+        }
+        return
+    }
+    if (ev.key === "Enter" && !ev.shiftKey && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+        if (selectedCellId) {
+            const c = cells[curIdx]
+            if (c && c.kind !== "control") {
+                ev.preventDefault()
+                window.upnoteStartEdit(selectedCellId)
+            }
+        }
+        return
+    }
+    if (ev.ctrlKey || ev.metaKey || ev.altKey) { return }
+
+    const key = ev.key
+    const low = key.toLowerCase()
+    if (key === "?") {
+        ev.preventDefault()
+        window.upnoteToggleShortcuts(true)
+        return
+    }
+    if (low === "j" || key === "ArrowDown") {
+        if (cells.length > 0) {
+            ev.preventDefault()
+            const next = Math.min(cells.length - 1, curIdx < 0 ? 0 : curIdx + 1)
+            window.upnoteFocusCell(cells[next].id)
+        }
+        return
+    }
+    if (low === "k" || key === "ArrowUp") {
+        if (cells.length > 0) {
+            ev.preventDefault()
+            const prev = Math.max(0, curIdx <= 0 ? 0 : curIdx - 1)
+            window.upnoteFocusCell(cells[prev].id)
+        }
+        return
+    }
+    if (low === "a") {
+        ev.preventDefault()
+        window.upnoteInsertAbove(curIdx < 0 ? 0 : curIdx)
+        return
+    }
+    if (low === "b") {
+        ev.preventDefault()
+        window.upnoteInsertBelow(curIdx < 0 ? cells.length - 1 : curIdx)
+        return
+    }
+    if (low === "z") {
+        ev.preventDefault()
+        window.upnoteUndoDeleteCell()
+        return
+    }
+    if (low === "d") {
+        ev.preventDefault()
+        const now = Date.now()
+        if (pendingDeleteKeyTime > 0 && (now - pendingDeleteKeyTime) < 700 && selectedCellId) {
+            pendingDeleteKeyTime = 0
+            window.upnoteDeleteCell(selectedCellId)
+        } else if (selectedCellId) {
+            pendingDeleteKeyTime = now
+            setStatus("Press D again to delete selected cell", "ready")
+        }
+        return
+    }
+    pendingDeleteKeyTime = 0
 })
 
 window.addEventListener("resize", () => {
@@ -1863,6 +3162,8 @@ window.addEventListener("resize", () => {
 document.addEventListener("DOMContentLoaded", async () => {
     registerBuiltinExtensions()
     syncSidebarAria()
+    setMode("command")
+    syncInterruptButton()
     try {
         const params = new URLSearchParams(window.location.search)
         const qTheme = params.get("theme")
@@ -1881,3 +3182,8 @@ document.addEventListener("DOMContentLoaded", async () => {
     await refreshAll()
     connectEventStream()
 })
+
+
+
+
+

@@ -263,9 +263,11 @@ export func App({ initialPath = "/" }) {
                 onOpenSearch={() => setSearchOpen(true)}
                 repoUrl="https://github.com/KennethanCeyer/upnote"
                 repoTitle="GitHub: KennethanCeyer/upnote"
+                skipToContentHref="#main-content"
+                skipToContentLabel="Skip to content"
             />
-            <main className={isDocsRoute ? "app-main" : "site-main"}>
-                {isDocsRoute ? (
+            {isDocsRoute ? (
+                <div className="app-main">
                     <DocsLayout
                         chapters={DOC_CHAPTERS}
                         groups={DOC_GROUPS}
@@ -274,7 +276,10 @@ export func App({ initialPath = "/" }) {
                         theme={theme}
                         editUrl="https://github.com/KennethanCeyer/upnote/edit/main/website/src/data/docs.upx"
                     />
-                ) : route === "/benchmarks" ? (
+                </div>
+            ) : (
+            <main id="main-content" tabIndex={-1} className="site-main">
+                {route === "/benchmarks" ? (
                     <BenchmarksPage theme={theme} />
                 ) : route === "/extensions" ? (
                     <section className="sec" style={{ borderBottom: "none" }}>
@@ -413,6 +418,7 @@ export func App({ initialPath = "/" }) {
                     </div>
                 )}
             </main>
+            )}
             <SiteFooter
                 brandName="upnote"
                 metaText="Apache-2.0. Reactive notebooks for up."

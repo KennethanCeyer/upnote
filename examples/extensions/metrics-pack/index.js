@@ -182,7 +182,7 @@
             return `<div class="ext-outline-empty">No sections yet</div>`;
           }
           return `<div class="ext-outline-list">${headings.map((h) =>
-            `<button type="button" class="ext-outline-item" onclick="window.upnoteFocusCell('${host.escapeHtml(h.id)}')">${host.escapeHtml(h.text)}</button>`
+            `<button type="button" class="ext-outline-item" data-focus-cell="${host.escapeHtml(h.id)}">${host.escapeHtml(h.text)}</button>`
           ).join("")}</div>`;
         }
       });

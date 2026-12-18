@@ -454,17 +454,45 @@ func main() {
     return sb.str()
 }
 
-## Sendable worker function supporting parameterized native binary caching and runtime widget arguments.
-## Returns a pipe-delimited telemetry header "rc|compileUs|execWallUs|totalWallUs|binHit".
+## Request cooperative cancellation of an active notebook kernel run using a marker file path.
+##
+## @param cancelFile Path to the kernel interrupt flag file.
+## @return True when the cancel marker file was written.
+func requestKernelInterrupt(cancelFile: str) -> bool {
+    if len(cancelFile) == 0 { return false }
+    _ = file.writeAll(cancelFile, "1")
+    return file.exists(cancelFile)
+}
+
+## Clear any pending kernel interrupt flag before starting a new execution wave.
+##
+## @param cancelFile Path to the kernel interrupt flag file.
+func clearKernelInterrupt(cancelFile: str) -> nil {
+    if len(cancelFile) > 0 && file.exists(cancelFile) {
+        _ = file.remove(cancelFile)
+    }
+}
+
+## Check whether a kernel interrupt has been requested for the given marker file path.
+##
+## @param cancelFile Path to the kernel interrupt flag file.
+## @return True when execution should be cancelled.
+func isKernelInterrupted(cancelFile: str) -> bool {
+    if len(cancelFile) == 0 { return false }
+    return file.exists(cancelFile)
+}
+
+## Sendable worker function with optional compiled binary caching, runtime widget arguments, and per-cell timeout enforcement.
 ##
 ## @param upBin Path to up compiler executable.
-## @param srcPath Temporary .up source path (may be empty on binary cache hit).
-## @param binPath Target compiled executable path (cached path when useBinCache is true, temp path otherwise).
+## @param srcPath Temporary .up source path (empty when binary is already cached).
+## @param binPath Target or cached compiled executable path.
 ## @param outPath Temporary combined stdout/stderr capture path.
-## @param argStr Shell-safe preformatted runtime widget argument string (e.g. " UPW:gain=322e35").
+## @param argStr Optional space-prefixed CLI arguments (e.g. UPW_var=hex pairs).
 ## @param useBinCache When true, reuse existing binPath or atomically publish newly built binary to binPath.
+## @param timeoutMs Maximum runtime in milliseconds for the compiled cell (0 disables timeout).
 ## @return Compact telemetry string "rc|compileUs|execWallUs|totalWallUs|binHit".
-func kernelExecWorkerCached(upBin: str, srcPath: str, binPath: str, outPath: str, argStr: str, useBinCache: bool) -> str {
+func kernelExecWorkerTimeout(upBin: str, srcPath: str, binPath: str, outPath: str, argStr: str, useBinCache: bool, timeoutMs: int) -> str {
     t0 = time.nowUs()
     compileUs = 0
     binHit = 0
@@ -500,12 +528,32 @@ func kernelExecWorkerCached(upBin: str, srcPath: str, binPath: str, outPath: str
     tRun0 = time.nowUs()
     runCmd = "\"" + execBin + "\"" + argStr + " > \"" + outPath + "\" 2>&1"
     if os.platform() == "windows" {
-        runCmd = "call \"" + execBin + "\"" + argStr + " > \"" + outPath + "\" 2>&1"
+        if timeoutMs > 0 {
+            runCmd = "powershell -NoProfile -Command \"$p = Start-Process -FilePath '" + execBin + "' -RedirectStandardOutput '" + outPath + "' -PassThru -NoNewWindow; if (-not $p.WaitForExit(" + str(timeoutMs) + ")) { $p.Kill(); exit 124 } else { exit $p.ExitCode }\""
+        } else {
+            runCmd = "call \"" + execBin + "\"" + argStr + " > \"" + outPath + "\" 2>&1"
+        }
+    } else if timeoutMs > 0 {
+        wholeSec = timeoutMs / 1000
+        remMs = timeoutMs - wholeSec * 1000
+        fracStr = str(remMs)
+        if remMs < 10 {
+            fracStr = "00" + fracStr
+        } else if remMs < 100 {
+            fracStr = "0" + fracStr
+        }
+        sleepDur = str(wholeSec) + "." + fracStr
+        runCmd = "sh -c '\"" + execBin + "\"" + argStr + " > \"" + outPath + "\" 2>&1 & pid=$!; (sleep " + sleepDur + "; if kill -0 $pid 2>/dev/null; then printf \"\\nCell execution timed out after " + str(timeoutMs) + " ms\\n\" >> \"" + outPath + "\"; kill -9 $pid 2>/dev/null; fi) & wpid=$!; wait $pid; rc=$?; kill $wpid 2>/dev/null; wait $wpid 2>/dev/null; exit $rc'"
     }
     runRc = process.exec(runCmd)
     tRun1 = time.nowUs()
     execWallUs = tRun1 - tRun0
     totalWallUs = tRun1 - t0
+    if timeoutMs > 0 && runRc != 0 && file.exists(outPath) {
+        if file.readAll(outPath).contains("Cell execution timed out after") {
+            runRc = 124
+        }
+    }
     if len(srcPath) > 0 && file.exists(srcPath) { _ = file.remove(srcPath) }
     if !useBinCache {
         if file.exists(execBin) { _ = file.remove(execBin) }
@@ -513,6 +561,19 @@ func kernelExecWorkerCached(upBin: str, srcPath: str, binPath: str, outPath: str
         _ = file.remove(execBin)
     }
     return str(runRc) + "|" + str(compileUs) + "|" + str(execWallUs) + "|" + str(totalWallUs) + "|" + str(binHit)
+}
+
+## Sendable worker function with optional compiled binary caching and runtime widget arguments.
+##
+## @param upBin Path to up compiler executable.
+## @param srcPath Temporary .up source path (empty when binary is already cached).
+## @param binPath Target or cached compiled executable path.
+## @param outPath Temporary combined stdout/stderr capture path.
+## @param argStr Optional space-prefixed CLI arguments (e.g. UPW_var=hex pairs).
+## @param useBinCache When true, reuse existing binPath or atomically publish newly built binary to binPath.
+## @return Compact telemetry string "rc|compileUs|execWallUs|totalWallUs|binHit".
+func kernelExecWorkerCached(upBin: str, srcPath: str, binPath: str, outPath: str, argStr: str, useBinCache: bool) -> str {
+    return kernelExecWorkerTimeout(upBin, srcPath, binPath, outPath, argStr, useBinCache, 0)
 }
 
 ## Sendable worker function executed concurrently on UpFlow threads to compile and run one isolated cell.
@@ -576,6 +637,14 @@ func applyWorkerResult(cell: Cell, workerRes: str, outPath: str, runNum: int, wa
         cell.status = "ok"
         cell.contentHash = fingerprint
         return true
+    }
+    if rc == 124 {
+        cell.status = "timeout"
+        cell.contentHash = ""
+        if len(cell.outputs) == 0 {
+            _ = cell.addOutput("text/plain", "Cell execution timed out")
+        }
+        return false
     }
     cell.status = "error"
     cell.contentHash = ""
@@ -690,8 +759,10 @@ func executeCodeCell(preludeImports: List<str>, preludeBody: List<str>, cell: Ce
 ## @param targetWaves Ordered list of parallel waves (cell index lists) to run.
 ## @param forceResult When true, bypass per-cell result content-hash cache and evaluate every targeted cell.
 ## @param useBinCache When true, compile parameterized native binaries and reuse cached binaries across widget/reactive runs.
+## @param timeoutMs Per-cell runtime timeout in milliseconds (0 disables timeout).
+## @param cancelFile Optional path to a cooperative interrupt marker file checked before each wave.
 ## @return RunSummary telemetry including parallel speedup, peak RSS, and stream events.
-func runNotebookWavesCached(nb: Notebook, plan: DagPlan, targetWaves: List<List<int>>, forceResult: bool, useBinCache: bool) -> RunSummary {
+func runNotebookWavesOptions(nb: Notebook, plan: DagPlan, targetWaves: List<List<int>>, forceResult: bool, useBinCache: bool, timeoutMs: int, cancelFile: str) -> RunSummary {
     tStartUs = time.nowUs()
     fps = computeCellFingerprints(nb, plan)
     upBin = resolveUpCompiler()
@@ -712,6 +783,21 @@ func runNotebookWavesCached(nb: Notebook, plan: DagPlan, targetWaves: List<List<
 
     for wi in range(len(targetWaves)) {
         wave = targetWaves[wi]
+        if isKernelInterrupted(cancelFile) {
+            for ci in range(len(wave)) {
+                idx = wave[ci]
+                c = nb.cells[idx]
+                if c.kind == "code" {
+                    c.status = "cancelled"
+                    c.contentHash = ""
+                    c.outputs = [CellOutput("text/plain", "Execution cancelled by user")]
+                    failed += 1
+                    evSeq += 1
+                    events.push(KernelEvent(evSeq, "cell_cancelled", c.id, wi, 0, "interrupted"))
+                }
+            }
+            continue
+        }
         evSeq += 1
         events.push(KernelEvent(evSeq, "wave_start", "", wi, 0, "wave " + str(wi) + " (" + str(len(wave)) + " cells)"))
 
@@ -808,7 +894,7 @@ func runNotebookWavesCached(nb: Notebook, plan: DagPlan, targetWaves: List<List<
         bn = len(batchIndices)
         if bn == 1 {
             idx0 = batchIndices[0]
-            res0 = kernelExecWorkerCached(upBin, batchSrcPaths[0], batchBinPaths[0], batchOutPaths[0], batchArgStrs[0], useBinCache)
+            res0 = kernelExecWorkerTimeout(upBin, batchSrcPaths[0], batchBinPaths[0], batchOutPaths[0], batchArgStrs[0], useBinCache, timeoutMs)
             ok0 = applyWorkerResult(nb.cells[idx0], res0, batchOutPaths[0], batchRunNums[0], wi, fps[idx0])
             executed += 1
             if ok0 {
@@ -819,12 +905,14 @@ func runNotebookWavesCached(nb: Notebook, plan: DagPlan, targetWaves: List<List<
             } else {
                 failed += 1
                 evSeq += 1
-                events.push(KernelEvent(evSeq, "cell_error", nb.cells[idx0].id, wi, nb.cells[idx0].wallUs, "error"))
+                errDetail0 = "error"
+                if nb.cells[idx0].status == "timeout" { errDetail0 = "timeout" }
+                events.push(KernelEvent(evSeq, "cell_error", nb.cells[idx0].id, wi, nb.cells[idx0].wallUs, errDetail0))
             }
         } else if bn > 1 {
             flows = List<UpFlow<str>>()
             for bi in range(bn) {
-                flows.push(up kernelExecWorkerCached(upBin, batchSrcPaths[bi], batchBinPaths[bi], batchOutPaths[bi], batchArgStrs[bi], useBinCache))
+                flows.push(up kernelExecWorkerTimeout(upBin, batchSrcPaths[bi], batchBinPaths[bi], batchOutPaths[bi], batchArgStrs[bi], useBinCache, timeoutMs))
             }
             for bi in range(len(flows)) {
                 wRes = down flows[bi]
@@ -839,7 +927,9 @@ func runNotebookWavesCached(nb: Notebook, plan: DagPlan, targetWaves: List<List<
                 } else {
                     failed += 1
                     evSeq += 1
-                    events.push(KernelEvent(evSeq, "cell_error", nb.cells[idx].id, wi, nb.cells[idx].wallUs, "error"))
+                    errDetail = "error"
+                    if nb.cells[idx].status == "timeout" { errDetail = "timeout" }
+                    events.push(KernelEvent(evSeq, "cell_error", nb.cells[idx].id, wi, nb.cells[idx].wallUs, errDetail))
                 }
             }
         }
@@ -848,6 +938,32 @@ func runNotebookWavesCached(nb: Notebook, plan: DagPlan, targetWaves: List<List<
     totalWallUs = time.nowUs() - tStartUs
     prof = buildNotebookProfile(nb, plan, totalWallUs)
     return RunSummary(executed, cached, failed, totalWallUs / 1000, totalWallUs, len(targetWaves), prof.parallelSpeedup, prof.peakRssBytes, events)
+}
+
+## Execute specified parallel DAG waves of a Notebook with configurable result and native binary caching.
+##
+## @param nb Notebook to execute in place.
+## @param plan Precomputed DagPlan for nb.
+## @param targetWaves Ordered list of parallel waves (cell index lists) to run.
+## @param forceResult When true, bypass per-cell result content-hash cache and evaluate every targeted cell.
+## @param useBinCache When true, compile parameterized native binaries and reuse cached binaries across widget/reactive runs.
+## @return RunSummary telemetry including parallel speedup, peak RSS, and stream events.
+func runNotebookWavesCached(nb: Notebook, plan: DagPlan, targetWaves: List<List<int>>, forceResult: bool, useBinCache: bool) -> RunSummary {
+    return runNotebookWavesOptions(nb, plan, targetWaves, forceResult, useBinCache, 0, "")
+}
+
+## Execute all cells in a Notebook in parallel reactive DAG waves with optional per-cell timeout and cooperative cancellation.
+##
+## @param nb Notebook to execute in place.
+## @param timeoutMs Maximum runtime in milliseconds per cell (0 disables timeout).
+## @param cancelFile Optional path to a cooperative interrupt flag file.
+## @return RunSummary telemetry record.
+func runNotebookWithOptions(nb: Notebook, timeoutMs: int, cancelFile: str) -> RunSummary {
+    plan = buildNotebookDag(nb)
+    if plan.hasCycle {
+        throw Error("Cannot execute notebook: circular reactive cell dependency detected")
+    }
+    return runNotebookWavesOptions(nb, plan, plan.waves, true, false, timeoutMs, cancelFile)
 }
 
 ## Execute specified parallel DAG waves of a Notebook with UpFlow concurrency and content-hash caching.

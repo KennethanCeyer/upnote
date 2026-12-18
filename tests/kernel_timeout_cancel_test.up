@@ -1,0 +1,68 @@
+# Parallel kernel timeout enforcement, cooperative cancellation, and wave error isolation tests
+
+import file
+import path
+import os
+import time
+import { Cell, Notebook } from model
+import { clearKernelInterrupt, isKernelInterrupted, requestKernelInterrupt, runNotebook, runNotebookWithOptions } from kernel
+
+test "kernel_timeout_cancel: cooperative interrupt marker lifecycle and cancelled wave execution" {
+    assert(!requestKernelInterrupt(""))
+    assert(!isKernelInterrupted(""))
+    clearKernelInterrupt("")
+
+    cancelPath = path.join(file.tempDir(), "upnote_test_cancel_" + str(os.pid()) + "_" + str(time.nowNs()) + ".flag")
+    clearKernelInterrupt(cancelPath)
+    assert(!isKernelInterrupted(cancelPath))
+    assert(requestKernelInterrupt(cancelPath))
+    assert(isKernelInterrupted(cancelPath))
+
+    nb = Notebook("Cancel Test", "test")
+    _ = nb.addCell(Cell("c1", "code", "x = 1\nprint(x)"))
+    _ = nb.addCell(Cell("c2", "code", "y = x + 2\nprint(y)"))
+
+    summ = runNotebookWithOptions(nb, 0, cancelPath)
+    assertEq(summ.cellsExecuted, 0)
+    assertEq(summ.cellsFailed, 2)
+    assertEq(nb.cells[0].status, "cancelled")
+    assertEq(nb.cells[1].status, "cancelled")
+    assert(nb.cells[0].outputs[0].data.contains("cancelled"))
+
+    sawCancelEvent = false
+    for i in range(len(summ.events)) {
+        if summ.events[i].kind == "cell_cancelled" {
+            sawCancelEvent = true
+        }
+    }
+    assert(sawCancelEvent)
+
+    clearKernelInterrupt(cancelPath)
+    assert(!isKernelInterrupted(cancelPath))
+}
+
+test "kernel_timeout_cancel: per-cell timeout terminates long-running cell cleanly" {
+    nb = Notebook("Timeout Test", "test")
+    _ = nb.addCell(Cell("slow", "code", "t0 = time.nowMs()\nwhile time.nowMs() - t0 < 2500 {}\nprint(\"done\")"))
+
+    summ = runNotebookWithOptions(nb, 300, "")
+    assertEq(summ.cellsExecuted, 1)
+    assertEq(summ.cellsFailed, 1)
+    assertEq(nb.cells[0].status, "timeout")
+}
+
+test "kernel_timeout_cancel: parallel UpFlow wave isolates failing cell from healthy sibling" {
+    nb = Notebook("Parallel Isolation", "test")
+    _ = nb.addCell(Cell("good_a", "code", "a = 21 * 2\nprint(\"ok_a=\" + str(a))"))
+    _ = nb.addCell(Cell("bad_b", "code", "throw Error(\"boom\")"))
+    _ = nb.addCell(Cell("good_c", "code", "c = 100 + 23\nprint(\"ok_c=\" + str(c))"))
+
+    summ = runNotebook(nb)
+    assertEq(summ.cellsExecuted, 3)
+    assertEq(summ.cellsFailed, 1)
+    assertEq(nb.cells[0].status, "ok")
+    assertEq(nb.cells[1].status, "error")
+    assertEq(nb.cells[2].status, "ok")
+    assert(nb.cells[0].outputs[0].data.contains("ok_a=42"))
+    assert(nb.cells[2].outputs[0].data.contains("ok_c=123"))
+}

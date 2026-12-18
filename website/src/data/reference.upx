@@ -2,8 +2,8 @@
 
 export const REFERENCE_STATS = {
     "moduleCount": 16,
-    "totalSymbols": 217,
-    "documentedSymbols": 217,
+    "totalSymbols": 225,
+    "documentedSymbols": 225,
     "coveragePct": 100
 }
 
@@ -20,7 +20,7 @@ export const REFERENCE_MODULES = [
         "file": "src/model.up",
         "title": "Notebook Document Model",
         "summary": "Notebook, Cell, CellOutput MIME records, interactive WidgetSpec controls, and .upnb/.ipynb codecs.",
-        "count": 41
+        "count": 43
     },
     {
         "id": "dag",
@@ -34,7 +34,7 @@ export const REFERENCE_MODULES = [
         "file": "src/kernel.up",
         "title": "Native up Kernel",
         "summary": "Cell evaluation with widget injection, session prelude accumulation, rich UPNOTE_MIME capture, and timing profiler.",
-        "count": 33
+        "count": 39
     },
     {
         "id": "profiler",
@@ -952,11 +952,31 @@ export const REFERENCE_ITEMS = [
         "fields": []
     },
     {
+        "id": "model-recoverupnbjson",
+        "module": "model",
+        "moduleTitle": "Notebook Document Model",
+        "file": "src/model.up",
+        "line": 587,
+        "kind": "func",
+        "name": "recoverUpnbJson",
+        "signature": "func recoverUpnbJson(text: str) -> Notebook",
+        "summary": "Recover a Notebook from a potentially corrupted or partially damaged .upnb JSON string. Attempts strict parsing first, then tries extracting the outermost JSON object envelope, and falls back to a safe diagnostic notebook instead of crashing on unparseable content.",
+        "params": [
+            {
+                "name": "text",
+                "desc": "Raw .upnb file text (possibly truncated or wrapped with trailing bytes)."
+            }
+        ],
+        "returns": "Parsed or safely recovered Notebook document.",
+        "example": "",
+        "fields": []
+    },
+    {
         "id": "model-parseipynbjson",
         "module": "model",
         "moduleTitle": "Notebook Document Model",
         "file": "src/model.up",
-        "line": 568,
+        "line": 612,
         "kind": "func",
         "name": "parseIpynbJson",
         "signature": "func parseIpynbJson(text: str) -> Notebook",
@@ -976,7 +996,7 @@ export const REFERENCE_ITEMS = [
         "module": "model",
         "moduleTitle": "Notebook Document Model",
         "file": "src/model.up",
-        "line": 673,
+        "line": 717,
         "kind": "func",
         "name": "readNotebook",
         "signature": "func readNotebook(path: str) -> Notebook",
@@ -992,11 +1012,31 @@ export const REFERENCE_ITEMS = [
         "fields": []
     },
     {
+        "id": "model-readnotebookrecover",
+        "module": "model",
+        "moduleTitle": "Notebook Document Model",
+        "file": "src/model.up",
+        "line": 729,
+        "kind": "func",
+        "name": "readNotebookRecover",
+        "signature": "func readNotebookRecover(path: str) -> Notebook",
+        "summary": "Read a .upnb or .ipynb file from disk with automatic corruption recovery for damaged .upnb documents.",
+        "params": [
+            {
+                "name": "path",
+                "desc": "Path to a .upnb or .ipynb file."
+            }
+        ],
+        "returns": "Parsed or recovered Notebook document.",
+        "example": "",
+        "fields": []
+    },
+    {
         "id": "model-writenotebook",
         "module": "model",
         "moduleTitle": "Notebook Document Model",
         "file": "src/model.up",
-        "line": 685,
+        "line": 752,
         "kind": "func",
         "name": "writeNotebook",
         "signature": "func writeNotebook(path: str, nb: Notebook) -> nil",
@@ -1020,7 +1060,7 @@ export const REFERENCE_ITEMS = [
         "module": "model",
         "moduleTitle": "Notebook Document Model",
         "file": "src/model.up",
-        "line": 692,
+        "line": 759,
         "kind": "method",
         "name": "Cell.isExecutable",
         "signature": "func Cell.isExecutable() -> bool",
@@ -1035,7 +1075,7 @@ export const REFERENCE_ITEMS = [
         "module": "model",
         "moduleTitle": "Notebook Document Model",
         "file": "src/model.up",
-        "line": 699,
+        "line": 766,
         "kind": "method",
         "name": "Cell.isReactiveControl",
         "signature": "func Cell.isReactiveControl() -> bool",
@@ -1050,7 +1090,7 @@ export const REFERENCE_ITEMS = [
         "module": "model",
         "moduleTitle": "Notebook Document Model",
         "file": "src/model.up",
-        "line": 707,
+        "line": 774,
         "kind": "method",
         "name": "[Cell].findIndexById",
         "signature": "func [Cell].findIndexById(id: str) -> int",
@@ -1070,7 +1110,7 @@ export const REFERENCE_ITEMS = [
         "module": "model",
         "moduleTitle": "Notebook Document Model",
         "file": "src/model.up",
-        "line": 718,
+        "line": 785,
         "kind": "func",
         "name": "createStarterNotebook",
         "signature": "func createStarterNotebook(title: str) -> Notebook",
@@ -1967,15 +2007,75 @@ export const REFERENCE_ITEMS = [
         "fields": []
     },
     {
-        "id": "kernel-kernelexecworkercached",
+        "id": "kernel-requestkernelinterrupt",
         "module": "kernel",
         "moduleTitle": "Native up Kernel",
         "file": "src/kernel.up",
-        "line": 467,
+        "line": 461,
         "kind": "func",
-        "name": "kernelExecWorkerCached",
-        "signature": "func kernelExecWorkerCached(upBin: str, srcPath: str, binPath: str, outPath: str, argStr: str, useBinCache: bool) -> str",
-        "summary": "Sendable worker function supporting parameterized native binary caching and runtime widget arguments. Returns a pipe-delimited telemetry header \"rc|compileUs|execWallUs|totalWallUs|binHit\".",
+        "name": "requestKernelInterrupt",
+        "signature": "func requestKernelInterrupt(cancelFile: str) -> bool",
+        "summary": "Request cooperative cancellation of an active notebook kernel run using a marker file path.",
+        "params": [
+            {
+                "name": "cancelFile",
+                "desc": "Path to the kernel interrupt flag file."
+            }
+        ],
+        "returns": "True when the cancel marker file was written.",
+        "example": "",
+        "fields": []
+    },
+    {
+        "id": "kernel-clearkernelinterrupt",
+        "module": "kernel",
+        "moduleTitle": "Native up Kernel",
+        "file": "src/kernel.up",
+        "line": 470,
+        "kind": "func",
+        "name": "clearKernelInterrupt",
+        "signature": "func clearKernelInterrupt(cancelFile: str) -> nil",
+        "summary": "Clear any pending kernel interrupt flag before starting a new execution wave.",
+        "params": [
+            {
+                "name": "cancelFile",
+                "desc": "Path to the kernel interrupt flag file."
+            }
+        ],
+        "returns": "",
+        "example": "",
+        "fields": []
+    },
+    {
+        "id": "kernel-iskernelinterrupted",
+        "module": "kernel",
+        "moduleTitle": "Native up Kernel",
+        "file": "src/kernel.up",
+        "line": 480,
+        "kind": "func",
+        "name": "isKernelInterrupted",
+        "signature": "func isKernelInterrupted(cancelFile: str) -> bool",
+        "summary": "Check whether a kernel interrupt has been requested for the given marker file path.",
+        "params": [
+            {
+                "name": "cancelFile",
+                "desc": "Path to the kernel interrupt flag file."
+            }
+        ],
+        "returns": "True when execution should be cancelled.",
+        "example": "",
+        "fields": []
+    },
+    {
+        "id": "kernel-kernelexecworkertimeout",
+        "module": "kernel",
+        "moduleTitle": "Native up Kernel",
+        "file": "src/kernel.up",
+        "line": 495,
+        "kind": "func",
+        "name": "kernelExecWorkerTimeout",
+        "signature": "func kernelExecWorkerTimeout(upBin: str, srcPath: str, binPath: str, outPath: str, argStr: str, useBinCache: bool, timeoutMs: int) -> str",
+        "summary": "Sendable worker function with optional compiled binary caching, runtime widget arguments, and per-cell timeout enforcement.",
         "params": [
             {
                 "name": "upBin",
@@ -1983,11 +2083,11 @@ export const REFERENCE_ITEMS = [
             },
             {
                 "name": "srcPath",
-                "desc": "Temporary .up source path (may be empty on binary cache hit)."
+                "desc": "Temporary .up source path (empty when binary is already cached)."
             },
             {
                 "name": "binPath",
-                "desc": "Target compiled executable path (cached path when useBinCache is true, temp path otherwise)."
+                "desc": "Target or cached compiled executable path."
             },
             {
                 "name": "outPath",
@@ -1995,7 +2095,51 @@ export const REFERENCE_ITEMS = [
             },
             {
                 "name": "argStr",
-                "desc": "Shell-safe preformatted runtime widget argument string (e.g. \" UPW:gain=322e35\")."
+                "desc": "Optional space-prefixed CLI arguments (e.g. UPW_var=hex pairs)."
+            },
+            {
+                "name": "useBinCache",
+                "desc": "When true, reuse existing binPath or atomically publish newly built binary to binPath."
+            },
+            {
+                "name": "timeoutMs",
+                "desc": "Maximum runtime in milliseconds for the compiled cell (0 disables timeout)."
+            }
+        ],
+        "returns": "Compact telemetry string \"rc|compileUs|execWallUs|totalWallUs|binHit\".",
+        "example": "",
+        "fields": []
+    },
+    {
+        "id": "kernel-kernelexecworkercached",
+        "module": "kernel",
+        "moduleTitle": "Native up Kernel",
+        "file": "src/kernel.up",
+        "line": 575,
+        "kind": "func",
+        "name": "kernelExecWorkerCached",
+        "signature": "func kernelExecWorkerCached(upBin: str, srcPath: str, binPath: str, outPath: str, argStr: str, useBinCache: bool) -> str",
+        "summary": "Sendable worker function with optional compiled binary caching and runtime widget arguments.",
+        "params": [
+            {
+                "name": "upBin",
+                "desc": "Path to up compiler executable."
+            },
+            {
+                "name": "srcPath",
+                "desc": "Temporary .up source path (empty when binary is already cached)."
+            },
+            {
+                "name": "binPath",
+                "desc": "Target or cached compiled executable path."
+            },
+            {
+                "name": "outPath",
+                "desc": "Temporary combined stdout/stderr capture path."
+            },
+            {
+                "name": "argStr",
+                "desc": "Optional space-prefixed CLI arguments (e.g. UPW_var=hex pairs)."
             },
             {
                 "name": "useBinCache",
@@ -2011,7 +2155,7 @@ export const REFERENCE_ITEMS = [
         "module": "kernel",
         "moduleTitle": "Native up Kernel",
         "file": "src/kernel.up",
-        "line": 526,
+        "line": 587,
         "kind": "func",
         "name": "kernelExecWorker",
         "signature": "func kernelExecWorker(upBin: str, srcPath: str, binPath: str, outPath: str) -> str",
@@ -2043,7 +2187,7 @@ export const REFERENCE_ITEMS = [
         "module": "kernel",
         "moduleTitle": "Native up Kernel",
         "file": "src/kernel.up",
-        "line": 539,
+        "line": 600,
         "kind": "func",
         "name": "applyWorkerResult",
         "signature": "func applyWorkerResult(cell: Cell, workerRes: str, outPath: str, runNum: int, waveIdx: int, fingerprint: str) -> bool",
@@ -2083,7 +2227,7 @@ export const REFERENCE_ITEMS = [
         "module": "kernel",
         "moduleTitle": "Native up Kernel",
         "file": "src/kernel.up",
-        "line": 595,
+        "line": 664,
         "kind": "func",
         "name": "collectUpstreamPreludeMode",
         "signature": "func collectUpstreamPreludeMode(cell: Cell, imports: List<str>, topDecls: List<str>, body: List<str>, parameterized: bool) -> nil",
@@ -2119,7 +2263,7 @@ export const REFERENCE_ITEMS = [
         "module": "kernel",
         "moduleTitle": "Native up Kernel",
         "file": "src/kernel.up",
-        "line": 642,
+        "line": 711,
         "kind": "func",
         "name": "collectUpstreamPrelude",
         "signature": "func collectUpstreamPrelude(cell: Cell, imports: List<str>, topDecls: List<str>, body: List<str>) -> nil",
@@ -2151,7 +2295,7 @@ export const REFERENCE_ITEMS = [
         "module": "kernel",
         "moduleTitle": "Native up Kernel",
         "file": "src/kernel.up",
-        "line": 651,
+        "line": 720,
         "kind": "func",
         "name": "buildWidgetArgString",
         "signature": "func buildWidgetArgString(nb: Notebook, ups: List<int>) -> str",
@@ -2175,7 +2319,7 @@ export const REFERENCE_ITEMS = [
         "module": "kernel",
         "moduleTitle": "Native up Kernel",
         "file": "src/kernel.up",
-        "line": 672,
+        "line": 741,
         "kind": "func",
         "name": "executeCodeCell",
         "signature": "func executeCodeCell(preludeImports: List<str>, preludeBody: List<str>, cell: Cell, runNum: int) -> bool",
@@ -2203,15 +2347,59 @@ export const REFERENCE_ITEMS = [
         "fields": []
     },
     {
+        "id": "kernel-runnotebookwavesoptions",
+        "module": "kernel",
+        "moduleTitle": "Native up Kernel",
+        "file": "src/kernel.up",
+        "line": 765,
+        "kind": "func",
+        "name": "runNotebookWavesOptions",
+        "signature": "func runNotebookWavesOptions(nb: Notebook, plan: DagPlan, targetWaves: List<List<int>>, forceResult: bool, useBinCache: bool, timeoutMs: int, cancelFile: str) -> RunSummary",
+        "summary": "Execute specified parallel DAG waves of a Notebook with explicit control over result caching and native binary caching.",
+        "params": [
+            {
+                "name": "nb",
+                "desc": "Notebook to execute in place."
+            },
+            {
+                "name": "plan",
+                "desc": "Precomputed DagPlan for nb."
+            },
+            {
+                "name": "targetWaves",
+                "desc": "Ordered list of parallel waves (cell index lists) to run."
+            },
+            {
+                "name": "forceResult",
+                "desc": "When true, bypass per-cell result content-hash cache and evaluate every targeted cell."
+            },
+            {
+                "name": "useBinCache",
+                "desc": "When true, compile parameterized native binaries and reuse cached binaries across widget/reactive runs."
+            },
+            {
+                "name": "timeoutMs",
+                "desc": "Per-cell runtime timeout in milliseconds (0 disables timeout)."
+            },
+            {
+                "name": "cancelFile",
+                "desc": "Optional path to a cooperative interrupt marker file checked before each wave."
+            }
+        ],
+        "returns": "RunSummary telemetry including parallel speedup, peak RSS, and stream events.",
+        "example": "",
+        "fields": []
+    },
+    {
         "id": "kernel-runnotebookwavescached",
         "module": "kernel",
         "moduleTitle": "Native up Kernel",
         "file": "src/kernel.up",
-        "line": 694,
+        "line": 951,
         "kind": "func",
         "name": "runNotebookWavesCached",
         "signature": "func runNotebookWavesCached(nb: Notebook, plan: DagPlan, targetWaves: List<List<int>>, forceResult: bool, useBinCache: bool) -> RunSummary",
-        "summary": "Execute specified parallel DAG waves of a Notebook with explicit control over result caching and native binary caching.",
+        "summary": "Execute specified parallel DAG waves of a Notebook with configurable result and native binary caching.",
         "params": [
             {
                 "name": "nb",
@@ -2239,11 +2427,39 @@ export const REFERENCE_ITEMS = [
         "fields": []
     },
     {
+        "id": "kernel-runnotebookwithoptions",
+        "module": "kernel",
+        "moduleTitle": "Native up Kernel",
+        "file": "src/kernel.up",
+        "line": 961,
+        "kind": "func",
+        "name": "runNotebookWithOptions",
+        "signature": "func runNotebookWithOptions(nb: Notebook, timeoutMs: int, cancelFile: str) -> RunSummary",
+        "summary": "Execute all cells in a Notebook in parallel reactive DAG waves with optional per-cell timeout and cooperative cancellation.",
+        "params": [
+            {
+                "name": "nb",
+                "desc": "Notebook to execute in place."
+            },
+            {
+                "name": "timeoutMs",
+                "desc": "Maximum runtime in milliseconds per cell (0 disables timeout)."
+            },
+            {
+                "name": "cancelFile",
+                "desc": "Optional path to a cooperative interrupt flag file."
+            }
+        ],
+        "returns": "RunSummary telemetry record.",
+        "example": "",
+        "fields": []
+    },
+    {
         "id": "kernel-runnotebookwaves",
         "module": "kernel",
         "moduleTitle": "Native up Kernel",
         "file": "src/kernel.up",
-        "line": 860,
+        "line": 976,
         "kind": "func",
         "name": "runNotebookWaves",
         "signature": "func runNotebookWaves(nb: Notebook, plan: DagPlan, targetWaves: List<List<int>>, force: bool) -> RunSummary",
@@ -2275,7 +2491,7 @@ export const REFERENCE_ITEMS = [
         "module": "kernel",
         "moduleTitle": "Native up Kernel",
         "file": "src/kernel.up",
-        "line": 868,
+        "line": 984,
         "kind": "func",
         "name": "runNotebook",
         "signature": "func runNotebook(nb: Notebook) -> RunSummary",
@@ -2295,7 +2511,7 @@ export const REFERENCE_ITEMS = [
         "module": "kernel",
         "moduleTitle": "Native up Kernel",
         "file": "src/kernel.up",
-        "line": 880,
+        "line": 996,
         "kind": "func",
         "name": "runNotebookFresh",
         "signature": "func runNotebookFresh(nb: Notebook) -> RunSummary",
@@ -2315,7 +2531,7 @@ export const REFERENCE_ITEMS = [
         "module": "kernel",
         "moduleTitle": "Native up Kernel",
         "file": "src/kernel.up",
-        "line": 893,
+        "line": 1009,
         "kind": "func",
         "name": "runReactiveFromCell",
         "signature": "func runReactiveFromCell(nb: Notebook, cellId: str) -> RunSummary",
@@ -2339,7 +2555,7 @@ export const REFERENCE_ITEMS = [
         "module": "kernel",
         "moduleTitle": "Native up Kernel",
         "file": "src/kernel.up",
-        "line": 916,
+        "line": 1032,
         "kind": "func",
         "name": "runReactiveWidget",
         "signature": "func runReactiveWidget(nb: Notebook, varName: str, newValue: str) -> RunSummary",
@@ -2367,7 +2583,7 @@ export const REFERENCE_ITEMS = [
         "module": "kernel",
         "moduleTitle": "Native up Kernel",
         "file": "src/kernel.up",
-        "line": 931,
+        "line": 1047,
         "kind": "func",
         "name": "runReactiveWidgets",
         "signature": "func runReactiveWidgets(nb: Notebook, varNames: List<str>, newValues: List<str>) -> RunSummary",
@@ -2395,7 +2611,7 @@ export const REFERENCE_ITEMS = [
         "module": "kernel",
         "moduleTitle": "Native up Kernel",
         "file": "src/kernel.up",
-        "line": 967,
+        "line": 1083,
         "kind": "func",
         "name": "runSingleCell",
         "signature": "func runSingleCell(nb: Notebook, cellId: str) -> RunSummary",
@@ -3259,7 +3475,7 @@ export const REFERENCE_ITEMS = [
         "module": "webui_assets",
         "moduleTitle": "Live Webview Assets (uptrans)",
         "file": "src/webui_assets.up",
-        "line": 1845,
+        "line": 2743,
         "kind": "func",
         "name": "liveWebUiCss",
         "signature": "func liveWebUiCss() -> str",
@@ -3274,7 +3490,7 @@ export const REFERENCE_ITEMS = [
         "module": "webui_assets",
         "moduleTitle": "Live Webview Assets (uptrans)",
         "file": "src/webui_assets.up",
-        "line": 4020,
+        "line": 5326,
         "kind": "func",
         "name": "liveUpLightCss",
         "signature": "func liveUpLightCss() -> str",
@@ -3289,7 +3505,7 @@ export const REFERENCE_ITEMS = [
         "module": "webui_assets",
         "moduleTitle": "Live Webview Assets (uptrans)",
         "file": "src/webui_assets.up",
-        "line": 4327,
+        "line": 5633,
         "kind": "func",
         "name": "liveFontsCss",
         "signature": "func liveFontsCss() -> str",
@@ -5035,7 +5251,7 @@ export const REFERENCE_ITEMS = [
         "module": "server",
         "moduleTitle": "Interactive HTTP Server",
         "file": "src/server.up",
-        "line": 21,
+        "line": 22,
         "kind": "class",
         "name": "NoteHttpResponse",
         "signature": "class NoteHttpResponse",
@@ -5071,7 +5287,7 @@ export const REFERENCE_ITEMS = [
         "module": "server",
         "moduleTitle": "Interactive HTTP Server",
         "file": "src/server.up",
-        "line": 34,
+        "line": 35,
         "kind": "method",
         "name": "NoteHttpResponse.init",
         "signature": "func NoteHttpResponse.init(statusCode: int, statusText: str, contentType: str, body: str) -> NoteHttpResponse",
@@ -5103,7 +5319,7 @@ export const REFERENCE_ITEMS = [
         "module": "server",
         "moduleTitle": "Interactive HTTP Server",
         "file": "src/server.up",
-        "line": 46,
+        "line": 47,
         "kind": "method",
         "name": "NoteHttpResponse.withHeader",
         "signature": "func NoteHttpResponse.withHeader(line: str) -> NoteHttpResponse",
@@ -5123,7 +5339,7 @@ export const REFERENCE_ITEMS = [
         "module": "server",
         "moduleTitle": "Interactive HTTP Server",
         "file": "src/server.up",
-        "line": 54,
+        "line": 55,
         "kind": "method",
         "name": "NoteHttpResponse.toWire",
         "signature": "func NoteHttpResponse.toWire() -> str",
@@ -5138,7 +5354,7 @@ export const REFERENCE_ITEMS = [
         "module": "server",
         "moduleTitle": "Interactive HTTP Server",
         "file": "src/server.up",
-        "line": 60,
+        "line": 61,
         "kind": "class",
         "name": "NoteServerContext",
         "signature": "class NoteServerContext",
@@ -5178,6 +5394,10 @@ export const REFERENCE_ITEMS = [
             {
                 "name": "eventLog",
                 "type": "List<KernelEvent>"
+            },
+            {
+                "name": "cancelFile",
+                "type": "str"
             }
         ]
     },
@@ -5186,7 +5406,7 @@ export const REFERENCE_ITEMS = [
         "module": "server",
         "moduleTitle": "Interactive HTTP Server",
         "file": "src/server.up",
-        "line": 75,
+        "line": 77,
         "kind": "method",
         "name": "NoteServerContext.init",
         "signature": "func NoteServerContext.init(nb: Notebook, rootDir: str, auth: AuthConfig) -> NoteServerContext",
@@ -5214,7 +5434,7 @@ export const REFERENCE_ITEMS = [
         "module": "server",
         "moduleTitle": "Interactive HTTP Server",
         "file": "src/server.up",
-        "line": 89,
+        "line": 92,
         "kind": "method",
         "name": "NoteServerContext.recordEvents",
         "signature": "func NoteServerContext.recordEvents(evs: List<KernelEvent>) -> nil",
@@ -5234,7 +5454,7 @@ export const REFERENCE_ITEMS = [
         "module": "server",
         "moduleTitle": "Interactive HTTP Server",
         "file": "src/server.up",
-        "line": 110,
+        "line": 113,
         "kind": "func",
         "name": "eventsToJsonArray",
         "signature": "func eventsToJsonArray(evs: List<KernelEvent>) -> str",
@@ -5254,7 +5474,7 @@ export const REFERENCE_ITEMS = [
         "module": "server",
         "moduleTitle": "Interactive HTTP Server",
         "file": "src/server.up",
-        "line": 125,
+        "line": 128,
         "kind": "func",
         "name": "decodeSimpleQuery",
         "signature": "func decodeSimpleQuery(raw: str) -> str",
@@ -5274,7 +5494,7 @@ export const REFERENCE_ITEMS = [
         "module": "server",
         "moduleTitle": "Interactive HTTP Server",
         "file": "src/server.up",
-        "line": 133,
+        "line": 136,
         "kind": "func",
         "name": "extensionAssetContentType",
         "signature": "func extensionAssetContentType(assetPath: str) -> str",
@@ -5294,7 +5514,7 @@ export const REFERENCE_ITEMS = [
         "module": "server",
         "moduleTitle": "Interactive HTTP Server",
         "file": "src/server.up",
-        "line": 146,
+        "line": 149,
         "kind": "func",
         "name": "renderLiveNotebookAppHtml",
         "signature": "func renderLiveNotebookAppHtml(ctx: NoteServerContext) -> str",
@@ -5314,7 +5534,7 @@ export const REFERENCE_ITEMS = [
         "module": "server",
         "moduleTitle": "Interactive HTTP Server",
         "file": "src/server.up",
-        "line": 362,
+        "line": 412,
         "kind": "func",
         "name": "routeNoteContext",
         "signature": "func routeNoteContext(ctx: NoteServerContext, method: str, reqPath: str, rawHeaders: str, body: str) -> NoteHttpResponse",
@@ -5350,7 +5570,7 @@ export const REFERENCE_ITEMS = [
         "module": "server",
         "moduleTitle": "Interactive HTTP Server",
         "file": "src/server.up",
-        "line": 859,
+        "line": 944,
         "kind": "func",
         "name": "routeNoteRequest",
         "signature": "func routeNoteRequest(nb: Notebook, method: str, path: str, body: str) -> NoteHttpResponse",
@@ -5382,7 +5602,7 @@ export const REFERENCE_ITEMS = [
         "module": "server",
         "moduleTitle": "Interactive HTTP Server",
         "file": "src/server.up",
-        "line": 869,
+        "line": 954,
         "kind": "func",
         "name": "handleRawHttpContext",
         "signature": "func handleRawHttpContext(ctx: NoteServerContext, rawReq: str) -> str",
@@ -5406,7 +5626,7 @@ export const REFERENCE_ITEMS = [
         "module": "server",
         "moduleTitle": "Interactive HTTP Server",
         "file": "src/server.up",
-        "line": 892,
+        "line": 977,
         "kind": "func",
         "name": "handleRawHttp",
         "signature": "func handleRawHttp(nb: Notebook, rawReq: str) -> str",
@@ -5430,7 +5650,7 @@ export const REFERENCE_ITEMS = [
         "module": "server",
         "moduleTitle": "Interactive HTTP Server",
         "file": "src/server.up",
-        "line": 901,
+        "line": 986,
         "kind": "func",
         "name": "parseHttpContentLength",
         "signature": "func parseHttpContentLength(headers: str) -> int",
@@ -5450,7 +5670,7 @@ export const REFERENCE_ITEMS = [
         "module": "server",
         "moduleTitle": "Interactive HTTP Server",
         "file": "src/server.up",
-        "line": 925,
+        "line": 1010,
         "kind": "func",
         "name": "serveNotebookSession",
         "signature": "func serveNotebookSession(nb: Notebook, activePath: str, rootDir: str, port: int, password: str, token: str, maxRequests: int) -> int",
@@ -5494,7 +5714,7 @@ export const REFERENCE_ITEMS = [
         "module": "server",
         "moduleTitle": "Interactive HTTP Server",
         "file": "src/server.up",
-        "line": 971,
+        "line": 1056,
         "kind": "func",
         "name": "serveNotebookSecure",
         "signature": "func serveNotebookSecure(nb: Notebook, rootDir: str, port: int, password: str, token: str, maxRequests: int) -> int",
@@ -5534,7 +5754,7 @@ export const REFERENCE_ITEMS = [
         "module": "server",
         "moduleTitle": "Interactive HTTP Server",
         "file": "src/server.up",
-        "line": 981,
+        "line": 1066,
         "kind": "func",
         "name": "serveNotebook",
         "signature": "func serveNotebook(nb: Notebook, port: int, maxRequests: int) -> int",
@@ -5562,7 +5782,7 @@ export const REFERENCE_ITEMS = [
         "module": "server",
         "moduleTitle": "Interactive HTTP Server",
         "file": "src/server.up",
-        "line": 991,
+        "line": 1076,
         "kind": "func",
         "name": "serveNotebookFile",
         "signature": "func serveNotebookFile(path: str, port: int, maxRequests: int) -> int",

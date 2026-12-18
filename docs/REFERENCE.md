@@ -1,15 +1,15 @@
 # upnote API Reference
 
-Complete API reference for `upnote` covering 217 exported symbols across 16 modules.
+Complete API reference for `upnote` covering 225 exported symbols across 16 modules.
 
 ## Modules
 
 | Module | Source | Symbols | Description |
 | --- | --- | ---: | --- |
 | [CLI Entry Point](#main) | `src/main.up` | 1 | Native binary entry point forwarding OS arguments to runCli. |
-| [Notebook Document Model](#model) | `src/model.up` | 41 | Notebook, Cell, CellOutput MIME records, interactive WidgetSpec controls, and .upnb/.ipynb codecs. |
+| [Notebook Document Model](#model) | `src/model.up` | 43 | Notebook, Cell, CellOutput MIME records, interactive WidgetSpec controls, and .upnb/.ipynb codecs. |
 | [Reactive Dependency DAG](#dag) | `src/dag.up` | 17 | Symbol extraction, cycle detection, Kahn parallel wave scheduling, and downstream invalidation. |
-| [Native up Kernel](#kernel) | `src/kernel.up` | 33 | Cell evaluation with widget injection, session prelude accumulation, rich UPNOTE_MIME capture, and timing profiler. |
+| [Native up Kernel](#kernel) | `src/kernel.up` | 39 | Cell evaluation with widget injection, session prelude accumulation, rich UPNOTE_MIME capture, and timing profiler. |
 | [Execution Profiler & Timeline](#profiler) | `src/profiler.up` | 11 | Per-cell wall, compile, exec, CPU, peak RSS, and allocation telemetry with parallel speedup analysis and Gantt timelines. |
 | [Terminal & upterm Visualizers](#terminal) | `src/terminal.up` | 14 | Inline Kitty, iTerm2/OSC 1337, Sixel, upterm OSC 7770/7771, Unicode Braille charts, audio waveforms, and box-drawing tables. |
 | [Notebook Exporters](#export) | `src/export.up` | 5 | Standalone Light/Dark HTML with profiling panel, GitHub Markdown, runnable .up scripts, and upterm/terminal rendering. |
@@ -479,6 +479,19 @@ Parameters:
 
 Returns: Parsed Notebook document.
 
+### `recoverUpnbJson`
+
+```up
+func recoverUpnbJson(text: str) -> Notebook
+```
+
+Recover a Notebook from a potentially corrupted or partially damaged .upnb JSON string. Attempts strict parsing first, then tries extracting the outermost JSON object envelope, and falls back to a safe diagnostic notebook instead of crashing on unparseable content.
+
+Parameters:
+- `text`: Raw .upnb file text (possibly truncated or wrapped with trailing bytes).
+
+Returns: Parsed or safely recovered Notebook document.
+
 ### `parseIpynbJson`
 
 ```up
@@ -504,6 +517,19 @@ Parameters:
 - `path`: Path to a .upnb or .ipynb file.
 
 Returns: Parsed Notebook document.
+
+### `readNotebookRecover`
+
+```up
+func readNotebookRecover(path: str) -> Notebook
+```
+
+Read a .upnb or .ipynb file from disk with automatic corruption recovery for damaged .upnb documents.
+
+Parameters:
+- `path`: Path to a .upnb or .ipynb file.
+
+Returns: Parsed or recovered Notebook document.
 
 ### `writeNotebook`
 
@@ -1045,20 +1071,76 @@ Parameters:
 
 Returns: Complete compilable .up source string with lightweight UPNOTE_PROF instrumentation and runtime widget arg decoding.
 
+### `requestKernelInterrupt`
+
+```up
+func requestKernelInterrupt(cancelFile: str) -> bool
+```
+
+Request cooperative cancellation of an active notebook kernel run using a marker file path.
+
+Parameters:
+- `cancelFile`: Path to the kernel interrupt flag file.
+
+Returns: True when the cancel marker file was written.
+
+### `clearKernelInterrupt`
+
+```up
+func clearKernelInterrupt(cancelFile: str) -> nil
+```
+
+Clear any pending kernel interrupt flag before starting a new execution wave.
+
+Parameters:
+- `cancelFile`: Path to the kernel interrupt flag file.
+
+### `isKernelInterrupted`
+
+```up
+func isKernelInterrupted(cancelFile: str) -> bool
+```
+
+Check whether a kernel interrupt has been requested for the given marker file path.
+
+Parameters:
+- `cancelFile`: Path to the kernel interrupt flag file.
+
+Returns: True when execution should be cancelled.
+
+### `kernelExecWorkerTimeout`
+
+```up
+func kernelExecWorkerTimeout(upBin: str, srcPath: str, binPath: str, outPath: str, argStr: str, useBinCache: bool, timeoutMs: int) -> str
+```
+
+Sendable worker function with optional compiled binary caching, runtime widget arguments, and per-cell timeout enforcement.
+
+Parameters:
+- `upBin`: Path to up compiler executable.
+- `srcPath`: Temporary .up source path (empty when binary is already cached).
+- `binPath`: Target or cached compiled executable path.
+- `outPath`: Temporary combined stdout/stderr capture path.
+- `argStr`: Optional space-prefixed CLI arguments (e.g. UPW_var=hex pairs).
+- `useBinCache`: When true, reuse existing binPath or atomically publish newly built binary to binPath.
+- `timeoutMs`: Maximum runtime in milliseconds for the compiled cell (0 disables timeout).
+
+Returns: Compact telemetry string "rc|compileUs|execWallUs|totalWallUs|binHit".
+
 ### `kernelExecWorkerCached`
 
 ```up
 func kernelExecWorkerCached(upBin: str, srcPath: str, binPath: str, outPath: str, argStr: str, useBinCache: bool) -> str
 ```
 
-Sendable worker function supporting parameterized native binary caching and runtime widget arguments. Returns a pipe-delimited telemetry header "rc|compileUs|execWallUs|totalWallUs|binHit".
+Sendable worker function with optional compiled binary caching and runtime widget arguments.
 
 Parameters:
 - `upBin`: Path to up compiler executable.
-- `srcPath`: Temporary .up source path (may be empty on binary cache hit).
-- `binPath`: Target compiled executable path (cached path when useBinCache is true, temp path otherwise).
+- `srcPath`: Temporary .up source path (empty when binary is already cached).
+- `binPath`: Target or cached compiled executable path.
 - `outPath`: Temporary combined stdout/stderr capture path.
-- `argStr`: Shell-safe preformatted runtime widget argument string (e.g. " UPW:gain=322e35").
+- `argStr`: Optional space-prefixed CLI arguments (e.g. UPW_var=hex pairs).
 - `useBinCache`: When true, reuse existing binPath or atomically publish newly built binary to binPath.
 
 Returns: Compact telemetry string "rc|compileUs|execWallUs|totalWallUs|binHit".
@@ -1156,10 +1238,10 @@ Parameters:
 
 Returns: True on success, false on compilation/runtime error.
 
-### `runNotebookWavesCached`
+### `runNotebookWavesOptions`
 
 ```up
-func runNotebookWavesCached(nb: Notebook, plan: DagPlan, targetWaves: List<List<int>>, forceResult: bool, useBinCache: bool) -> RunSummary
+func runNotebookWavesOptions(nb: Notebook, plan: DagPlan, targetWaves: List<List<int>>, forceResult: bool, useBinCache: bool, timeoutMs: int, cancelFile: str) -> RunSummary
 ```
 
 Execute specified parallel DAG waves of a Notebook with explicit control over result caching and native binary caching.
@@ -1170,8 +1252,42 @@ Parameters:
 - `targetWaves`: Ordered list of parallel waves (cell index lists) to run.
 - `forceResult`: When true, bypass per-cell result content-hash cache and evaluate every targeted cell.
 - `useBinCache`: When true, compile parameterized native binaries and reuse cached binaries across widget/reactive runs.
+- `timeoutMs`: Per-cell runtime timeout in milliseconds (0 disables timeout).
+- `cancelFile`: Optional path to a cooperative interrupt marker file checked before each wave.
 
 Returns: RunSummary telemetry including parallel speedup, peak RSS, and stream events.
+
+### `runNotebookWavesCached`
+
+```up
+func runNotebookWavesCached(nb: Notebook, plan: DagPlan, targetWaves: List<List<int>>, forceResult: bool, useBinCache: bool) -> RunSummary
+```
+
+Execute specified parallel DAG waves of a Notebook with configurable result and native binary caching.
+
+Parameters:
+- `nb`: Notebook to execute in place.
+- `plan`: Precomputed DagPlan for nb.
+- `targetWaves`: Ordered list of parallel waves (cell index lists) to run.
+- `forceResult`: When true, bypass per-cell result content-hash cache and evaluate every targeted cell.
+- `useBinCache`: When true, compile parameterized native binaries and reuse cached binaries across widget/reactive runs.
+
+Returns: RunSummary telemetry including parallel speedup, peak RSS, and stream events.
+
+### `runNotebookWithOptions`
+
+```up
+func runNotebookWithOptions(nb: Notebook, timeoutMs: int, cancelFile: str) -> RunSummary
+```
+
+Execute all cells in a Notebook in parallel reactive DAG waves with optional per-cell timeout and cooperative cancellation.
+
+Parameters:
+- `nb`: Notebook to execute in place.
+- `timeoutMs`: Maximum runtime in milliseconds per cell (0 disables timeout).
+- `cancelFile`: Optional path to a cooperative interrupt flag file.
+
+Returns: RunSummary telemetry record.
 
 ### `runNotebookWaves`
 
@@ -2800,6 +2916,7 @@ Fields:
 - `lastWallUs: int`
 - `eventSeq: int`
 - `eventLog: List<KernelEvent>`
+- `cancelFile: str`
 
 ### `NoteServerContext.init`
 

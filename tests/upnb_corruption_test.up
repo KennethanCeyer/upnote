@@ -1,0 +1,93 @@
+# .upnb and .ipynb corruption recovery and defensive parser tests
+
+import file
+import path
+import os
+import time
+import { Cell, Notebook, parseIpynbJson, parseUpnbJson, readNotebookRecover, recoverUpnbJson, writeNotebook } from model
+
+test "upnb_corruption: strict parser rejects invalid JSON and non-object roots" {
+    badInputs = ["", "not json at all", "[1, 2, 3]", "\"just a string\"", "42", "{\"title\":"]
+    for i in range(len(badInputs)) {
+        threw = false
+        try {
+            _ = parseUpnbJson(badInputs[i])
+        } catch e {
+            threw = true
+        }
+        assert(threw)
+    }
+}
+
+test "upnb_corruption: defensive parser sanitizes malformed cells, duplicate IDs, negative stats, and bad outputs" {
+    dirtyJson = """{"title":"Sanitized NB","execSeq":-5,"cells":[null,123,"bad",{"id":"c1","kind":"code","source":"x = 1","execCount":-2,"durationMs":-10,"outputs":[null,{"mime":123,"data":"bad"},{"mime":"text/plain","data":"ok"}]},{"id":"c1","kind":"unknown_kind","source":"y = 2","execCount":4}]}"""
+    nb = parseUpnbJson(dirtyJson)
+    assertEq(nb.title, "Sanitized NB")
+    assertEq(len(nb.cells), 2)
+    assertEq(nb.cells[0].id, "c1")
+    assertEq(nb.cells[0].execCount, 0)
+    assertEq(nb.cells[0].durationMs, 0)
+    assertEq(len(nb.cells[0].outputs), 1)
+    assertEq(nb.cells[0].outputs[0].data, "ok")
+    # Duplicate id c1 should have been reassigned and unknown kind normalized to code
+    assert(nb.cells[1].id != "c1")
+    assertEq(nb.cells[1].kind, "code")
+    assertEq(nb.execSeq, 4)
+}
+
+test "upnb_corruption: recoverUpnbJson salvages wrapped payloads and falls back safely on truncation" {
+    # Wrapped with leading/trailing garbage bytes
+    wrapped = "NOISE_HEADER_BYTES{\"title\":\"Salvaged\",\"cells\":[{\"id\":\"c1\",\"kind\":\"code\",\"source\":\"a = 7\"}]}TRAILING_GARBAGE"
+    salvaged = recoverUpnbJson(wrapped)
+    assertEq(salvaged.title, "Salvaged")
+    assertEq(len(salvaged.cells), 1)
+    assertEq(salvaged.cells[0].source, "a = 7")
+
+    # Completely truncated / unparseable JSON returns safe diagnostic recovery notebook
+    broken = "{\"title\":\"Broken\",\"cells\":[{\"id\":\"c1\",\"source\":\"unterminated"
+    recovered = recoverUpnbJson(broken)
+    assertEq(recovered.title, "Recovered Notebook")
+    assertEq(len(recovered.cells), 1)
+    assertEq(recovered.cells[0].kind, "markdown")
+    assert(recovered.cells[0].source.contains("recovery mode"))
+}
+
+test "upnb_corruption: readNotebookRecover handles missing files, corrupted .upnb, corrupted .ipynb, and valid files" {
+    tmpDir = path.join(file.tempDir(), "upnote_corrupt_" + str(os.pid()) + "_" + str(time.nowNs()))
+    _ = file.mkdirAll(tmpDir)
+
+    # Missing file
+    missingPath = path.join(tmpDir, "does_not_exist.upnb")
+    recMissing = readNotebookRecover(missingPath)
+    assertEq(recMissing.title, "Recovered Notebook")
+    assertEq(len(recMissing.cells), 1)
+
+    # Corrupted .upnb on disk
+    badUpnb = path.join(tmpDir, "corrupt.upnb")
+    _ = file.writeAll(badUpnb, "{corrupt json!!!")
+    recBad = readNotebookRecover(badUpnb)
+    assertEq(recBad.title, "Recovered Notebook")
+    assertEq(len(recBad.cells), 1)
+
+    # Corrupted .ipynb on disk
+    badIpynb = path.join(tmpDir, "corrupt.ipynb")
+    _ = file.writeAll(badIpynb, "{not valid ipynb")
+    recIpy = readNotebookRecover(badIpynb)
+    assertEq(recIpy.title, "Recovered Notebook")
+    assertEq(len(recIpy.cells), 1)
+
+    # Valid .upnb roundtrip via readNotebookRecover
+    goodPath = path.join(tmpDir, "good.upnb")
+    goodNb = Notebook("Healthy", "tester")
+    _ = goodNb.addCell(Cell("c1", "code", "print(42)"))
+    writeNotebook(goodPath, goodNb)
+    loaded = readNotebookRecover(goodPath)
+    assertEq(loaded.title, "Healthy")
+    assertEq(len(loaded.cells), 1)
+
+    # Cleanup temp files
+    _ = file.remove(badUpnb)
+    _ = file.remove(badIpynb)
+    _ = file.remove(goodPath)
+    _ = file.remove(tmpDir)
+}
