@@ -16,7 +16,7 @@ export const DOC_CHAPTERS = [
         sections: [
             {
                 id: "install",
-                heading: "Install Native Binary",
+                heading: "Install",
                 paragraphs: [
                     "upnote compiles to a single native LLVM 18 binary with the full browser studio, reactive DAG scheduler, and terminal visualizers embedded inside.",
                     "Install the latest release with the one-line installer or build directly from source with up."
@@ -58,7 +58,7 @@ export const DOC_CHAPTERS = [
                 id: "studio-layout",
                 heading: "Studio Architecture",
                 paragraphs: [
-                    "Launch upnote serve and open http://127.0.0.1:8888 in your browser. The Studio ships compiled directly inside the native binary with self-hosted Gilroy typography and UpLight syntax highlighting.",
+                    "Launch upnote serve and open http://127.0.0.1:8888 in your browser. The Studio ships compiled directly inside the executable with self-hosted Gilroy typography and UpLight syntax highlighting.",
                     "Use File, Edit, View, Run, Kernel, and Extensions menus alongside the flat icon-only action bar for saving (Ctrl+S), inserting Code, Markdown, or Control cells, running the active cell (Shift+Enter), or executing all DAG waves."
                 ]
             },
@@ -86,7 +86,7 @@ export const DOC_CHAPTERS = [
         slug: "reactive-dag",
         group: "Runtime & Visualizers",
         title: "Reactive DAG & Caching",
-        subtitle: "Parallel UpFlow wave execution and parameterized native binary cache",
+        subtitle: "Parallel UpFlow wave execution and parameterized binary cache",
         description: "Understand how upnote analyzes top-level declarations, schedules parallel execution waves, and executes warm reactive cells in milliseconds.",
         sections: [
             {
@@ -102,7 +102,7 @@ export const DOC_CHAPTERS = [
             },
             {
                 id: "content-hash-cache",
-                heading: "Content Hash & Native Binary Cache",
+                heading: "Content Hash and Binary Cache",
                 paragraphs: [
                     "Every cell execution records a SHA-256 content hash over its source, widget inputs, and upstream signatures. Unchanged cells return cached outputs in sub-millisecond time.",
                     "For reactive widget updates, upnote compiles each cell into a parameterized native LLVM binary cached by its code structure hash, passing updated widget bindings at runtime so warm dirty cells re-evaluate natively in milliseconds with zero recompilation.",
@@ -126,7 +126,7 @@ export const DOC_CHAPTERS = [
                 heading: "Reactive Control Widgets",
                 paragraphs: [
                     "Control cells declare interactive widgets (slider, range, select, checkbox, text, button) that inject typed bindings directly into downstream up cells.",
-                    "Adjusting any control—or updating multiple controls atomically via POST /api/widgets or repeated --set k=v flags—re-runs only affected waves and streams updated charts, tables, and media back over SSE."
+                    "Adjusting any control, or updating multiple controls atomically via POST /api/widgets or repeated --set k=v flags, re-runs only affected waves and streams updated charts, tables, and media back over SSE."
                 ]
             },
             {

@@ -4,7 +4,7 @@
 </p>
 
 <p align="center">
-  Reactive native notebooks for <a href="https://uplang.dev">up</a> with a live browser studio, parallel DAG wave execution, interactive controls, rich ecosystem visualizers, third-party extensions, and <a href="https://upterm.uplang.dev">upterm</a> terminal rendering.
+  Reactive notebooks for <a href="https://uplang.dev">up</a> with a browser studio, parallel DAG wave execution, interactive controls, ecosystem visualizers, third-party extensions, and <a href="https://upterm.uplang.dev">upterm</a> terminal rendering.
 </p>
 
 <p align="center">
@@ -22,7 +22,7 @@
   </picture>
 </p>
 
-`upnote` combines a native `up` reactive kernel with a self-contained browser studio. Start a local server with `upnote serve`, open the studio in your browser, manage workspace folders and `.upnb` notebooks in the Explorer, rename notebooks inline, and run code cells with monotonic execution indices (`[1]`, `[2]`, `[*]`) and per-cell latency readouts. Independent cells in the same DAG wave execute in parallel through `UpFlow`, unchanged cells resolve from SHA-256 content caches, and `up.data`, `up.num`, `up.plot`, and third-party extension widgets render natively inline.
+`upnote` pairs a reactive `up` kernel with a self-contained browser studio. Start a local server with `upnote serve`, open the studio in your browser, manage workspace folders and `.upnb` notebooks in the Explorer, rename notebooks inline, and run code cells with monotonic execution indices (`[1]`, `[2]`, `[*]`) and per-cell latency readouts. Independent cells in the same DAG wave run in parallel through `UpFlow`, unchanged cells resolve from SHA-256 content caches, and `up.data`, `up.num`, `up.plot`, and third-party extension widgets render inline.
 
 ## Install
 
@@ -71,7 +71,7 @@ upnote serve explore.upnb --port 8888 --password "team-secret"
 
 ## Browser Notebook Studio
 
-The studio served by `upnote serve` compiles from `.up` to JavaScript via `uptrans` and ships embedded inside the native binary with self-hosted `Gilroy` typography, `UpLight` syntax highlighting, and clear canvas-to-cell contrast in both Light and Dark themes.
+The studio served by `upnote serve` compiles from `.up` to JavaScript via `uptrans` and ships embedded inside the executable with self-hosted `Gilroy` typography, `UpLight` syntax highlighting, and clear canvas-to-cell contrast in both Light and Dark themes.
 
 ### Tensor and Matrix Lab (`up.num`)
 
@@ -107,7 +107,7 @@ In [examples/06_ml_training.upnb](./examples/06_ml_training.upnb), reactive lear
   </picture>
 </p>
 
-Switch to the **Profile** or **DAG** view to inspect compile time versus native execution time, peak RSS memory, allocation counts, cache hits, and concurrent wave swimlanes.
+Switch to the **Profile** or **DAG** view to inspect compile time versus execution time, peak RSS memory, allocation counts, cache hits, and concurrent wave swimlanes.
 
 ## Third-Party Extensions
 
@@ -141,7 +141,7 @@ See [docs/EXTENSIONS.md](./docs/EXTENSIONS.md) and the bundled reference extensi
 | [01_signal_explorer.upnb](./examples/01_signal_explorer.upnb) | `up.plot` | Damped harmonic curve, receiver statistics, slider and select controls |
 | [02_data_analytics.upnb](./examples/02_data_analytics.upnb) | `up.data` | Regional revenue filtering, receiver aggregations, sortable table and bar chart |
 | [03_tensor_lab.upnb](./examples/03_tensor_lab.upnb) | `up.num` | 4x4 covariance matrix heatmap, singular value spectrum, Frobenius norm |
-| [04_audio_synth.upnb](./examples/04_audio_synth.upnb) | `up.audio` | Native RIFF/WAV synthesis, inline audio playback, waveform preview |
+| [04_audio_synth.upnb](./examples/04_audio_synth.upnb) | `up.audio` | RIFF/WAV synthesis, inline audio playback, waveform preview |
 | [05_image_pipeline.upnb](./examples/05_image_pipeline.upnb) | `up.image` | Procedural RGBA8 PNG encoder, palette selector, inline raster preview |
 | [06_ml_training.upnb](./examples/06_ml_training.upnb) | `up.ml` | Learning rate and optimizer controls, convergence curve, epoch metrics table |
 
@@ -155,7 +155,7 @@ upnote import training.ipynb -o roundtrip.upnb
 
 ## Benchmarks
 
-Measured on an isolated ephemeral Google Cloud `n2-standard-8` VM (Intel Ice Lake, 8 vCPU, 31.3 GB RAM, Ubuntu 24.04.5 LTS; [CI Run #50096823291](https://github.com/KennethanCeyer/up/actions/runs/50096823291)) using warmup and median of at least 5 verified runs across `upnote 0.2.0` (`-O3`, `up 0.3.0`), **Jupyter** (`jupyter_client 8.10.0`, `nbclient 0.11.0`, `nbconvert 7.18.0`, `ipykernel 7.4.0`), and **Marimo** (`0.26.1`):
+Measured on an isolated Google Cloud `n2-standard-8` VM (Intel Ice Lake, 8 vCPU, 31.3 GB RAM, Ubuntu 24.04.5 LTS; [CI Run #50096823291](https://github.com/KennethanCeyer/up/actions/runs/50096823291)) using warmup and median of at least 5 verified runs across `upnote 0.2.0` (`-O3`, `up 0.3.0`), **Jupyter** (`jupyter_client 8.10.0`, `nbclient 0.11.0`, `nbconvert 7.18.0`, `ipykernel 7.4.0`), and **Marimo** (`0.26.1`):
 
 <p align="center">
   <img src="./docs/assets/bench_dark.svg#gh-dark-mode-only" width="880" alt="upnote performance comparison" />

@@ -76,7 +76,7 @@ const STATIC_SEARCH_PAGES = [
         title: "Overview",
         section: "Home",
         path: "/",
-        excerpt: "Reactive native notebooks for up with DAG scheduling, widgets, rich charts, tables, and media."
+        excerpt: "Reactive notebooks for up with DAG scheduling, widgets, charts, tables, and media."
     },
     {
         id: "page-extensions",
@@ -154,7 +154,7 @@ export func getRouteMeta(route) {
     return {
         path: "/",
         title: "upnote | Reactive Notebooks for up",
-        description: "Reactive native notebooks for up with DAG cell scheduling, interactive widgets, live charts, tables, media outputs, and HTML/ipynb export."
+        description: "Reactive notebooks for up with DAG cell scheduling, interactive widgets, live charts, tables, media outputs, and HTML/ipynb export."
     }
 }
 
@@ -335,7 +335,7 @@ export func App({ initialPath = "/" }) {
                             <div>
                                 <p className="section-eyebrow">Native Reactive Notebooks</p>
                                 <h1>upnote</h1>
-                                <p>Reactive native notebooks for up with parallel DAG scheduling, interactive widgets, rich charts, tables, and media.</p>
+                                <p>Reactive notebooks for up with parallel DAG scheduling, interactive widgets, charts, tables, and media.</p>
                                 <div className="install-pill">
                                     <code>{"$ " + INSTALL_CMD}</code>
                                     <CopyButton text={INSTALL_CMD} ariaLabel="Copy install command" />
@@ -380,7 +380,7 @@ export func App({ initialPath = "/" }) {
 
                         <section className="sec">
                             <h2>Capabilities</h2>
-                            <p className="sec-sub">Compiled natively with LLVM 18, verified with 0-byte memory leak checks and 100% docstring coverage.</p>
+                            <p className="sec-sub">Compiled with LLVM 18, verified with 0 byte leak checks and 100% docstring coverage.</p>
                             <div className="grid-2">
                                 {HIGHLIGHTS.map((h) => (
                                     <div className="card" key={h.title}>
@@ -415,7 +415,7 @@ export func App({ initialPath = "/" }) {
             </main>
             <SiteFooter
                 brandName="upnote"
-                metaText="Apache-2.0. Reactive native notebooks for up."
+                metaText="Apache-2.0. Reactive notebooks for up."
                 links={[
                     { label: "Docs", href: "/docs" },
                     { label: "Extensions", href: "/extensions" },
