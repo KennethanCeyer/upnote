@@ -1,0 +1,561 @@
+# upnote: Modular HTTP route handlers for Auth, Notebook, Cells, Files, Exports, Snapshots, Extensions, and Kernel
+
+import json
+import os
+import { Cell, Notebook, jsonEscape, noteJsonEscape, parseUpnbJson, parseWidgetJson, recoverUpnbJson } from model
+import { parseIpynbJson, serializeIpynbJson } from ipynb
+import { buildNotebookDag, dagToJson, variablesToJson } from dag
+import { buildNotebookProfile, profileToJson } from profiler
+import { KernelEvent, RunSummary, binCacheStatsJson, clearBinCache, clearKernelInterrupt, requestKernelInterrupt, runNotebook, runNotebookFresh, runNotebookWithOptions, runReactiveFromCell, runReactiveWidget, runReactiveWidgets, runSingleCell } from kernel
+import { exportAppHtml, exportHtml, exportMarkdown, exportUpScript } from export
+import { csrfTokenForSession, extractAuthToken } from auth
+import { createWorkspaceDir, createWorkspaceNotebook, deleteWorkspaceEntry, isSafeWorkspaceRelPath, listWorkspaceJson, readWorkspaceFile, renameWorkspaceEntry, writeWorkspaceFile } from files
+import { discoverWorkspaceExtensions, extensionsToJson, readExtensionAsset, toggleExtensionEnabled, validateExtensionManifest } from extensions
+import { sliderWidget } from widgets
+import { cellDiffsToJson } from history
+import { ReplSession } from repl
+import { liveFontsCss, liveWebUiCss, liveWebUiJs } from webui_assets
+import { NoteHttpResponse, NoteServerContext, decodeSimpleQuery, eventsToJsonArray, extensionAssetContentType, renderLiveNotebookAppHtml } from server_html
+
+## Return a sentinel unhandled response (statusCode == 0) indicating the dispatcher should try the next sub-router.
+##
+## @return Unhandled sentinel NoteHttpResponse.
+func routePass() -> NoteHttpResponse {
+    return NoteHttpResponse(0, "", "", "")
+}
+
+## Route public health, webview shell, App Mode, static assets, and auth login/logout endpoints.
+##
+## @param ctx Active NoteServerContext.
+## @param method HTTP method.
+## @param reqPath Request path.
+## @param rawHeaders Raw HTTP header block.
+## @param body Request body string.
+## @return Matched NoteHttpResponse or routePass().
+func routePublicAndAuth(ctx: NoteServerContext, method: str, reqPath: str, rawHeaders: str, body: str) -> NoteHttpResponse {
+    if method == "GET" && reqPath == "/api/health" {
+        authFlag = "false"
+        if ctx.auth.enabled { authFlag = "true" }
+        return NoteHttpResponse(200, "OK", "application/json", "{\"ok\":true,\"service\":\"upnote\",\"version\":\"0.2.0\",\"auth\":" + authFlag + ",\"appMode\":" + str(ctx.appMode) + ",\"executionMode\":\"" + ctx.nb.executionMode.jsonEscape() + "\",\"cells\":" + str(len(ctx.nb.cells)) + ",\"cpus\":" + str(os.cpuCount()) + ",\"rssBytes\":" + str(os.rssBytes()) + "}")
+    }
+    if method == "GET" && (reqPath == "/" || reqPath.startsWith("/?")) {
+        if ctx.appMode {
+            return NoteHttpResponse(200, "OK", "text/html; charset=utf-8", exportAppHtml(ctx.nb))
+        }
+        return NoteHttpResponse(200, "OK", "text/html; charset=utf-8", renderLiveNotebookAppHtml(ctx))
+    }
+    if method == "GET" && (reqPath == "/app" || reqPath.startsWith("/app?")) {
+        return NoteHttpResponse(200, "OK", "text/html; charset=utf-8", exportAppHtml(ctx.nb))
+    }
+    if method == "GET" && reqPath == "/assets/gilroy.css" {
+        return NoteHttpResponse(200, "OK", "text/css; charset=utf-8", liveFontsCss()).withHeader("Cache-Control: public, max-age=86400")
+    }
+    if method == "GET" && reqPath == "/assets/upnote-app.js" {
+        return NoteHttpResponse(200, "OK", "application/javascript; charset=utf-8", liveWebUiJs()).withHeader("Cache-Control: no-cache")
+    }
+    if method == "GET" && reqPath == "/assets/upnote-app.css" {
+        return NoteHttpResponse(200, "OK", "text/css; charset=utf-8", liveWebUiCss()).withHeader("Cache-Control: no-cache")
+    }
+    if method == "POST" && reqPath == "/api/login" {
+        doc = json.parse(body)
+        if !doc.isValid() || !doc.has("password") {
+            return NoteHttpResponse(400, "Bad Request", "application/json", "{\"error\":\"password required\"}")
+        }
+        tok = ctx.auth.login(doc.get("password").asStr())
+        if len(tok) == 0 {
+            return NoteHttpResponse(401, "Unauthorized", "application/json", "{\"error\":\"invalid password\"}")
+        }
+        csrf = csrfTokenForSession(tok)
+        return NoteHttpResponse(200, "OK", "application/json", "{\"ok\":true,\"token\":\"" + tok + "\",\"csrfToken\":\"" + csrf + "\"}")
+            .withHeader("Set-Cookie: upnote_session=" + tok + "; HttpOnly; SameSite=Strict; Path=/")
+    }
+    if method == "POST" && reqPath == "/api/logout" {
+        ctx.auth.logout(extractAuthToken(rawHeaders))
+        return NoteHttpResponse(200, "OK", "application/json", "{\"ok\":true}")
+            .withHeader("Set-Cookie: upnote_session=; Max-Age=0; Path=/")
+    }
+    return routePass()
+}
+
+## Route notebook metadata, execution mode, persistence, variables, DAG, profiler, and SSE event stream endpoints.
+##
+## @param ctx Active NoteServerContext.
+## @param method HTTP method.
+## @param reqPath Request path.
+## @param body Request body string.
+## @return Matched NoteHttpResponse or routePass().
+func routeNotebookAndInspect(ctx: NoteServerContext, method: str, reqPath: str, body: str) -> NoteHttpResponse {
+    if method == "GET" && reqPath == "/api/session" {
+        return NoteHttpResponse(200, "OK", "application/json", "{\"activePath\":\"" + ctx.activePath.jsonEscape() + "\",\"title\":\"" + ctx.nb.title.jsonEscape() + "\",\"executionMode\":\"" + ctx.nb.executionMode.jsonEscape() + "\",\"appMode\":" + str(ctx.appMode) + ",\"execSeq\":" + str(ctx.nb.execSeq) + ",\"cpus\":" + str(os.cpuCount()) + ",\"rssBytes\":" + str(os.rssBytes()) + "}")
+    }
+    if method == "GET" && reqPath == "/api/notebook" {
+        return NoteHttpResponse(200, "OK", "application/json", ctx.nb.toUpnbJson())
+    }
+    if method == "POST" && reqPath == "/api/notebook/meta" {
+        doc = json.parse(body)
+        if !doc.isValid() { return NoteHttpResponse(400, "Bad Request", "application/json", "{\"error\":\"invalid payload\"}") }
+        if doc.has("title") && doc.get("title").kind() == "string" {
+            t = doc.get("title").asStr().trim()
+            if len(t) > 0 { ctx.nb.title = t }
+        }
+        if doc.has("author") && doc.get("author").kind() == "string" { ctx.nb.author = doc.get("author").asStr() }
+        if len(ctx.activePath) > 0 && isSafeWorkspaceRelPath(ctx.activePath) {
+            try { writeWorkspaceFile(ctx.rootDir, ctx.activePath, ctx.nb.toUpnbJsonPretty()) } catch e {}
+        }
+        return NoteHttpResponse(200, "OK", "application/json", "{\"ok\":true,\"title\":\"" + ctx.nb.title.jsonEscape() + "\",\"activePath\":\"" + ctx.activePath.jsonEscape() + "\"}")
+    }
+    if method == "POST" && reqPath == "/api/notebook/mode" {
+        doc = json.parse(body)
+        if !doc.isValid() || !doc.has("mode") || doc.get("mode").kind() != "string" {
+            return NoteHttpResponse(400, "Bad Request", "application/json", "{\"error\":\"mode required (auto|lazy)\"}")
+        }
+        if !ctx.nb.setExecutionMode(doc.get("mode").asStr()) {
+            return NoteHttpResponse(400, "Bad Request", "application/json", "{\"error\":\"invalid mode (expected auto or lazy)\"}")
+        }
+        return NoteHttpResponse(200, "OK", "application/json", "{\"ok\":true,\"executionMode\":\"" + ctx.nb.executionMode.jsonEscape() + "\"}")
+    }
+    if method == "POST" && (reqPath == "/api/notebook/save" || reqPath == "/api/notebook/autosave") {
+        target = ctx.activePath
+        pretty = reqPath == "/api/notebook/autosave"
+        if len(body.trim()) > 0 {
+            doc = json.parse(body)
+            if doc.isValid() && doc.has("path") && doc.get("path").kind() == "string" {
+                p = doc.get("path").asStr().trim()
+                if len(p) > 0 { target = p }
+            }
+            if doc.isValid() && doc.has("pretty") && doc.get("pretty").kind() == "bool" { pretty = doc.get("pretty").asBool() }
+        }
+        if len(target) == 0 { target = "notebook.upnb" }
+        try {
+            payload = ctx.nb.toUpnbJson()
+            if pretty { payload = ctx.nb.toUpnbJsonPretty() }
+            writeWorkspaceFile(ctx.rootDir, target, payload)
+            ctx.activePath = target
+            snap = ctx.history.capture(ctx.nb, "autosave")
+            return NoteHttpResponse(200, "OK", "application/json", "{\"ok\":true,\"path\":\"" + target.jsonEscape() + "\",\"snapshotId\":\"" + snap.id.jsonEscape() + "\"}")
+        } catch e {
+            return NoteHttpResponse(400, "Bad Request", "application/json", "{\"error\":\"failed to save notebook\"}")
+        }
+    }
+    if method == "POST" && reqPath == "/api/notebook/open" {
+        doc = json.parse(body)
+        if !doc.isValid() || !doc.has("path") { return NoteHttpResponse(400, "Bad Request", "application/json", "{\"error\":\"path required\"}") }
+        rel = doc.get("path").asStr().trim()
+        recover = doc.has("recover") && doc.get("recover").kind() == "bool" && doc.get("recover").asBool()
+        try {
+            raw = readWorkspaceFile(ctx.rootDir, rel)
+            if rel.toLower().endsWith(".ipynb") { ctx.nb = parseIpynbJson(raw) }
+            else if recover { ctx.nb = recoverUpnbJson(raw) }
+            else { ctx.nb = parseUpnbJson(raw) }
+            ctx.activePath = rel
+            ctx.lastWallUs = 0
+            return NoteHttpResponse(200, "OK", "application/json", "{\"ok\":true,\"path\":\"" + rel.jsonEscape() + "\",\"title\":\"" + ctx.nb.title.jsonEscape() + "\",\"cells\":" + str(len(ctx.nb.cells)) + "}")
+        } catch e {
+            return NoteHttpResponse(400, "Bad Request", "application/json", "{\"error\":\"failed to open notebook\"}")
+        }
+    }
+    if method == "POST" && reqPath == "/api/notebook/clear" {
+        ctx.nb.clearOutputs()
+        ctx.lastWallUs = 0
+        return NoteHttpResponse(200, "OK", "application/json", "{\"ok\":true}")
+    }
+    if method == "GET" && reqPath == "/api/variables" {
+        plan = buildNotebookDag(ctx.nb)
+        return NoteHttpResponse(200, "OK", "application/json", variablesToJson(ctx.nb, plan))
+    }
+    if method == "GET" && reqPath == "/api/dag" {
+        return NoteHttpResponse(200, "OK", "application/json", dagToJson(ctx.nb, buildNotebookDag(ctx.nb)))
+    }
+    if method == "GET" && reqPath == "/api/profile" {
+        plan = buildNotebookDag(ctx.nb)
+        return NoteHttpResponse(200, "OK", "application/json", profileToJson(buildNotebookProfile(ctx.nb, plan, ctx.lastWallUs)))
+    }
+    if method == "GET" && (reqPath == "/api/events" || reqPath.startsWith("/api/events?")) {
+        sinceSeq = 0
+        sIdx = reqPath.indexOf("since=")
+        if sIdx >= 0 { sinceSeq = reqPath.slice(sIdx + 6, len(reqPath)).toInt() }
+        sb = StrBuf()
+        sb.append("retry: 1500\n")
+        for i in range(len(ctx.eventLog)) {
+            ev = ctx.eventLog[i]
+            if ev.seq > sinceSeq { sb.append("id: " + str(ev.seq) + "\ndata: " + ev.toJson() + "\n\n") }
+        }
+        return NoteHttpResponse(200, "OK", "text/event-stream; charset=utf-8", sb.str()).withHeader("Cache-Control: no-cache")
+    }
+    return routePass()
+}
+
+## Route snapshot history capture, listing, cell-level diff, and point-in-time restore endpoints.
+##
+## @param ctx Active NoteServerContext.
+## @param method HTTP method.
+## @param reqPath Request path.
+## @param body Request body string.
+## @return Matched NoteHttpResponse or routePass().
+func routeSnapshots(ctx: NoteServerContext, method: str, reqPath: str, body: str) -> NoteHttpResponse {
+    if method == "GET" && reqPath == "/api/snapshots" {
+        return NoteHttpResponse(200, "OK", "application/json", ctx.history.toListJson())
+    }
+    if method == "POST" && reqPath == "/api/snapshots" {
+        label = "Manual snapshot"
+        if len(body.trim()) > 0 {
+            doc = json.parse(body)
+            if !doc.isValid() { return NoteHttpResponse(400, "Bad Request", "application/json", "{\"error\":\"invalid json\"}") }
+            if doc.has("label") && doc.get("label").kind() == "string" { label = doc.get("label").asStr() }
+        }
+        snap = ctx.history.capture(ctx.nb, label)
+        return NoteHttpResponse(200, "OK", "application/json", "{\"ok\":true,\"id\":\"" + snap.id.jsonEscape() + "\",\"label\":\"" + snap.label.jsonEscape() + "\",\"cellCount\":" + str(snap.cellCount) + "}")
+    }
+    if method == "GET" && (reqPath == "/api/snapshots/diff" || reqPath.startsWith("/api/snapshots/diff?")) {
+        sid = ""
+        qPos = reqPath.indexOf("id=")
+        if qPos >= 0 { sid = decodeSimpleQuery(reqPath.slice(qPos + 3, len(reqPath))) }
+        if len(sid) == 0 { return NoteHttpResponse(400, "Bad Request", "application/json", "{\"error\":\"snapshot id required\"}") }
+        try {
+            diffs = ctx.history.diffAgainst(sid, ctx.nb)
+            return NoteHttpResponse(200, "OK", "application/json", cellDiffsToJson(sid, diffs))
+        } catch e {
+            return NoteHttpResponse(404, "Not Found", "application/json", "{\"error\":\"snapshot not found\"}")
+        }
+    }
+    if method == "POST" && reqPath == "/api/snapshots/restore" {
+        doc = json.parse(body)
+        if !doc.isValid() || !doc.has("id") { return NoteHttpResponse(400, "Bad Request", "application/json", "{\"error\":\"snapshot id required\"}") }
+        sid = "" + doc.get("id").asStr()
+        try {
+            ctx.nb = ctx.history.restore(sid)
+            ctx.lastWallUs = 0
+            return NoteHttpResponse(200, "OK", "application/json", "{\"ok\":true,\"id\":\"" + sid.jsonEscape() + "\",\"cells\":" + str(len(ctx.nb.cells)) + "}")
+        } catch e {
+            return NoteHttpResponse(404, "Not Found", "application/json", "{\"error\":\"snapshot not found\"}")
+        }
+    }
+    return routePass()
+}
+
+## Route notebook export (HTML, App Mode HTML, Markdown, .up script, .ipynb, .upnb) and .ipynb import endpoints.
+##
+## @param ctx Active NoteServerContext.
+## @param method HTTP method.
+## @param reqPath Request path.
+## @param body Request body string.
+## @return Matched NoteHttpResponse or routePass().
+func routeExports(ctx: NoteServerContext, method: str, reqPath: str, body: str) -> NoteHttpResponse {
+    if method == "GET" && reqPath == "/api/export/html" {
+        return NoteHttpResponse(200, "OK", "text/html; charset=utf-8", exportHtml(ctx.nb))
+    }
+    if method == "GET" && reqPath == "/api/export/app" {
+        return NoteHttpResponse(200, "OK", "text/html; charset=utf-8", exportAppHtml(ctx.nb))
+    }
+    if method == "GET" && reqPath == "/api/export/md" {
+        return NoteHttpResponse(200, "OK", "text/markdown; charset=utf-8", exportMarkdown(ctx.nb))
+    }
+    if method == "GET" && reqPath == "/api/export/up" {
+        return NoteHttpResponse(200, "OK", "text/plain; charset=utf-8", exportUpScript(ctx.nb))
+    }
+    if method == "GET" && reqPath == "/api/export/ipynb" {
+        return NoteHttpResponse(200, "OK", "application/json", serializeIpynbJson(ctx.nb))
+    }
+    if method == "GET" && (reqPath == "/api/export/upnb" || reqPath.startsWith("/api/export/upnb?")) {
+        if reqPath.contains("pretty=1") {
+            return NoteHttpResponse(200, "OK", "application/json", ctx.nb.toUpnbJsonPretty())
+        }
+        return NoteHttpResponse(200, "OK", "application/json", ctx.nb.toUpnbJson())
+    }
+    if method == "POST" && reqPath == "/api/import/ipynb" {
+        try {
+            ctx.nb = parseIpynbJson(body)
+            ctx.lastWallUs = 0
+            return NoteHttpResponse(200, "OK", "application/json", "{\"ok\":true,\"cells\":" + str(len(ctx.nb.cells)) + ",\"title\":\"" + noteJsonEscape(ctx.nb.title) + "\"}")
+        } catch e {
+            return NoteHttpResponse(400, "Bad Request", "application/json", "{\"error\":\"invalid ipynb payload\"}")
+        }
+    }
+    return routePass()
+}
+
+## Route workspace file explorer listing, reading, creation, deletion, renaming, and extension asset endpoints.
+##
+## @param ctx Active NoteServerContext.
+## @param method HTTP method.
+## @param reqPath Request path.
+## @param body Request body string.
+## @return Matched NoteHttpResponse or routePass().
+func routeFilesAndExtensions(ctx: NoteServerContext, method: str, reqPath: str, body: str) -> NoteHttpResponse {
+    if method == "GET" && reqPath == "/api/extensions" {
+        return NoteHttpResponse(200, "OK", "application/json", extensionsToJson(discoverWorkspaceExtensions(ctx.rootDir)))
+    }
+    if method == "POST" && reqPath == "/api/extensions/toggle" {
+        doc = json.parse(body)
+        if !doc.isValid() || !doc.has("id") || !doc.has("enabled") { return NoteHttpResponse(400, "Bad Request", "application/json", "{\"error\":\"expected id and enabled\"}") }
+        eid = "" + doc.get("id").asStr()
+        en = doc.get("enabled").asBool()
+        if toggleExtensionEnabled(ctx.rootDir, eid, en) {
+            return NoteHttpResponse(200, "OK", "application/json", "{\"ok\":true,\"id\":\"" + eid.jsonEscape() + "\",\"enabled\":" + str(en) + "}")
+        }
+        return NoteHttpResponse(404, "Not Found", "application/json", "{\"error\":\"extension not found\"}")
+    }
+    if method == "POST" && reqPath == "/api/extensions/validate" {
+        doc = json.parse(body)
+        if !doc.isValid() || !doc.has("id") { return NoteHttpResponse(400, "Bad Request", "application/json", "{\"error\":\"expected id\"}") }
+        eid = "" + doc.get("id").asStr()
+        issues = validateExtensionManifest(ctx.rootDir, eid)
+        sb = StrBuf()
+        sb.append("{\"ok\":" + str(len(issues) == 0) + ",\"id\":\"" + eid.jsonEscape() + "\",\"issues\":[")
+        for ii in range(len(issues)) {
+            if ii > 0 { sb.append(",") }
+            sb.append("\"" + issues[ii].jsonEscape() + "\"")
+        }
+        sb.append("]}")
+        return NoteHttpResponse(200, "OK", "application/json", sb.str())
+    }
+    if method == "GET" && reqPath.startsWith("/extensions/") {
+        rest = decodeSimpleQuery(reqPath.slice(12, len(reqPath)))
+        qPos = rest.indexOf("?")
+        if qPos >= 0 { rest = rest.slice(0, qPos) }
+        slash = rest.indexOf("/")
+        if slash <= 0 || slash + 1 >= len(rest) { return NoteHttpResponse(400, "Bad Request", "application/json", "{\"error\":\"invalid extension asset path\"}") }
+        extId = rest.slice(0, slash)
+        assetRel = rest.slice(slash + 1, len(rest))
+        try {
+            return NoteHttpResponse(200, "OK", extensionAssetContentType(assetRel), readExtensionAsset(ctx.rootDir, extId, assetRel)).withHeader("Cache-Control: no-cache")
+        } catch e {
+            return NoteHttpResponse(404, "Not Found", "application/json", "{\"error\":\"extension asset not found\"}")
+        }
+    }
+    if method == "GET" && (reqPath == "/api/files" || reqPath.startsWith("/api/files?")) {
+        rel = ""
+        qIdx = reqPath.indexOf("dir=")
+        if qIdx >= 0 { rel = decodeSimpleQuery(reqPath.slice(qIdx + 4, len(reqPath))) }
+        try { return NoteHttpResponse(200, "OK", "application/json", listWorkspaceJson(ctx.rootDir, rel)) }
+        catch e { return NoteHttpResponse(400, "Bad Request", "application/json", "{\"error\":\"invalid path\"}") }
+    }
+    if method == "POST" && reqPath == "/api/files/read" {
+        doc = json.parse(body)
+        if !doc.isValid() || !doc.has("path") { return NoteHttpResponse(400, "Bad Request", "application/json", "{\"error\":\"path required\"}") }
+        try {
+            txt = readWorkspaceFile(ctx.rootDir, doc.get("path").asStr())
+            return NoteHttpResponse(200, "OK", "application/json", "{\"ok\":true,\"content\":\"" + noteJsonEscape(txt) + "\"}")
+        } catch e { return NoteHttpResponse(404, "Not Found", "application/json", "{\"error\":\"file not found\"}") }
+    }
+    if method == "POST" && reqPath == "/api/files/create" {
+        doc = json.parse(body)
+        if !doc.isValid() || !doc.has("path") { return NoteHttpResponse(400, "Bad Request", "application/json", "{\"error\":\"path required\"}") }
+        rel = doc.get("path").asStr().trim()
+        kind = "notebook"
+        if doc.has("kind") && doc.get("kind").kind() == "string" { kind = doc.get("kind").asStr() }
+        title = ""
+        if doc.has("title") && doc.get("title").kind() == "string" { title = doc.get("title").asStr() }
+        openNow = doc.has("open") && doc.get("open").kind() == "bool" && doc.get("open").asBool()
+        try {
+            createdPath = rel
+            if kind == "notebook" {
+                createdPath = createWorkspaceNotebook(ctx.rootDir, rel, title)
+                if openNow {
+                    ctx.nb = parseUpnbJson(readWorkspaceFile(ctx.rootDir, createdPath))
+                    ctx.activePath = createdPath
+                    ctx.lastWallUs = 0
+                }
+            } else {
+                content = ""
+                if doc.has("content") && doc.get("content").kind() == "string" { content = doc.get("content").asStr() }
+                writeWorkspaceFile(ctx.rootDir, rel, content)
+            }
+            return NoteHttpResponse(200, "OK", "application/json", "{\"ok\":true,\"path\":\"" + createdPath.jsonEscape() + "\"}")
+        } catch e { return NoteHttpResponse(400, "Bad Request", "application/json", "{\"error\":\"failed to create file\"}") }
+    }
+    if method == "POST" && reqPath == "/api/dirs/create" {
+        doc = json.parse(body)
+        if !doc.isValid() || !doc.has("path") { return NoteHttpResponse(400, "Bad Request", "application/json", "{\"error\":\"path required\"}") }
+        rel = doc.get("path").asStr().trim()
+        try {
+            createWorkspaceDir(ctx.rootDir, rel)
+            return NoteHttpResponse(200, "OK", "application/json", "{\"ok\":true,\"path\":\"" + rel.jsonEscape() + "\"}")
+        } catch e { return NoteHttpResponse(400, "Bad Request", "application/json", "{\"error\":\"failed to create directory\"}") }
+    }
+    if method == "POST" && reqPath == "/api/files/delete" {
+        doc = json.parse(body)
+        if !doc.isValid() || !doc.has("path") { return NoteHttpResponse(400, "Bad Request", "application/json", "{\"error\":\"path required\"}") }
+        try {
+            if deleteWorkspaceEntry(ctx.rootDir, doc.get("path").asStr().trim()) {
+                return NoteHttpResponse(200, "OK", "application/json", "{\"ok\":true}")
+            }
+            return NoteHttpResponse(404, "Not Found", "application/json", "{\"error\":\"entry not found\"}")
+        } catch e { return NoteHttpResponse(400, "Bad Request", "application/json", "{\"error\":\"failed to delete entry\"}") }
+    }
+    if method == "POST" && reqPath == "/api/files/rename" {
+        doc = json.parse(body)
+        if !doc.isValid() || !doc.has("oldPath") || !doc.has("newPath") { return NoteHttpResponse(400, "Bad Request", "application/json", "{\"error\":\"oldPath and newPath required\"}") }
+        oldP = doc.get("oldPath").asStr().trim()
+        newP = doc.get("newPath").asStr().trim()
+        try {
+            if renameWorkspaceEntry(ctx.rootDir, oldP, newP) {
+                if ctx.activePath == oldP { ctx.activePath = newP }
+                return NoteHttpResponse(200, "OK", "application/json", "{\"ok\":true,\"path\":\"" + newP.jsonEscape() + "\"}")
+            }
+            return NoteHttpResponse(404, "Not Found", "application/json", "{\"error\":\"entry not found\"}")
+        } catch e { return NoteHttpResponse(400, "Bad Request", "application/json", "{\"error\":\"failed to rename entry\"}") }
+    }
+    return routePass()
+}
+
+## Route cell CRUD endpoints (/api/cell/add, update, delete, move).
+##
+## @param ctx Active NoteServerContext.
+## @param method HTTP method.
+## @param reqPath Request path.
+## @param body Request body string.
+## @return Matched NoteHttpResponse or routePass().
+func routeCellCrud(ctx: NoteServerContext, method: str, reqPath: str, body: str) -> NoteHttpResponse {
+    if method == "POST" && reqPath == "/api/cell/add" {
+        doc = json.parse(body)
+        if !doc.isValid() || !doc.has("kind") { return NoteHttpResponse(400, "Bad Request", "application/json", "{\"error\":\"kind required\"}") }
+        cid = ctx.nb.nextCellId()
+        if doc.has("id") && doc.get("id").kind() == "string" {
+            reqId = doc.get("id").asStr().trim()
+            if len(reqId) > 0 && ctx.nb.findCell(reqId) < 0 { cid = reqId }
+        }
+        ckind = "" + doc.get("kind").asStr()
+        csrc = ""
+        if doc.has("source") { csrc = "" + doc.get("source").asStr() }
+        c = Cell(cid, ckind, csrc)
+        if doc.has("language") && doc.get("language").kind() == "string" { c.language = doc.get("language").asStr() }
+        if ckind == "control" {
+            if doc.has("widget") && doc.get("widget").kind() == "object" {
+                _ = c.withWidget(parseWidgetJson(doc.get("widget")))
+            } else {
+                _ = c.withWidget(sliderWidget("param_" + cid, "Parameter " + cid, 0.0, 100.0, 1.0, 50.0))
+            }
+        }
+        if doc.has("index") { _ = ctx.nb.insertCell(doc.get("index").asInt(), c) }
+        else { _ = ctx.nb.addCell(c) }
+        return NoteHttpResponse(200, "OK", "application/json", "{\"ok\":true,\"id\":\"" + cid + "\"}")
+    }
+    if method == "POST" && reqPath == "/api/cell/update" {
+        doc = json.parse(body)
+        if !doc.isValid() || !doc.has("id") || !doc.has("source") { return NoteHttpResponse(400, "Bad Request", "application/json", "{\"error\":\"id and source required\"}") }
+        cid = "" + doc.get("id").asStr()
+        idx = ctx.nb.findCell(cid)
+        if idx >= 0 {
+            _ = ctx.nb.updateCellSource(cid, "" + doc.get("source").asStr())
+            if doc.has("language") && doc.get("language").kind() == "string" { ctx.nb.cells[idx].language = doc.get("language").asStr() }
+            if doc.has("kind") && doc.get("kind").kind() == "string" {
+                rk = doc.get("kind").asStr()
+                if rk == "code" || rk == "sql" || rk == "markdown" || rk == "control" { ctx.nb.cells[idx].kind = rk }
+            }
+            return NoteHttpResponse(200, "OK", "application/json", "{\"ok\":true}")
+        }
+        return NoteHttpResponse(404, "Not Found", "application/json", "{\"error\":\"cell not found\"}")
+    }
+    if method == "POST" && reqPath == "/api/cell/delete" {
+        doc = json.parse(body)
+        if !doc.isValid() || !doc.has("id") { return NoteHttpResponse(400, "Bad Request", "application/json", "{\"error\":\"id required\"}") }
+        if ctx.nb.removeCell("" + doc.get("id").asStr()) { return NoteHttpResponse(200, "OK", "application/json", "{\"ok\":true}") }
+        return NoteHttpResponse(404, "Not Found", "application/json", "{\"error\":\"cell not found\"}")
+    }
+    if method == "POST" && reqPath == "/api/cell/move" {
+        doc = json.parse(body)
+        if !doc.isValid() || !doc.has("id") || !doc.has("targetIdx") { return NoteHttpResponse(400, "Bad Request", "application/json", "{\"error\":\"id and targetIdx required\"}") }
+        if ctx.nb.moveCell("" + doc.get("id").asStr(), doc.get("targetIdx").asInt()) { return NoteHttpResponse(200, "OK", "application/json", "{\"ok\":true}") }
+        return NoteHttpResponse(404, "Not Found", "application/json", "{\"error\":\"cell not found\"}")
+    }
+    return routePass()
+}
+
+## Route kernel execution, reactive widgets, cache control, interrupt, and embedded console endpoints.
+##
+## @param ctx Active NoteServerContext.
+## @param method HTTP method.
+## @param reqPath Request path.
+## @param body Request body string.
+## @return Matched NoteHttpResponse or routePass().
+func routeKernelAndWidgets(ctx: NoteServerContext, method: str, reqPath: str, body: str) -> NoteHttpResponse {
+    if method == "GET" && reqPath == "/api/kernel/cache" {
+        return NoteHttpResponse(200, "OK", "application/json", binCacheStatsJson())
+    }
+    if method == "POST" && reqPath == "/api/kernel/cache/clear" {
+        return NoteHttpResponse(200, "OK", "application/json", "{\"ok\":true,\"removed\":" + str(clearBinCache()) + "}")
+    }
+    if method == "POST" && reqPath == "/api/kernel/interrupt" {
+        _ = requestKernelInterrupt(ctx.cancelFile)
+        ctx.recordEvents([KernelEvent(1, "kernel_interrupt", "", 0, 0, "interrupt requested")])
+        return NoteHttpResponse(200, "OK", "application/json", "{\"ok\":true,\"interrupted\":true}")
+    }
+    if method == "POST" && reqPath == "/api/cell/run" {
+        doc = json.parse(body)
+        if !doc.isValid() || !doc.has("id") { return NoteHttpResponse(400, "Bad Request", "application/json", "{\"error\":\"id required\"}") }
+        cid = "" + doc.get("id").asStr()
+        if ctx.nb.findCell(cid) < 0 { return NoteHttpResponse(404, "Not Found", "application/json", "{\"error\":\"cell not found\"}") }
+        isReactive = ctx.nb.executionMode != "lazy"
+        if doc.has("reactive") && doc.get("reactive").kind() == "bool" { isReactive = doc.get("reactive").asBool() }
+        clearKernelInterrupt(ctx.cancelFile)
+        summ = RunSummary(0, 0, 0, 0, 0, 0, 1.0, 0, List<KernelEvent>())
+        try {
+            if isReactive { summ = runReactiveFromCell(ctx.nb, cid) }
+            else { summ = runSingleCell(ctx.nb, cid) }
+        } catch e { return NoteHttpResponse(400, "Bad Request", "application/json", "{\"error\":\"cell execution failed: circular dependency or invalid graph\"}") }
+        ctx.lastWallUs = summ.totalWallUs
+        ctx.recordEvents(summ.events)
+        return NoteHttpResponse(200, "OK", "application/json", "{\"ok\":true,\"executed\":" + str(summ.cellsExecuted) + ",\"cached\":" + str(summ.cellsCached) + ",\"failed\":" + str(summ.cellsFailed) + ",\"wallUs\":" + str(summ.totalWallUs) + ",\"durationMs\":" + str(summ.totalDurationMs) + ",\"events\":" + eventsToJsonArray(summ.events) + "}")
+    }
+    if method == "POST" && reqPath == "/api/run" {
+        force = false
+        timeoutMs = 0
+        if len(body.trim()) > 0 {
+            doc = json.parse(body)
+            if !doc.isValid() { return NoteHttpResponse(400, "Bad Request", "application/json", "{\"error\":\"invalid json body\"}") }
+            if doc.has("force") && doc.get("force").kind() == "bool" { force = doc.get("force").asBool() }
+            if doc.has("timeoutMs") && doc.get("timeoutMs").kind() == "int" && doc.get("timeoutMs").asInt() > 0 { timeoutMs = doc.get("timeoutMs").asInt() }
+        }
+        clearKernelInterrupt(ctx.cancelFile)
+        summ = RunSummary(0, 0, 0, 0, 0, 0, 1.0, 0, List<KernelEvent>())
+        try {
+            if timeoutMs > 0 { summ = runNotebookWithOptions(ctx.nb, timeoutMs, ctx.cancelFile) }
+            else if force { summ = runNotebookFresh(ctx.nb) }
+            else { summ = runNotebook(ctx.nb) }
+        } catch e { return NoteHttpResponse(400, "Bad Request", "application/json", "{\"error\":\"notebook execution failed: circular dependency or invalid graph\"}") }
+        ctx.lastWallUs = summ.totalWallUs
+        ctx.recordEvents(summ.events)
+        return NoteHttpResponse(200, "OK", "application/json", "{\"ok\":true,\"executed\":" + str(summ.cellsExecuted) + ",\"cached\":" + str(summ.cellsCached) + ",\"failed\":" + str(summ.cellsFailed) + ",\"wallUs\":" + str(summ.totalWallUs) + ",\"durationMs\":" + str(summ.totalDurationMs) + ",\"speedup\":" + formatFloat(summ.parallelSpeedup, 2) + ",\"peakRssBytes\":" + str(summ.peakRssBytes) + ",\"events\":" + eventsToJsonArray(summ.events) + ",\"notebook\":" + ctx.nb.toUpnbJson() + "}")
+    }
+    if method == "POST" && reqPath == "/api/widget" {
+        doc = json.parse(body)
+        if !doc.isValid() || !doc.has("varName") || !doc.has("value") { return NoteHttpResponse(400, "Bad Request", "application/json", "{\"error\":\"expected varName and value\"}") }
+        vn = "" + doc.get("varName").asStr()
+        if ctx.nb.findWidgetCell(vn) < 0 { return NoteHttpResponse(404, "Not Found", "application/json", "{\"error\":\"widget not found\"}") }
+        summ = runReactiveWidget(ctx.nb, vn, "" + doc.get("value").asStr())
+        ctx.lastWallUs = summ.totalWallUs
+        ctx.recordEvents(summ.events)
+        return NoteHttpResponse(200, "OK", "application/json", "{\"ok\":true,\"executed\":" + str(summ.cellsExecuted) + ",\"cached\":" + str(summ.cellsCached) + ",\"wallUs\":" + str(summ.totalWallUs) + ",\"durationMs\":" + str(summ.totalDurationMs) + ",\"events\":" + eventsToJsonArray(summ.events) + "}")
+    }
+    if method == "POST" && reqPath == "/api/widgets" {
+        doc = json.parse(body)
+        if !doc.isValid() || !doc.has("updates") || doc.get("updates").kind() != "array" { return NoteHttpResponse(400, "Bad Request", "application/json", "{\"error\":\"expected updates array\"}") }
+        arr = doc.get("updates")
+        vNames = List<str>()
+        vVals = List<str>()
+        for ui in range(arr.len()) {
+            it = arr.at(ui)
+            if it.has("varName") && it.has("value") {
+                vn = "" + it.get("varName").asStr()
+                if ctx.nb.findWidgetCell(vn) < 0 { return NoteHttpResponse(404, "Not Found", "application/json", "{\"error\":\"widget not found: " + vn.jsonEscape() + "\"}") }
+                vNames.push(vn)
+                vVals.push("" + it.get("value").asStr())
+            }
+        }
+        if len(vNames) == 0 { return NoteHttpResponse(400, "Bad Request", "application/json", "{\"error\":\"empty updates array\"}") }
+        summ = runReactiveWidgets(ctx.nb, vNames, vVals)
+        ctx.lastWallUs = summ.totalWallUs
+        ctx.recordEvents(summ.events)
+        return NoteHttpResponse(200, "OK", "application/json", "{\"ok\":true,\"executed\":" + str(summ.cellsExecuted) + ",\"cached\":" + str(summ.cellsCached) + ",\"wallUs\":" + str(summ.totalWallUs) + ",\"durationMs\":" + str(summ.totalDurationMs) + ",\"events\":" + eventsToJsonArray(summ.events) + "}")
+    }
+    if method == "POST" && reqPath == "/api/console" {
+        doc = json.parse(body)
+        if !doc.isValid() || !doc.has("command") { return NoteHttpResponse(400, "Bad Request", "application/json", "{\"error\":\"command required\"}") }
+        nbFile = ctx.activePath
+        if len(nbFile) == 0 { nbFile = "notebook.upnb" }
+        out = ReplSession(ctx.nb, nbFile, ctx.rootDir).evalLine("" + doc.get("command").asStr())
+        return NoteHttpResponse(200, "OK", "application/json", "{\"ok\":true,\"output\":\"" + noteJsonEscape(out) + "\"}")
+    }
+    return routePass()
+}

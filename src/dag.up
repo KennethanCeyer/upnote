@@ -1,7 +1,8 @@
-# upnote: Reactive dependency graph analysis, cycle detection, parallel wave planner, and SHA-256 cache fingerprinting
+# upnote: Scope-aware reactive dependency graph, multi-def & cycle detection, parallel wave planner, and variable inspector
 
 import crypto
 import { Cell, Notebook, isIdentChar, isIdentStart, jsonEscape, sliceBytes } from model
+import { CellScopeInfo, SymbolDefInfo, analyzeCellScope } from dag_scope
 
 ## Check whether an ASCII byte can start an identifier.
 ##
@@ -29,108 +30,15 @@ func dagSubstr(s: str, off: int, n: int) -> str {
     return s.sliceBytes(off, n)
 }
 
-## Extract the declared symbol name following a keyword prefix, supporting type receiver extensions such as "func [float].mean()".
-##
-## @param line Trimmed source line.
-## @param prefix Keyword prefix including trailing space.
-## @return Declared identifier or receiver method name, or empty string if absent.
-func dagExtractDeclAfter(line: str, prefix: str) -> str {
-    if !line.startsWith(prefix) { return "" }
-    rest = line.sliceBytes(len(prefix), len(line) - len(prefix)).trim()
-    if prefix == "func " {
-        paren = rest.indexOf("(")
-        dot = rest.indexOf(".")
-        if dot > 0 && (paren < 0 || dot < paren) {
-            afterDot = rest.sliceBytes(dot + 1, len(rest) - dot - 1).trim()
-            endR = 0
-            while endR < len(afterDot) && afterDot.byteAt(endR).isIdentChar() { endR += 1 }
-            if endR > 0 { return afterDot.sliceBytes(0, endR) }
-        }
-    }
-    end = 0
-    while end < len(rest) && rest.byteAt(end).isIdentChar() { end += 1 }
-    if end == 0 { return "" }
-    return rest.sliceBytes(0, end)
-}
-
-## Extract top-level assigned variable, function, type, and widget names defined by this Cell.
+## Extract top-level assigned variable, function, type, SQL, and widget names defined by this Cell using scope-aware analysis.
 ##
 ## @return List of defined symbol names.
 func Cell.definedSymbols() -> List<str> {
-    defs = List<str>()
-    seen = Map<str, bool>()
-    if it.isReactiveControl() {
-        vn = it.widget.varName
-        defs.push(vn)
-        seen.set(vn, true)
-        if it.widget.kind == "range" {
-            defs.push(vn + "_min")
-            defs.push(vn + "_max")
-            seen.set(vn + "_min", true)
-            seen.set(vn + "_max", true)
-        }
-        return defs
-    }
-    if !it.isExecutable() { return defs }
-    lines = it.source.split("\n")
-    braceDepth = 0
-    for li in range(len(lines)) {
-        raw = lines[li]
-        ln = raw.trim()
-        if len(ln) == 0 || ln.startsWith("#") { continue }
-        if braceDepth == 0 {
-            kwPrefixes = ["func ", "class ", "struct ", "enum ", "const "]
-            matchedKw = false
-            for ki in range(len(kwPrefixes)) {
-                nm = dagExtractDeclAfter(ln, kwPrefixes[ki])
-                if len(nm) > 0 {
-                    if !seen.has(nm) { seen.set(nm, true); defs.push(nm) }
-                    matchedKw = true
-                    break
-                }
-            }
-            if !matchedKw {
-                eq = ln.indexOf("=")
-                if eq > 0 {
-                    isCmp = eq + 1 < len(ln) && ln.byteAt(eq + 1) == 61
-                    prevB = ln.byteAt(eq - 1)
-                    isOpEq = prevB == 33 || prevB == 60 || prevB == 62 || prevB == 43 || prevB == 45 || prevB == 42 || prevB == 47
-                    if !isCmp && !isOpEq {
-                        lhs = ln.sliceBytes(0, eq).trim()
-                        colon = lhs.indexOf(":")
-                        if colon > 0 { lhs = lhs.sliceBytes(0, colon).trim() }
-                        ok = len(lhs) > 0 && lhs.byteAt(0).isIdentStart()
-                        for k in range(1, len(lhs)) {
-                            if !lhs.byteAt(k).isIdentChar() { ok = false }
-                        }
-                        if ok && !seen.has(lhs) {
-                            seen.set(lhs, true)
-                            defs.push(lhs)
-                        }
-                    }
-                }
-            }
-        }
-        inStr = false
-        esc = false
-        for ci in range(len(raw)) {
-            b = raw.byteAt(ci)
-            if inStr {
-                if esc { esc = false }
-                else if b == 92 { esc = true }
-                else if b == 34 { inStr = false }
-                continue
-            }
-            if b == 35 { break }
-            if b == 34 { inStr = true; continue }
-            if b == 123 { braceDepth += 1 }
-            else if b == 125 && braceDepth > 0 { braceDepth -= 1 }
-        }
-    }
-    return defs
+    info = analyzeCellScope(it)
+    return info.defs
 }
 
-## Extract top-level assigned variable, function, type, and widget names defined by a cell.
+## Extract top-level assigned variable, function, type, SQL, and widget names defined by a cell.
 ##
 ## @param cell Notebook Cell to inspect.
 ## @return List of defined symbol names.
@@ -138,94 +46,163 @@ func extractCellDefs(cell: Cell) -> List<str> {
     return cell.definedSymbols()
 }
 
-## Extract all identifier tokens appearing in a code cell, skipping string literals and comments.
+## Extract free external identifier references from a code snippet using scope-aware analysis.
 ##
 ## @param src Source code text.
-## @return Unique list of identifier tokens.
+## @return Unique list of free external identifier tokens.
 func extractIdentifiers(src: str) -> List<str> {
-    out = List<str>()
-    seen = Map<str, bool>()
-    n = len(src)
-    i = 0
-    inStr = false
-    esc = false
-    while i < n {
-        b = src.byteAt(i)
-        if inStr {
-            if esc { esc = false }
-            else if b == 92 { esc = true }
-            else if b == 34 { inStr = false }
-            i += 1
-            continue
-        }
-        if b == 34 {
-            inStr = true
-            i += 1
-            continue
-        }
-        if b == 35 {
-            while i < n && src.byteAt(i) != 10 { i += 1 }
-            continue
-        }
-        if dagIsIdentStart(b) {
-            sb = StrBuf()
-            while i < n && dagIsIdentChar(src.byteAt(i)) {
-                sb.append(src.readN(i, 1))
-                i += 1
-            }
-            tok = sb.str()
-            if !seen.has(tok) {
-                seen.set(tok, true)
-                out.push(tok)
-            }
-        } else {
-            i += 1
-        }
-    }
-    return out
+    info = analyzeCellScope(Cell("_tmp", "code", src))
+    return info.refs
 }
 
-## Reactive DAG execution plan grouping cells into parallel topological waves.
+## Static error record when the same global symbol is defined in multiple distinct cells.
+class MultiDefError {
+    symbol: str
+    cellIds: List<str>
+
+    ## Construct a MultiDefError.
+    ##
+    ## @param symbol Conflicting top-level symbol name.
+    ## @param cellIds Ordered list of cell IDs defining symbol.
+    func init(symbol: str, cellIds: List<str>) {
+        this.symbol = symbol
+        this.cellIds = cellIds
+    }
+}
+
+## Live variable inspector metadata record for a symbol defined in the notebook.
+class VariableInfo {
+    name: str
+    cellId: str
+    kind: str
+    typeHint: str
+    size: int
+    preview: str
+    deps: List<str>
+    dependents: List<str>
+    isMultiDef: bool
+
+    ## Construct a VariableInfo inspector entry.
+    ##
+    ## @param name Symbol identifier.
+    ## @param cellId Defining cell ID.
+    ## @param kind Symbol category ("var", "func", "class", "widget", "sql", "import").
+    ## @param typeHint Static or inferred type label.
+    ## @param size Preview or serialized size in bytes.
+    ## @param preview Concise value or signature preview.
+    ## @param deps Direct upstream cell IDs feeding this symbol's cell.
+    ## @param dependents Direct downstream cell IDs referencing this cell.
+    ## @param isMultiDef True when this symbol is defined in multiple cells.
+    func init(name: str, cellId: str, kind: str, typeHint: str, size: int, preview: str, deps: List<str>, dependents: List<str>, isMultiDef: bool) {
+        this.name = name
+        this.cellId = cellId
+        this.kind = kind
+        this.typeHint = typeHint
+        this.size = size
+        this.preview = preview
+        this.deps = deps
+        this.dependents = dependents
+        this.isMultiDef = isMultiDef
+    }
+}
+
+## Reactive DAG execution plan grouping cells into parallel topological waves with cycle and multi-def diagnostics.
 class DagPlan {
     hasCycle: bool
+    hasMultiDef: bool
     order: List<int>
     waves: List<List<int>>
     deps: List<List<int>>
     defs: List<List<str>>
+    refs: List<List<str>>
+    cycleNodes: List<str>
+    multiDefs: List<MultiDefError>
 
     ## Initialize a DagPlan.
     ##
     ## @param hasCycle True when a circular cell dependency was detected.
+    ## @param hasMultiDef True when any global symbol is defined in more than one cell.
     ## @param order Topologically sorted cell indices.
     ## @param waves Parallel execution waves (cells in the same wave are mutually independent).
     ## @param deps Direct upstream dependency index list per cell.
     ## @param defs Defined symbols per cell.
-    func init(hasCycle: bool, order: List<int>, waves: List<List<int>>, deps: List<List<int>>, defs: List<List<str>>) {
+    ## @param refs Free external symbol references per cell.
+    ## @param cycleNodes Cell IDs participating in or blocked by circular dependencies.
+    ## @param multiDefs List of conflicting global symbol definitions across cells.
+    func init(hasCycle: bool, hasMultiDef: bool, order: List<int>, waves: List<List<int>>, deps: List<List<int>>, defs: List<List<str>>, refs: List<List<str>>, cycleNodes: List<str>, multiDefs: List<MultiDefError>) {
         this.hasCycle = hasCycle
+        this.hasMultiDef = hasMultiDef
         this.order = order
         this.waves = waves
         this.deps = deps
         this.defs = defs
+        this.refs = refs
+        this.cycleNodes = cycleNodes
+        this.multiDefs = multiDefs
     }
 }
 
-## Build the reactive dependency graph and parallel wave plan for a Notebook.
+## Check whether a symbol in a CellScopeInfo is purely an import binding (allowed across multiple cells).
+##
+## @param info Analyzed CellScopeInfo.
+## @param symName Symbol name to inspect.
+## @return True when symName was declared via import.
+func isImportOnlySym(info: CellScopeInfo, symName: str) -> bool {
+    for i in range(len(info.symbols)) {
+        if info.symbols[i].name == symName {
+            return info.symbols[i].kind == "import"
+        }
+    }
+    return false
+}
+
+## Build the scope-aware reactive dependency graph, multi-def diagnostics, and parallel wave plan for a Notebook.
 ##
 ## @param nb Input Notebook.
-## @return DagPlan containing topological order, parallel waves, dependencies, and cycle status.
+## @return DagPlan containing topological order, parallel waves, dependencies, cycle nodes, and multi-def errors.
 func buildNotebookDag(nb: Notebook) -> DagPlan {
     n = len(nb.cells)
     defOwner = Map<str, int>()
+    recvOwner = Map<str, int>()
+    defOwnersAll = Map<str, List<str>>()
+    defOrderNames = List<str>()
     cellDefs = List<List<str>>()
+    cellRefs = List<List<str>>()
+    cellInfos = List<CellScopeInfo>()
+
     for i in range(n) {
-        ds = extractCellDefs(nb.cells[i])
-        cellDefs.push(ds)
-        for k in range(len(ds)) {
-            if !defOwner.has(ds[k]) {
-                defOwner.set(ds[k], i)
+        info = analyzeCellScope(nb.cells[i])
+        cellInfos.push(info)
+        cellDefs.push(info.defs)
+        cellRefs.push(info.refs)
+        for k in range(len(info.defs)) {
+            sym = info.defs[k]
+            if !defOwner.has(sym) { defOwner.set(sym, i) }
+            if !isImportOnlySym(info, sym) {
+                if !defOwnersAll.has(sym) {
+                    defOwnersAll.set(sym, [nb.cells[i].id])
+                    defOrderNames.push(sym)
+                } else {
+                    arr = defOwnersAll.get(sym)
+                    arr.push(nb.cells[i].id)
+                }
             }
         }
+        for k in range(len(info.receiverDefs)) {
+            rs = info.receiverDefs[k]
+            if !recvOwner.has(rs) { recvOwner.set(rs, i) }
+        }
     }
+
+    multiDefs = List<MultiDefError>()
+    for mi in range(len(defOrderNames)) {
+        sym = defOrderNames[mi]
+        owners = defOwnersAll.get(sym)
+        if len(owners) > 1 {
+            multiDefs.push(MultiDefError(sym, owners))
+        }
+    }
+
     deps = List<List<int>>()
     adj = List<List<int>>()
     inDeg = listFill(n, 0)
@@ -235,15 +212,25 @@ func buildNotebookDag(nb: Notebook) -> DagPlan {
     }
     for i in range(n) {
         c = nb.cells[i]
-        if c.kind == "code" {
-            localSet = Map<str, bool>()
-            for k in range(len(cellDefs[i])) { localSet.set(cellDefs[i][k], true) }
-            toks = extractIdentifiers(c.source)
+        if c.kind == "code" || c.kind == "sql" {
+            info = cellInfos[i]
             depAdded = Map<int, bool>()
-            for k in range(len(toks)) {
-                t = toks[k]
-                if !localSet.has(t) && defOwner.has(t) {
+            for k in range(len(info.refs)) {
+                t = info.refs[k]
+                if defOwner.has(t) {
                     srcIdx = defOwner.get(t)
+                    if srcIdx != i && !depAdded.has(srcIdx) {
+                        depAdded.set(srcIdx, true)
+                        deps[i].push(srcIdx)
+                        adj[srcIdx].push(i)
+                        inDeg[i] = inDeg[i] + 1
+                    }
+                }
+            }
+            for k in range(len(info.receiverRefs)) {
+                rt = info.receiverRefs[k]
+                if recvOwner.has(rt) {
+                    srcIdx = recvOwner.get(rt)
                     if srcIdx != i && !depAdded.has(srcIdx) {
                         depAdded.set(srcIdx, true)
                         deps[i].push(srcIdx)
@@ -255,19 +242,20 @@ func buildNotebookDag(nb: Notebook) -> DagPlan {
         }
     }
 
-    # Kahn's algorithm grouped by parallel waves
     order = List<int>()
     waves = List<List<int>>()
     visited = listFill(n, false)
     while len(order) < n {
         wave = List<int>()
         for i in range(n) {
-            if !visited[i] && inDeg[i] == 0 {
-                wave.push(i)
-            }
+            if !visited[i] && inDeg[i] == 0 { wave.push(i) }
         }
         if len(wave) == 0 {
-            return DagPlan(true, order, waves, deps, cellDefs)
+            cycNodes = List<str>()
+            for i in range(n) {
+                if !visited[i] { cycNodes.push(nb.cells[i].id) }
+            }
+            return DagPlan(true, len(multiDefs) > 0, order, waves, deps, cellDefs, cellRefs, cycNodes, multiDefs)
         }
         waves.push(wave)
         for wi in range(len(wave)) {
@@ -281,7 +269,7 @@ func buildNotebookDag(nb: Notebook) -> DagPlan {
             }
         }
     }
-    return DagPlan(false, order, waves, deps, cellDefs)
+    return DagPlan(false, len(multiDefs) > 0, order, waves, deps, cellDefs, cellRefs, List<str>(), multiDefs)
 }
 
 ## Compute the ordered list of downstream cell indices affected when startIdx changes.
@@ -337,9 +325,7 @@ func transitiveUpstream(plan: DagPlan, targetIdx: int) -> List<int> {
     ordered = List<int>()
     for oi in range(len(plan.order)) {
         idx = plan.order[oi]
-        if needed.has(idx) {
-            ordered.push(idx)
-        }
+        if needed.has(idx) { ordered.push(idx) }
     }
     return ordered
 }
@@ -351,21 +337,15 @@ func transitiveUpstream(plan: DagPlan, targetIdx: int) -> List<int> {
 ## @return Compact list of parallel waves containing only dirty cells.
 func buildSubDagWaves(plan: DagPlan, dirtyIndices: List<int>) -> List<List<int>> {
     dirtyMap = Map<int, bool>()
-    for i in range(len(dirtyIndices)) {
-        dirtyMap.set(dirtyIndices[i], true)
-    }
+    for i in range(len(dirtyIndices)) { dirtyMap.set(dirtyIndices[i], true) }
     subWaves = List<List<int>>()
     for wi in range(len(plan.waves)) {
         w = plan.waves[wi]
         kept = List<int>()
         for ci in range(len(w)) {
-            if dirtyMap.has(w[ci]) {
-                kept.push(w[ci])
-            }
+            if dirtyMap.has(w[ci]) { kept.push(w[ci]) }
         }
-        if len(kept) > 0 {
-            subWaves.push(kept)
-        }
+        if len(kept) > 0 { subWaves.push(kept) }
     }
     return subWaves
 }
@@ -382,7 +362,7 @@ func computeCellFingerprints(nb: Notebook, plan: DagPlan) -> List<str> {
         idx = plan.order[oi]
         c = nb.cells[idx]
         sb = StrBuf()
-        sb.append(c.kind + "|" + c.source)
+        sb.append(c.kind + "|" + c.language + "|" + c.source)
         if c.hasWidget {
             sb.append("|w:" + c.widget.varName + ":" + c.widget.kind + ":" + c.widget.value)
         }
@@ -395,9 +375,76 @@ func computeCellFingerprints(nb: Notebook, plan: DagPlan) -> List<str> {
     return fps
 }
 
+## Build VariableInfo inspector entries for all top-level symbols defined across a Notebook.
+##
+## @param nb Input Notebook.
+## @param plan Precomputed DagPlan.
+## @return Ordered list of VariableInfo records for the variable inspector sidebar.
+func inspectNotebookVariables(nb: Notebook, plan: DagPlan) -> List<VariableInfo> {
+    multiSet = Map<str, bool>()
+    for mi in range(len(plan.multiDefs)) { multiSet.set(plan.multiDefs[mi].symbol, true) }
+    n = len(nb.cells)
+    out = List<VariableInfo>()
+    for i in range(n) {
+        c = nb.cells[i]
+        info = analyzeCellScope(c)
+        depIds = List<str>()
+        for di in range(len(plan.deps[i])) {
+            depIds.push(nb.cells[plan.deps[i][di]].id)
+        }
+        dependents = List<str>()
+        for j in range(n) {
+            if j == i { continue }
+            for dj in range(len(plan.deps[j])) {
+                if plan.deps[j][dj] == i { dependents.push(nb.cells[j].id); break }
+            }
+        }
+        for si in range(len(info.symbols)) {
+            s = info.symbols[si]
+            prev = s.preview
+            if c.kind == "control" && c.hasWidget && s.name == c.widget.varName {
+                prev = c.widget.value
+            } else if len(c.outputs) > 0 && s.kind == "sql" {
+                prev = c.outputs[0].data
+                if len(prev) > 64 { prev = prev.sliceBytes(0, 64) + "..." }
+            }
+            out.push(VariableInfo(s.name, c.id, s.kind, s.typeHint, len(prev), prev, depIds, dependents, multiSet.has(s.name)))
+        }
+    }
+    return out
+}
+
+## Serialize notebook variable inspector entries as JSON for the WebUI sidebar and API.
+##
+## @param nb Input Notebook.
+## @param plan Precomputed DagPlan.
+## @return JSON string containing variables array and multi-def count.
+func variablesToJson(nb: Notebook, plan: DagPlan) -> str {
+    vars = inspectNotebookVariables(nb, plan)
+    sb = StrBuf()
+    sb.append("{\"count\":" + str(len(vars)) + ",\"multiDefCount\":" + str(len(plan.multiDefs)) + ",\"variables\":[")
+    for i in range(len(vars)) {
+        if i > 0 { sb.append(",") }
+        v = vars[i]
+        sb.append("{\"name\":\"" + v.name.jsonEscape() + "\",\"cellId\":\"" + v.cellId.jsonEscape() + "\",\"kind\":\"" + v.kind.jsonEscape() + "\",\"type\":\"" + v.typeHint.jsonEscape() + "\",\"size\":" + str(v.size) + ",\"preview\":\"" + v.preview.jsonEscape() + "\",\"isMultiDef\":" + str(v.isMultiDef) + ",\"deps\":[")
+        for di in range(len(v.deps)) {
+            if di > 0 { sb.append(",") }
+            sb.append("\"" + v.deps[di].jsonEscape() + "\"")
+        }
+        sb.append("],\"dependents\":[")
+        for di in range(len(v.dependents)) {
+            if di > 0 { sb.append(",") }
+            sb.append("\"" + v.dependents[di].jsonEscape() + "\"")
+        }
+        sb.append("]}")
+    }
+    sb.append("]}")
+    return sb.str()
+}
+
 ## Build the reactive dependency graph and parallel wave plan directly on this Notebook.
 ##
-## @return DagPlan containing topological order, parallel waves, dependencies, and cycle status.
+## @return DagPlan containing topological order, parallel waves, dependencies, and diagnostics.
 func Notebook.planDag() -> DagPlan {
     return buildNotebookDag(it)
 }
@@ -405,7 +452,7 @@ func Notebook.planDag() -> DagPlan {
 ## Serialize this DagPlan for a Notebook as JSON.
 ##
 ## @param nb Input Notebook.
-## @return JSON string describing waves, edges, definitions, and cycle status.
+## @return JSON string describing waves, edges, definitions, references, cycle nodes, and multi-def conflicts.
 func DagPlan.toJsonFor(nb: Notebook) -> str {
     return dagToJson(nb, it)
 }
@@ -414,10 +461,26 @@ func DagPlan.toJsonFor(nb: Notebook) -> str {
 ##
 ## @param nb Input Notebook.
 ## @param plan Computed DagPlan.
-## @return JSON string describing waves, edges, definitions, and cycle status.
+## @return JSON string describing waves, edges, definitions, references, cycle nodes, and multi-def errors.
 func dagToJson(nb: Notebook, plan: DagPlan) -> str {
     sb = StrBuf()
-    sb.append("{\"hasCycle\":" + str(plan.hasCycle) + ",\"waveCount\":" + str(len(plan.waves)) + ",\"waves\":[")
+    sb.append("{\"hasCycle\":" + str(plan.hasCycle) + ",\"hasMultiDef\":" + str(plan.hasMultiDef) + ",\"waveCount\":" + str(len(plan.waves)) + ",\"cycleNodes\":[")
+    for ci in range(len(plan.cycleNodes)) {
+        if ci > 0 { sb.append(",") }
+        sb.append("\"" + plan.cycleNodes[ci].jsonEscape() + "\"")
+    }
+    sb.append("],\"multiDefs\":[")
+    for mi in range(len(plan.multiDefs)) {
+        if mi > 0 { sb.append(",") }
+        md = plan.multiDefs[mi]
+        sb.append("{\"symbol\":\"" + md.symbol.jsonEscape() + "\",\"cells\":[")
+        for ki in range(len(md.cellIds)) {
+            if ki > 0 { sb.append(",") }
+            sb.append("\"" + md.cellIds[ki].jsonEscape() + "\"")
+        }
+        sb.append("]}")
+    }
+    sb.append("],\"waves\":[")
     for wi in range(len(plan.waves)) {
         if wi > 0 { sb.append(",") }
         sb.append("[")
@@ -437,6 +500,12 @@ func dagToJson(nb: Notebook, plan: DagPlan) -> str {
         for di in range(len(ds)) {
             if di > 0 { sb.append(",") }
             sb.append("\"" + ds[di].jsonEscape() + "\"")
+        }
+        sb.append("],\"refs\":[")
+        rs = plan.refs[i]
+        for ri in range(len(rs)) {
+            if ri > 0 { sb.append(",") }
+            sb.append("\"" + rs[ri].jsonEscape() + "\"")
         }
         sb.append("],\"deps\":[")
         ups = plan.deps[i]

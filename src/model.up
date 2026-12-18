@@ -1,4 +1,4 @@
-# upnote: Core notebook document model, profiling metrics, MIME outputs, widgets, and .upnb/.ipynb codecs
+# upnote: Core notebook document model, profiling metrics, MIME outputs, widgets, and .upnb codec
 
 import file
 import json
@@ -46,7 +46,7 @@ func int.isIdentChar() -> bool {
 ##
 ## @return True when reserved keyword.
 func str.isUpKeyword() -> bool {
-    return it == "func" || it == "class" || it == "struct" || it == "enum" || it == "import" || it == "from" || it == "return" || it == "if" || it == "else" || it == "for" || it == "while" || it == "in" || it == "match" || it == "const" || it == "let" || it == "true" || it == "false" || it == "nil" || it == "try" || it == "catch" || it == "throw" || it == "up" || it == "down" || it == "test"
+    return it == "func" || it == "class" || it == "struct" || it == "enum" || it == "import" || it == "from" || it == "return" || it == "if" || it == "else" || it == "for" || it == "while" || it == "in" || it == "match" || it == "const" || it == "let" || it == "true" || it == "false" || it == "nil" || it == "try" || it == "catch" || it == "throw" || it == "up" || it == "down" || it == "test" || it == "as" || it == "pub" || it == "break" || it == "continue"
 }
 
 ## Escape a string for safe JSON serialization.
@@ -64,7 +64,7 @@ class CellOutput {
 
     ## Create a CellOutput payload.
     ##
-    ## @param mime MIME type (for example "text/plain", "image/svg+xml", "image/png", "image/webp", "application/vnd.up.table+json", "application/vnd.up.plot+json", "audio/wav", "audio/ogg", "video/mp4", "video/webm").
+    ## @param mime MIME type string (for example "text/plain", "image/svg+xml", "application/vnd.up.table+json").
     ## @param data Output content (plain text, HTML, SVG, JSON, base64 payload, or data URL).
     func init(mime: str, data: str) {
         this.mime = mime
@@ -86,13 +86,13 @@ class WidgetSpec {
     ## Create a WidgetSpec control binding.
     ##
     ## @param varName Bound up variable identifier injected into downstream cells.
-    ## @param kind Widget kind ("slider", "range", "select", "checkbox", "text", or "button").
+    ## @param kind Widget kind ("slider", "number", "text", "dropdown", "select", "checkbox", "toggle", "dateRange", "range", "tabs", "table", or "button").
     ## @param label Human-readable UI label.
-    ## @param value Current serialized value (for range use "lo..hi"; for button use click count integer string).
-    ## @param minVal Numeric minimum (for slider/range).
-    ## @param maxVal Numeric maximum (for slider/range).
-    ## @param step Numeric step increment (for slider/range).
-    ## @param options Choice values (for select).
+    ## @param value Current serialized value (for range use "lo..hi"; for dateRange use "YYYY-MM-DD..YYYY-MM-DD").
+    ## @param minVal Numeric minimum (for slider/number/range).
+    ## @param maxVal Numeric maximum (for slider/number/range).
+    ## @param step Numeric step increment (for slider/number/range).
+    ## @param options Choice values (for dropdown/select/tabs) or JSON rows (for table).
     func init(varName: str, kind: str, label: str, value: str, minVal: float, maxVal: float, step: float, options: List<str>) {
         this.varName = varName
         this.kind = kind
@@ -105,7 +105,7 @@ class WidgetSpec {
     }
 }
 
-## Individual notebook cell (code, markdown, or interactive control) with per-cell profiling telemetry.
+## Individual notebook cell (code, sql, markdown, or interactive control) with per-cell profiling telemetry.
 class Cell {
     id: str
     kind: str
@@ -130,12 +130,13 @@ class Cell {
     ## Construct a notebook Cell.
     ##
     ## @param id Stable cell identifier (for example "c1").
-    ## @param kind Cell kind: "code", "markdown", or "control".
+    ## @param kind Cell kind: "code", "sql", "markdown", or "control".
     ## @param source Cell body source text.
     func init(id: str, kind: str, source: str) {
         this.id = id
         this.kind = kind
         this.language = "up"
+        if kind == "sql" { this.language = "sql" }
         this.source = source
         this.execCount = 0
         this.durationMs = 0
@@ -174,7 +175,7 @@ class Cell {
         return this
     }
 
-    ## Clear cached execution state and reset profiling counters on this cell.
+    ## Clear cached execution state and mark this cell stale.
     ##
     ## @return This Cell for chaining.
     func invalidateCache() -> Cell {
@@ -185,11 +186,12 @@ class Cell {
     }
 }
 
-## Reactive notebook document containing metadata, ordered cells, and execution profile state.
+## Reactive notebook document containing metadata, execution mode, ordered cells, and execution profile state.
 class Notebook {
     title: str
     author: str
     language: str
+    executionMode: str
     execSeq: int
     cells: List<Cell>
 
@@ -201,8 +203,22 @@ class Notebook {
         this.title = title
         this.author = author
         this.language = "up"
+        this.executionMode = "auto"
         this.execSeq = 0
         this.cells = List<Cell>()
+    }
+
+    ## Set reactive execution mode to "auto" (run downstream automatically) or "lazy" (mark downstream stale only).
+    ##
+    ## @param mode Target mode string ("auto" or "lazy").
+    ## @return True if mode was valid and applied.
+    func setExecutionMode(mode: str) -> bool {
+        m = mode.trim().toLower()
+        if m == "auto" || m == "lazy" {
+            this.executionMode = m
+            return true
+        }
+        return false
     }
 
     ## Advance and return the session-wide monotonic cell execution index.
@@ -372,87 +388,93 @@ class Notebook {
         return true
     }
 
-    ## Serialize the notebook into the native .upnb JSON format with full profiling telemetry.
+    ## Serialize the notebook into the compact native .upnb JSON format with full profiling telemetry.
     ##
     ## @return JSON string representing the full notebook document.
     func toUpnbJson() -> str {
         sb = StrBuf()
-        sb.append("{\"format\":\"upnote/1\",\"title\":\"" + noteJsonEscape(this.title) + "\",\"author\":\"" + noteJsonEscape(this.author) + "\",\"language\":\"" + noteJsonEscape(this.language) + "\",\"execSeq\":" + str(this.execSeq) + ",\"cells\":[")
+        sb.append("{\"format\":\"upnote/1\",\"title\":\"" + noteJsonEscape(this.title) + "\",\"author\":\"" + noteJsonEscape(this.author) + "\",\"language\":\"" + noteJsonEscape(this.language) + "\",\"executionMode\":\"" + noteJsonEscape(this.executionMode) + "\",\"execSeq\":" + str(this.execSeq) + ",\"cells\":[")
         for i in range(len(this.cells)) {
             if i > 0 { sb.append(",") }
-            c = this.cells[i]
-            sb.append("{\"id\":\"" + noteJsonEscape(c.id) + "\",\"kind\":\"" + noteJsonEscape(c.kind) + "\",\"language\":\"" + noteJsonEscape(c.language) + "\",\"source\":\"" + noteJsonEscape(c.source) + "\",\"execCount\":" + str(c.execCount) + ",\"durationMs\":" + str(c.durationMs) + ",\"wallUs\":" + str(c.wallUs) + ",\"compileUs\":" + str(c.compileUs) + ",\"execUs\":" + str(c.execUs) + ",\"cpuUs\":" + str(c.cpuUs) + ",\"peakRssBytes\":" + str(c.peakRssBytes) + ",\"allocCount\":" + str(c.allocCount) + ",\"waveIndex\":" + str(c.waveIndex) + ",\"cacheHit\":" + str(c.cacheHit) + ",\"contentHash\":\"" + noteJsonEscape(c.contentHash) + "\",\"status\":\"" + noteJsonEscape(c.status) + "\",\"outputs\":[")
-            for oi in range(len(c.outputs)) {
-                if oi > 0 { sb.append(",") }
-                o = c.outputs[oi]
-                sb.append("{\"mime\":\"" + noteJsonEscape(o.mime) + "\",\"data\":\"" + noteJsonEscape(o.data) + "\"}")
-            }
-            sb.append("]")
-            if c.hasWidget {
-                w = c.widget
-                sb.append(",\"widget\":{\"varName\":\"" + noteJsonEscape(w.varName) + "\",\"kind\":\"" + noteJsonEscape(w.kind) + "\",\"label\":\"" + noteJsonEscape(w.label) + "\",\"value\":\"" + noteJsonEscape(w.value) + "\",\"min\":" + formatFloat(w.minVal, 4) + ",\"max\":" + formatFloat(w.maxVal, 4) + ",\"step\":" + formatFloat(w.step, 4) + ",\"options\":[")
-                for k in range(len(w.options)) {
-                    if k > 0 { sb.append(",") }
-                    sb.append("\"" + noteJsonEscape(w.options[k]) + "\"")
-                }
-                sb.append("]}")
-            }
-            sb.append("}")
+            appendCompactUpnbCell(sb, this.cells[i])
         }
         sb.append("]}")
         return sb.str()
     }
 
-    ## Export the notebook as a Jupyter nbformat v4.5 (.ipynb) JSON document preserving widgets, MIME outputs, and profiling metadata.
+    ## Serialize the notebook into a Git-friendly multi-line .upnb JSON format with per-line source arrays for clean diffs.
     ##
-    ## @return Valid .ipynb JSON string.
-    func toIpynbJson() -> str {
+    ## @return Deterministically formatted multi-line JSON string.
+    func toUpnbJsonPretty() -> str {
         sb = StrBuf()
-        sb.append("{\"nbformat\":4,\"nbformat_minor\":5,\"metadata\":{\"kernelspec\":{\"name\":\"upnote\",\"display_name\":\"up 0.2 (upnote)\",\"language\":\"" + noteJsonEscape(this.language) + "\"},\"title\":\"" + noteJsonEscape(this.title) + "\",\"author\":\"" + noteJsonEscape(this.author) + "\"},\"cells\":[")
+        sb.append("{\n  \"format\": \"upnote/1\",\n  \"title\": \"" + noteJsonEscape(this.title) + "\",\n  \"author\": \"" + noteJsonEscape(this.author) + "\",\n  \"language\": \"" + noteJsonEscape(this.language) + "\",\n  \"executionMode\": \"" + noteJsonEscape(this.executionMode) + "\",\n  \"execSeq\": " + str(this.execSeq) + ",\n  \"cells\": [\n")
         for i in range(len(this.cells)) {
-            if i > 0 { sb.append(",") }
-            c = this.cells[i]
-            ct = "code"
-            if c.kind == "markdown" { ct = "markdown" }
-            sb.append("{\"id\":\"" + noteJsonEscape(c.id) + "\",\"cell_type\":\"" + ct + "\",\"metadata\":{")
-            if c.hasWidget {
-                w = c.widget
-                sb.append("\"upnote\":{\"kind\":\"control\",\"widget\":{\"varName\":\"" + noteJsonEscape(w.varName) + "\",\"kind\":\"" + noteJsonEscape(w.kind) + "\",\"label\":\"" + noteJsonEscape(w.label) + "\",\"value\":\"" + noteJsonEscape(w.value) + "\",\"min\":" + formatFloat(w.minVal, 4) + ",\"max\":" + formatFloat(w.maxVal, 4) + ",\"step\":" + formatFloat(w.step, 4) + ",\"options\":[")
-                for k in range(len(w.options)) {
-                    if k > 0 { sb.append(",") }
-                    sb.append("\"" + noteJsonEscape(w.options[k]) + "\"")
-                }
-                sb.append("]}}")
-            } else if c.wallUs > 0 {
-                sb.append("\"upnote\":{\"wallUs\":" + str(c.wallUs) + ",\"compileUs\":" + str(c.compileUs) + ",\"execUs\":" + str(c.execUs) + ",\"peakRssBytes\":" + str(c.peakRssBytes) + "}")
-            }
-            sb.append("},\"source\":[")
-            srcLines = c.source.split("\n")
-            for li in range(len(srcLines)) {
-                if li > 0 { sb.append(",") }
-                lineTxt = srcLines[li]
-                if li + 1 < len(srcLines) { lineTxt = lineTxt + "\n" }
-                sb.append("\"" + noteJsonEscape(lineTxt) + "\"")
-            }
-            sb.append("]")
-            if ct == "code" {
-                sb.append(",\"execution_count\":" + str(c.execCount) + ",\"outputs\":[")
-                for oi in range(len(c.outputs)) {
-                    if oi > 0 { sb.append(",") }
-                    o = c.outputs[oi]
-                    if o.mime == "text/plain" {
-                        sb.append("{\"output_type\":\"stream\",\"name\":\"stdout\",\"text\":[\"" + noteJsonEscape(o.data) + "\"]}")
-                    } else {
-                        sb.append("{\"output_type\":\"display_data\",\"metadata\":{},\"data\":{\"" + noteJsonEscape(o.mime) + "\":\"" + noteJsonEscape(o.data) + "\"}}")
-                    }
-                }
-                sb.append("]")
-            }
-            sb.append("}")
+            if i > 0 { sb.append(",\n") }
+            appendPrettyUpnbCell(sb, this.cells[i])
         }
-        sb.append("]}")
+        sb.append("\n  ]\n}\n")
         return sb.str()
     }
+}
+
+## Append a compact JSON serialization of a Cell into sb.
+##
+## @param sb Output StrBuf accumulator.
+## @param c Cell to serialize.
+func appendCompactUpnbCell(sb: StrBuf, c: Cell) -> nil {
+    sb.append("{\"id\":\"" + noteJsonEscape(c.id) + "\",\"kind\":\"" + noteJsonEscape(c.kind) + "\",\"language\":\"" + noteJsonEscape(c.language) + "\",\"source\":\"" + noteJsonEscape(c.source) + "\",\"execCount\":" + str(c.execCount) + ",\"durationMs\":" + str(c.durationMs) + ",\"wallUs\":" + str(c.wallUs) + ",\"compileUs\":" + str(c.compileUs) + ",\"execUs\":" + str(c.execUs) + ",\"cpuUs\":" + str(c.cpuUs) + ",\"peakRssBytes\":" + str(c.peakRssBytes) + ",\"allocCount\":" + str(c.allocCount) + ",\"waveIndex\":" + str(c.waveIndex) + ",\"cacheHit\":" + str(c.cacheHit) + ",\"contentHash\":\"" + noteJsonEscape(c.contentHash) + "\",\"status\":\"" + noteJsonEscape(c.status) + "\",\"outputs\":[")
+    for oi in range(len(c.outputs)) {
+        if oi > 0 { sb.append(",") }
+        o = c.outputs[oi]
+        sb.append("{\"mime\":\"" + noteJsonEscape(o.mime) + "\",\"data\":\"" + noteJsonEscape(o.data) + "\"}")
+    }
+    sb.append("]")
+    if c.hasWidget {
+        w = c.widget
+        sb.append(",\"widget\":{\"varName\":\"" + noteJsonEscape(w.varName) + "\",\"kind\":\"" + noteJsonEscape(w.kind) + "\",\"label\":\"" + noteJsonEscape(w.label) + "\",\"value\":\"" + noteJsonEscape(w.value) + "\",\"min\":" + formatFloat(w.minVal, 4) + ",\"max\":" + formatFloat(w.maxVal, 4) + ",\"step\":" + formatFloat(w.step, 4) + ",\"options\":[")
+        for k in range(len(w.options)) {
+            if k > 0 { sb.append(",") }
+            sb.append("\"" + noteJsonEscape(w.options[k]) + "\"")
+        }
+        sb.append("]}")
+    }
+    sb.append("}")
+}
+
+## Append a Git-friendly multi-line indented JSON representation of a Cell into sb.
+##
+## @param sb Output StrBuf accumulator.
+## @param c Cell to serialize.
+func appendPrettyUpnbCell(sb: StrBuf, c: Cell) -> nil {
+    sb.append("    {\n      \"id\": \"" + noteJsonEscape(c.id) + "\",\n      \"kind\": \"" + noteJsonEscape(c.kind) + "\",\n      \"language\": \"" + noteJsonEscape(c.language) + "\",\n      \"source\": [\n")
+    srcLines = c.source.split("\n")
+    for li in range(len(srcLines)) {
+        if li > 0 { sb.append(",\n") }
+        lineTxt = srcLines[li]
+        if li + 1 < len(srcLines) { lineTxt = lineTxt + "\n" }
+        sb.append("        \"" + noteJsonEscape(lineTxt) + "\"")
+    }
+    sb.append("\n      ],\n")
+    sb.append("      \"status\": \"" + noteJsonEscape(c.status) + "\",\n")
+    sb.append("      \"execCount\": " + str(c.execCount) + ",\n")
+    sb.append("      \"outputs\": [")
+    for oi in range(len(c.outputs)) {
+        if oi > 0 { sb.append(",") }
+        o = c.outputs[oi]
+        sb.append("\n        {\"mime\": \"" + noteJsonEscape(o.mime) + "\", \"data\": \"" + noteJsonEscape(o.data) + "\"}")
+    }
+    if len(c.outputs) > 0 { sb.append("\n      ") }
+    sb.append("]")
+    if c.hasWidget {
+        w = c.widget
+        sb.append(",\n      \"widget\": {\n        \"varName\": \"" + noteJsonEscape(w.varName) + "\",\n        \"kind\": \"" + noteJsonEscape(w.kind) + "\",\n        \"label\": \"" + noteJsonEscape(w.label) + "\",\n        \"value\": \"" + noteJsonEscape(w.value) + "\",\n        \"min\": " + formatFloat(w.minVal, 4) + ",\n        \"max\": " + formatFloat(w.maxVal, 4) + ",\n        \"step\": " + formatFloat(w.step, 4) + ",\n        \"options\": [")
+        for k in range(len(w.options)) {
+            if k > 0 { sb.append(", ") }
+            sb.append("\"" + noteJsonEscape(w.options[k]) + "\"")
+        }
+        sb.append("]\n      }")
+    }
+    sb.append("\n    }")
 }
 
 ## Extract a joined source string from a JSON field that may be either a string or an array of lines.
@@ -500,7 +522,60 @@ func parseWidgetJson(jw: Json) -> WidgetSpec {
     return WidgetSpec(wn, wk, wl, wv, wmin, wmax, wstep, opts)
 }
 
-## Parse a native .upnb JSON string into a Notebook instance.
+## Parse a single JSON cell object from a .upnb document into a sanitized Cell.
+##
+## @param nb Parent Notebook for duplicate ID resolution and execSeq sync.
+## @param jc Parsed JSON cell object.
+## @param idx Zero-based array position.
+## @return Sanitized Cell instance.
+func parseSingleUpnbCell(nb: Notebook, jc: Json, idx: int) -> Cell {
+    cid = "c" + str(idx + 1)
+    ckind = "code"
+    csrc = ""
+    if jc.has("id") && jc.get("id").kind() == "string" && len(jc.get("id").asStr().trim()) > 0 {
+        cid = jc.get("id").asStr().trim()
+    }
+    if nb.findCell(cid) >= 0 { cid = nb.nextCellId() }
+    if jc.has("kind") && jc.get("kind").kind() == "string" {
+        rawKind = jc.get("kind").asStr()
+        if rawKind == "code" || rawKind == "sql" || rawKind == "markdown" || rawKind == "control" {
+            ckind = rawKind
+        }
+    }
+    if jc.has("source") { csrc = joinJsonLines(jc.get("source")) }
+    cell = Cell(cid, ckind, csrc)
+    if jc.has("language") && jc.get("language").kind() == "string" { cell.language = jc.get("language").asStr() }
+    if jc.has("execCount") && jc.get("execCount").kind() == "int" && jc.get("execCount").asInt() >= 0 {
+        cell.execCount = jc.get("execCount").asInt()
+        if cell.execCount > nb.execSeq { nb.execSeq = cell.execCount }
+    }
+    if jc.has("durationMs") && jc.get("durationMs").kind() == "int" && jc.get("durationMs").asInt() >= 0 { cell.durationMs = jc.get("durationMs").asInt() }
+    if jc.has("wallUs") && jc.get("wallUs").kind() == "int" && jc.get("wallUs").asInt() >= 0 { cell.wallUs = jc.get("wallUs").asInt() }
+    if jc.has("compileUs") && jc.get("compileUs").kind() == "int" && jc.get("compileUs").asInt() >= 0 { cell.compileUs = jc.get("compileUs").asInt() }
+    if jc.has("execUs") && jc.get("execUs").kind() == "int" && jc.get("execUs").asInt() >= 0 { cell.execUs = jc.get("execUs").asInt() }
+    if jc.has("cpuUs") && jc.get("cpuUs").kind() == "int" && jc.get("cpuUs").asInt() >= 0 { cell.cpuUs = jc.get("cpuUs").asInt() }
+    if jc.has("peakRssBytes") && jc.get("peakRssBytes").kind() == "int" && jc.get("peakRssBytes").asInt() >= 0 { cell.peakRssBytes = jc.get("peakRssBytes").asInt() }
+    if jc.has("allocCount") && jc.get("allocCount").kind() == "int" && jc.get("allocCount").asInt() >= 0 { cell.allocCount = jc.get("allocCount").asInt() }
+    if jc.has("waveIndex") && jc.get("waveIndex").kind() == "int" && jc.get("waveIndex").asInt() >= 0 { cell.waveIndex = jc.get("waveIndex").asInt() }
+    if jc.has("cacheHit") && jc.get("cacheHit").kind() == "bool" { cell.cacheHit = jc.get("cacheHit").asBool() }
+    if jc.has("contentHash") && jc.get("contentHash").kind() == "string" { cell.contentHash = jc.get("contentHash").asStr() }
+    if jc.has("status") && jc.get("status").kind() == "string" { cell.status = jc.get("status").asStr() }
+    if jc.has("outputs") && jc.get("outputs").kind() == "array" {
+        oarr = jc.get("outputs")
+        for oi in range(oarr.len()) {
+            jo = oarr.at(oi)
+            if jo.kind() == "object" && jo.has("mime") && jo.has("data") && jo.get("mime").kind() == "string" && jo.get("data").kind() == "string" {
+                _ = cell.addOutput(jo.get("mime").asStr(), jo.get("data").asStr())
+            }
+        }
+    }
+    if jc.has("widget") && jc.get("widget").kind() == "object" {
+        _ = cell.withWidget(parseWidgetJson(jc.get("widget")))
+    }
+    return cell
+}
+
+## Parse a native .upnb JSON string (compact or Git-friendly multi-line) into a Notebook instance.
 ##
 ## @param text Raw .upnb JSON text.
 ## @return Parsed Notebook document.
@@ -515,72 +590,24 @@ func parseUpnbJson(text: str) -> Notebook {
     if doc.has("author") && doc.get("author").kind() == "string" { author = doc.get("author").asStr() }
     nb = Notebook(title, author)
     if doc.has("language") && doc.get("language").kind() == "string" { nb.language = doc.get("language").asStr() }
-    if doc.has("execSeq") && doc.get("execSeq").kind() == "int" {
-        seqVal = doc.get("execSeq").asInt()
-        if seqVal >= 0 { nb.execSeq = seqVal }
+    if doc.has("executionMode") && doc.get("executionMode").kind() == "string" {
+        _ = nb.setExecutionMode(doc.get("executionMode").asStr())
+    }
+    if doc.has("execSeq") && doc.get("execSeq").kind() == "int" && doc.get("execSeq").asInt() >= 0 {
+        nb.execSeq = doc.get("execSeq").asInt()
     }
     if doc.has("cells") && doc.get("cells").kind() == "array" {
         arr = doc.get("cells")
         for i in range(arr.len()) {
             jc = arr.at(i)
             if jc.kind() != "object" { continue }
-            cid = "c" + str(i + 1)
-            ckind = "code"
-            csrc = ""
-            if jc.has("id") && jc.get("id").kind() == "string" && len(jc.get("id").asStr().trim()) > 0 {
-                cid = jc.get("id").asStr().trim()
-            }
-            if nb.findCell(cid) >= 0 {
-                cid = nb.nextCellId()
-            }
-            if jc.has("kind") && jc.get("kind").kind() == "string" {
-                rawKind = jc.get("kind").asStr()
-                if rawKind == "code" || rawKind == "markdown" || rawKind == "control" {
-                    ckind = rawKind
-                }
-            }
-            if jc.has("source") && jc.get("source").kind() == "string" { csrc = jc.get("source").asStr() }
-            cell = Cell(cid, ckind, csrc)
-            if jc.has("language") && jc.get("language").kind() == "string" { cell.language = jc.get("language").asStr() }
-            if jc.has("execCount") && jc.get("execCount").kind() == "int" {
-                ec = jc.get("execCount").asInt()
-                if ec >= 0 {
-                    cell.execCount = ec
-                    if cell.execCount > nb.execSeq { nb.execSeq = cell.execCount }
-                }
-            }
-            if jc.has("durationMs") && jc.get("durationMs").kind() == "int" && jc.get("durationMs").asInt() >= 0 { cell.durationMs = jc.get("durationMs").asInt() }
-            if jc.has("wallUs") && jc.get("wallUs").kind() == "int" && jc.get("wallUs").asInt() >= 0 { cell.wallUs = jc.get("wallUs").asInt() }
-            if jc.has("compileUs") && jc.get("compileUs").kind() == "int" && jc.get("compileUs").asInt() >= 0 { cell.compileUs = jc.get("compileUs").asInt() }
-            if jc.has("execUs") && jc.get("execUs").kind() == "int" && jc.get("execUs").asInt() >= 0 { cell.execUs = jc.get("execUs").asInt() }
-            if jc.has("cpuUs") && jc.get("cpuUs").kind() == "int" && jc.get("cpuUs").asInt() >= 0 { cell.cpuUs = jc.get("cpuUs").asInt() }
-            if jc.has("peakRssBytes") && jc.get("peakRssBytes").kind() == "int" && jc.get("peakRssBytes").asInt() >= 0 { cell.peakRssBytes = jc.get("peakRssBytes").asInt() }
-            if jc.has("allocCount") && jc.get("allocCount").kind() == "int" && jc.get("allocCount").asInt() >= 0 { cell.allocCount = jc.get("allocCount").asInt() }
-            if jc.has("waveIndex") && jc.get("waveIndex").kind() == "int" && jc.get("waveIndex").asInt() >= 0 { cell.waveIndex = jc.get("waveIndex").asInt() }
-            if jc.has("cacheHit") && jc.get("cacheHit").kind() == "bool" { cell.cacheHit = jc.get("cacheHit").asBool() }
-            if jc.has("contentHash") && jc.get("contentHash").kind() == "string" { cell.contentHash = jc.get("contentHash").asStr() }
-            if jc.has("status") && jc.get("status").kind() == "string" { cell.status = jc.get("status").asStr() }
-            if jc.has("outputs") && jc.get("outputs").kind() == "array" {
-                oarr = jc.get("outputs")
-                for oi in range(oarr.len()) {
-                    jo = oarr.at(oi)
-                    if jo.kind() == "object" && jo.has("mime") && jo.has("data") && jo.get("mime").kind() == "string" && jo.get("data").kind() == "string" {
-                        _ = cell.addOutput(jo.get("mime").asStr(), jo.get("data").asStr())
-                    }
-                }
-            }
-            if jc.has("widget") && jc.get("widget").kind() == "object" {
-                _ = cell.withWidget(parseWidgetJson(jc.get("widget")))
-            }
-            _ = nb.addCell(cell)
+            _ = nb.addCell(parseSingleUpnbCell(nb, jc, i))
         }
     }
     return nb
 }
 
 ## Recover a Notebook from a potentially corrupted or partially damaged .upnb JSON string.
-## Attempts strict parsing first, then tries extracting the outermost JSON object envelope,
-## and falls back to a safe diagnostic notebook instead of crashing on unparseable content.
 ##
 ## @param text Raw .upnb file text (possibly truncated or wrapped with trailing bytes).
 ## @return Parsed or safely recovered Notebook document.
@@ -588,161 +615,18 @@ func recoverUpnbJson(text: str) -> Notebook {
     try {
         return parseUpnbJson(text)
     } catch e {
-        # Attempt to salvage an embedded JSON object surrounded by garbage bytes
         firstObj = text.indexOf("{")
         lastObj = text.lastIndexOf("}")
         if firstObj >= 0 && lastObj > firstObj {
             candidate = text.sliceBytes(firstObj, lastObj - firstObj + 1)
             try {
                 return parseUpnbJson(candidate)
-            } catch e2 {
-                # Fall through to safe fallback notebook
-            }
+            } catch e2 {}
         }
         fb = Notebook("Recovered Notebook", "")
         _ = fb.addCell(Cell("c1", "markdown", "# Recovered Notebook\nOriginal `.upnb` content could not be parsed cleanly and was opened in safe recovery mode."))
         return fb
     }
-}
-
-## Import a Jupyter nbformat v4 (.ipynb) JSON document into a native Notebook instance.
-##
-## @param text Raw .ipynb JSON text.
-## @return Converted Notebook document preserving cells, widgets, and rich MIME outputs.
-func parseIpynbJson(text: str) -> Notebook {
-    doc = json.parse(text)
-    if !doc.isValid() || doc.kind() != "object" || !doc.has("cells") {
-        throw Error("Invalid .ipynb JSON document")
-    }
-    title = "Imported Jupyter Notebook"
-    author = ""
-    lang = "up"
-    if doc.has("metadata") && doc.get("metadata").kind() == "object" {
-        meta = doc.get("metadata")
-        if meta.has("title") && meta.get("title").kind() == "string" { title = meta.get("title").asStr() }
-        if meta.has("author") && meta.get("author").kind() == "string" { author = meta.get("author").asStr() }
-        if meta.has("kernelspec") && meta.get("kernelspec").kind() == "object" {
-            ks = meta.get("kernelspec")
-            if ks.has("language") && ks.get("language").kind() == "string" {
-                lang = ks.get("language").asStr()
-            }
-        }
-    }
-    nb = Notebook(title, author)
-    nb.language = lang
-    knownMimes = [
-        "application/vnd.up.plot+json",
-        "application/vnd.up.table+json",
-        "application/vnd.up.audio+json",
-        "image/svg+xml",
-        "image/png",
-        "image/webp",
-        "image/jpeg",
-        "audio/wav",
-        "audio/ogg",
-        "video/mp4",
-        "video/webm",
-        "text/html",
-        "text/plain"
-    ]
-    arr = doc.get("cells")
-    if arr.kind() == "array" {
-        for i in range(arr.len()) {
-            jc = arr.at(i)
-            cid = "c" + str(i + 1)
-            if jc.has("id") && jc.get("id").kind() == "string" { cid = jc.get("id").asStr() }
-            ct = "code"
-            if jc.has("cell_type") && jc.get("cell_type").kind() == "string" { ct = jc.get("cell_type").asStr() }
-            ckind = "code"
-            if ct == "markdown" || ct == "raw" { ckind = "markdown" }
-            csrc = ""
-            if jc.has("source") { csrc = joinJsonLines(jc.get("source")) }
-            cell = Cell(cid, ckind, csrc)
-            if jc.has("execution_count") && jc.get("execution_count").kind() == "int" {
-                cell.execCount = jc.get("execution_count").asInt()
-            }
-            if jc.has("metadata") && jc.get("metadata").kind() == "object" {
-                cm = jc.get("metadata")
-                if cm.has("upnote") && cm.get("upnote").kind() == "object" {
-                    um = cm.get("upnote")
-                    if um.has("kind") && um.get("kind").asStr() == "control" && um.has("widget") && um.get("widget").kind() == "object" {
-                        cell.kind = "control"
-                        _ = cell.withWidget(parseWidgetJson(um.get("widget")))
-                    }
-                    if um.has("wallUs") && um.get("wallUs").kind() == "int" { cell.wallUs = um.get("wallUs").asInt(); cell.durationMs = cell.wallUs / 1000 }
-                    if um.has("compileUs") && um.get("compileUs").kind() == "int" { cell.compileUs = um.get("compileUs").asInt() }
-                    if um.has("execUs") && um.get("execUs").kind() == "int" { cell.execUs = um.get("execUs").asInt() }
-                    if um.has("peakRssBytes") && um.get("peakRssBytes").kind() == "int" { cell.peakRssBytes = um.get("peakRssBytes").asInt() }
-                }
-            }
-            if jc.has("outputs") && jc.get("outputs").kind() == "array" {
-                oarr = jc.get("outputs")
-                for oi in range(oarr.len()) {
-                    jo = oarr.at(oi)
-                    otype = ""
-                    if jo.has("output_type") { otype = jo.get("output_type").asStr() }
-                    if otype == "stream" && jo.has("text") {
-                        _ = cell.addOutput("text/plain", joinJsonLines(jo.get("text")))
-                    } else if (otype == "display_data" || otype == "execute_result") && jo.has("data") && jo.get("data").kind() == "object" {
-                        jd = jo.get("data")
-                        for mi in range(len(knownMimes)) {
-                            mk = knownMimes[mi]
-                            if jd.has(mk) {
-                                _ = cell.addOutput(mk, joinJsonLines(jd.get(mk)))
-                            }
-                        }
-                    } else if otype == "error" {
-                        ename = "Error"
-                        evalue = ""
-                        if jo.has("ename") { ename = jo.get("ename").asStr() }
-                        if jo.has("evalue") { evalue = jo.get("evalue").asStr() }
-                        _ = cell.addOutput("text/plain", ename + ": " + evalue)
-                        cell.status = "error"
-                    }
-                }
-                if len(cell.outputs) > 0 && cell.status == "idle" {
-                    cell.status = "ok"
-                }
-            }
-            _ = nb.addCell(cell)
-        }
-    }
-    return nb
-}
-
-## Read a .upnb (or .ipynb) notebook file from disk.
-##
-## @param path Path to a .upnb or .ipynb file.
-## @return Parsed Notebook document.
-func readNotebook(path: str) -> Notebook {
-    raw = file.readAll(path)
-    if path.toLower().endsWith(".ipynb") {
-        return parseIpynbJson(raw)
-    }
-    return parseUpnbJson(raw)
-}
-
-## Read a .upnb or .ipynb file from disk with automatic corruption recovery for damaged .upnb documents.
-##
-## @param path Path to a .upnb or .ipynb file.
-## @return Parsed or recovered Notebook document.
-func readNotebookRecover(path: str) -> Notebook {
-    if !file.exists(path) {
-        fb = Notebook("Recovered Notebook", "")
-        _ = fb.addCell(Cell("c1", "markdown", "# Missing File\nFile `" + path + "` did not exist; created a blank recovery notebook."))
-        return fb
-    }
-    raw = file.readAll(path)
-    if path.toLower().endsWith(".ipynb") {
-        try {
-            return parseIpynbJson(raw)
-        } catch e {
-            fb = Notebook("Recovered Notebook", "")
-            _ = fb.addCell(Cell("c1", "markdown", "# Recovered Notebook\nOriginal `.ipynb` content could not be parsed cleanly."))
-            return fb
-        }
-    }
-    return recoverUpnbJson(raw)
 }
 
 ## Write a Notebook document to a .upnb file on disk.
@@ -753,11 +637,26 @@ func writeNotebook(path: str, nb: Notebook) {
     _ = file.writeAll(path, nb.toUpnbJson())
 }
 
-## Check whether this Cell executes native up code.
+## Write a Notebook document to disk using the Git-friendly multi-line .upnb format.
 ##
-## @return True when cell kind is "code".
+## @param path Destination .upnb file path.
+## @param nb Notebook to save.
+func writeNotebookPretty(path: str, nb: Notebook) {
+    _ = file.writeAll(path, nb.toUpnbJsonPretty())
+}
+
+## Check whether this Cell executes native up code or SQL queries.
+##
+## @return True when cell kind is "code" or "sql".
 func Cell.isExecutable() -> bool {
-    return it.kind == "code"
+    return it.kind == "code" || it.kind == "sql"
+}
+
+## Check whether this Cell is a native SQL query cell.
+##
+## @return True when cell kind is "sql".
+func Cell.isSql() -> bool {
+    return it.kind == "sql"
 }
 
 ## Check whether this Cell exposes a reactive widget control.

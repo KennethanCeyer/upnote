@@ -1,7 +1,7 @@
-# upnote: Controllable widget builders, custom widget registration, and upterm OSC 7771/7772 bidirectional protocol
+# upnote: Controllable widget builders (ui.slider/number/text/dropdown/checkbox/dateRange/tabs/table), custom registry, and upterm OSC 7771/7772 protocol
 
 import json
-import { WidgetSpec, noteJsonEscape } from model
+import { WidgetSpec, htmlEscape, noteJsonEscape, sliceBytes } from model
 
 ## Descriptor for a user-registered custom widget template usable in web UI and upterm.
 class CustomWidgetDef {
@@ -26,16 +26,79 @@ class CustomWidgetDef {
     ## Render this custom widget definition into HTML for a concrete WidgetSpec instance.
     ##
     ## @param spec Live WidgetSpec binding.
-    ## @return Rendered HTML fragment.
+    ## @return Rendered HTML fragment with escaped placeholder values.
     func render(spec: WidgetSpec) -> str {
         return this.htmlTemplate
-            .replace("{{varName}}", spec.varName)
-            .replace("{{label}}", spec.label)
-            .replace("{{value}}", spec.value)
+            .replace("{{varName}}", spec.varName.htmlEscape())
+            .replace("{{label}}", spec.label.htmlEscape())
+            .replace("{{value}}", spec.value.htmlEscape())
     }
 }
 
-## Registry holding custom widget definitions alongside built-in slider, select, checkbox, toggle, text, number, and button controls.
+## Render the interactive inner control HTML for a built-in WidgetSpec.
+##
+## @param spec Live WidgetSpec binding.
+## @param safeVar HTML-escaped variable name.
+## @param safeVal HTML-escaped current value.
+## @return HTML control fragment.
+func renderBuiltinWidgetControl(spec: WidgetSpec, safeVar: str, safeVal: str) -> str {
+    sb = StrBuf()
+    if spec.kind == "slider" {
+        sb.append("<input type=\"range\" min=\"" + formatFloat(spec.minVal, 4) + "\" max=\"" + formatFloat(spec.maxVal, 4) + "\" step=\"" + formatFloat(spec.step, 4) + "\" value=\"" + safeVal + "\" oninput=\"upnoteSetWidget('" + safeVar + "', this.value)\" />")
+        sb.append("<span class=\"un-wval\">" + safeVal + "</span>")
+    } else if spec.kind == "number" {
+        sb.append("<input type=\"number\" min=\"" + formatFloat(spec.minVal, 4) + "\" max=\"" + formatFloat(spec.maxVal, 4) + "\" step=\"" + formatFloat(spec.step, 4) + "\" value=\"" + safeVal + "\" onchange=\"upnoteSetWidget('" + safeVar + "', this.value)\" />")
+    } else if spec.kind == "range" {
+        sb.append("<input type=\"text\" class=\"un-range-input\" value=\"" + safeVal + "\" placeholder=\"" + formatFloat(spec.minVal, 2) + ".." + formatFloat(spec.maxVal, 2) + "\" onchange=\"upnoteSetWidget('" + safeVar + "', this.value)\" />")
+        sb.append("<span class=\"un-wval\">[" + formatFloat(spec.minVal, 2) + " .. " + formatFloat(spec.maxVal, 2) + "]</span>")
+    } else if spec.kind == "dateRange" {
+        lo = ""
+        hi = ""
+        sep = spec.value.indexOf("..")
+        if sep > 0 {
+            lo = spec.value.sliceBytes(0, sep).trim().htmlEscape()
+            hi = spec.value.sliceBytes(sep + 2, len(spec.value) - sep - 2).trim().htmlEscape()
+        }
+        sb.append("<input type=\"date\" value=\"" + lo + "\" onchange=\"upnoteSetDateRange('" + safeVar + "', this, 0)\" />")
+        sb.append("<span class=\"un-wval\">to</span>")
+        sb.append("<input type=\"date\" value=\"" + hi + "\" onchange=\"upnoteSetDateRange('" + safeVar + "', this, 1)\" />")
+    } else if spec.kind == "tabs" {
+        sb.append("<div class=\"un-tabs-strip\" role=\"tablist\">")
+        for i in range(len(spec.options)) {
+            opt = spec.options[i]
+            safeOpt = opt.htmlEscape()
+            act = ""
+            if opt == spec.value { act = " active" }
+            sb.append("<button type=\"button\" class=\"un-tab-btn" + act + "\" onclick=\"upnoteSetWidget('" + safeVar + "', '" + safeOpt + "')\">" + safeOpt + "</button>")
+        }
+        sb.append("</div>")
+    } else if spec.kind == "select" || spec.kind == "dropdown" {
+        sb.append("<select onchange=\"upnoteSetWidget('" + safeVar + "', this.value)\">")
+        for i in range(len(spec.options)) {
+            opt = spec.options[i]
+            safeOpt = opt.htmlEscape()
+            sel = ""
+            if opt == spec.value { sel = " selected" }
+            sb.append("<option value=\"" + safeOpt + "\"" + sel + ">" + safeOpt + "</option>")
+        }
+        sb.append("</select>")
+    } else if spec.kind == "checkbox" || spec.kind == "toggle" {
+        chk = ""
+        if spec.value == "true" { chk = " checked" }
+        sb.append("<input type=\"checkbox\"" + chk + " onchange=\"upnoteSetWidget('" + safeVar + "', this.checked ? 'true' : 'false')\" />")
+    } else if spec.kind == "table" {
+        sb.append("<div class=\"un-wtable\" data-selected=\"" + safeVal + "\">")
+        sb.append("<span class=\"un-wval\">selected: " + safeVal + " (" + str(len(spec.options)) + " rows)</span>")
+        sb.append("</div>")
+    } else if spec.kind == "button" {
+        sb.append("<button type=\"button\" class=\"btn\" onclick=\"upnoteSetWidget('" + safeVar + "', 'click')\">" + spec.label.htmlEscape() + "</button>")
+    } else {
+        sb.append("<input type=\"text\" value=\"" + safeVal + "\" onchange=\"upnoteSetWidget('" + safeVar + "', this.value)\" />")
+    }
+    return sb.str()
+}
+
+## Registry holding custom widget definitions alongside built-in slider, number, text, dropdown, checkbox, dateRange, tabs, table, and button controls.
 class WidgetRegistry {
     customDefs: Map<str, CustomWidgetDef>
 
@@ -70,33 +133,12 @@ class WidgetRegistry {
         if this.customDefs.has(spec.kind) {
             return this.customDefs.get(spec.kind).render(spec)
         }
+        safeVar = spec.varName.htmlEscape()
+        safeVal = spec.value.htmlEscape()
         sb = StrBuf()
-        sb.append("<div class=\"un-widget\" data-var=\"" + spec.varName + "\" data-kind=\"" + spec.kind + "\">")
-        sb.append("<label>" + spec.label + " <code>" + spec.varName + "</code></label>")
-        if spec.kind == "slider" || spec.kind == "number" {
-            sb.append("<input type=\"range\" min=\"" + formatFloat(spec.minVal, 4) + "\" max=\"" + formatFloat(spec.maxVal, 4) + "\" step=\"" + formatFloat(spec.step, 4) + "\" value=\"" + spec.value + "\" oninput=\"upnoteSetWidget('" + spec.varName + "', this.value)\" />")
-            sb.append("<span class=\"un-wval\">" + spec.value + "</span>")
-        } else if spec.kind == "range" {
-            sb.append("<input type=\"text\" class=\"un-range-input\" value=\"" + spec.value + "\" placeholder=\"" + formatFloat(spec.minVal, 2) + ".." + formatFloat(spec.maxVal, 2) + "\" onchange=\"upnoteSetWidget('" + spec.varName + "', this.value)\" />")
-            sb.append("<span class=\"un-wval\">[" + formatFloat(spec.minVal, 2) + " .. " + formatFloat(spec.maxVal, 2) + "]</span>")
-        } else if spec.kind == "select" || spec.kind == "tabs" {
-            sb.append("<select onchange=\"upnoteSetWidget('" + spec.varName + "', this.value)\">")
-            for i in range(len(spec.options)) {
-                opt = spec.options[i]
-                sel = ""
-                if opt == spec.value { sel = " selected" }
-                sb.append("<option value=\"" + opt + "\"" + sel + ">" + opt + "</option>")
-            }
-            sb.append("</select>")
-        } else if spec.kind == "checkbox" || spec.kind == "toggle" {
-            chk = ""
-            if spec.value == "true" { chk = " checked" }
-            sb.append("<input type=\"checkbox\"" + chk + " onchange=\"upnoteSetWidget('" + spec.varName + "', this.checked ? 'true' : 'false')\" />")
-        } else if spec.kind == "button" {
-            sb.append("<button type=\"button\" class=\"btn\" onclick=\"upnoteSetWidget('" + spec.varName + "', String(Date.now()))\">" + spec.label + "</button>")
-        } else {
-            sb.append("<input type=\"text\" value=\"" + spec.value + "\" onchange=\"upnoteSetWidget('" + spec.varName + "', this.value)\" />")
-        }
+        sb.append("<div class=\"un-widget\" data-var=\"" + safeVar + "\" data-kind=\"" + spec.kind.htmlEscape() + "\">")
+        sb.append("<label>" + spec.label.htmlEscape() + " <code>" + safeVar + "</code></label>")
+        sb.append(renderBuiltinWidgetControl(spec, safeVar, safeVal))
         sb.append("</div>")
         return sb.str()
     }
@@ -115,7 +157,30 @@ func sliderWidget(varName: str, label: str, minVal: float, maxVal: float, stepVa
     return WidgetSpec(varName, "slider", label, formatFloat(initial, 4), minVal, maxVal, stepVal, List<str>())
 }
 
-## Create a dual-bound range WidgetSpec bound to varName (injects varName_min, varName_max, and varName).
+## Create a numeric input WidgetSpec (ui.number) bound to varName.
+##
+## @param varName Target up variable name.
+## @param label Visible UI label.
+## @param minVal Minimum allowed value.
+## @param maxVal Maximum allowed value.
+## @param stepVal Step increment.
+## @param initial Initial numeric value.
+## @return Configured WidgetSpec.
+func numberWidget(varName: str, label: str, minVal: float, maxVal: float, stepVal: float, initial: float) -> WidgetSpec {
+    return WidgetSpec(varName, "number", label, formatFloat(initial, 4), minVal, maxVal, stepVal, List<str>())
+}
+
+## Create a text input WidgetSpec (ui.text) bound to varName.
+##
+## @param varName Target up variable name.
+## @param label Visible UI label.
+## @param initial Initial string value.
+## @return Configured WidgetSpec.
+func textWidget(varName: str, label: str, initial: str) -> WidgetSpec {
+    return WidgetSpec(varName, "text", label, initial, 0.0, 0.0, 0.0, List<str>())
+}
+
+## Create a dual-bound numeric range WidgetSpec bound to varName (injects varName_min, varName_max, and varName).
 ##
 ## @param varName Target up variable name.
 ## @param label Visible UI label.
@@ -130,7 +195,18 @@ func rangeWidget(varName: str, label: str, minVal: float, maxVal: float, stepVal
     return WidgetSpec(varName, "range", label, val, minVal, maxVal, stepVal, List<str>())
 }
 
-## Create a dropdown select WidgetSpec bound to varName.
+## Create a date range picker WidgetSpec (ui.dateRange) injecting varName_start, varName_end, and varName.
+##
+## @param varName Target up variable name.
+## @param label Visible UI label.
+## @param startDate Initial ISO start date (YYYY-MM-DD).
+## @param endDate Initial ISO end date (YYYY-MM-DD).
+## @return Configured WidgetSpec.
+func dateRangeWidget(varName: str, label: str, startDate: str, endDate: str) -> WidgetSpec {
+    return WidgetSpec(varName, "dateRange", label, startDate + ".." + endDate, 0.0, 0.0, 0.0, List<str>())
+}
+
+## Create a dropdown select WidgetSpec (ui.dropdown) bound to varName.
 ##
 ## @param varName Target up variable name.
 ## @param label Visible UI label.
@@ -138,10 +214,35 @@ func rangeWidget(varName: str, label: str, minVal: float, maxVal: float, stepVal
 ## @param initial Initial selected option.
 ## @return Configured WidgetSpec.
 func selectWidget(varName: str, label: str, options: List<str>, initial: str) -> WidgetSpec {
-    return WidgetSpec(varName, "select", label, initial, 0.0, 0.0, 0.0, options)
+    return WidgetSpec(varName, "dropdown", label, initial, 0.0, 0.0, 0.0, options)
 }
 
-## Create a boolean toggle/checkbox WidgetSpec bound to varName.
+## Create an interactive tab-strip WidgetSpec (ui.tabs) bound to varName.
+##
+## @param varName Target up variable name.
+## @param label Visible UI label.
+## @param tabs Ordered tab names.
+## @param initial Initially active tab name.
+## @return Configured WidgetSpec.
+func tabsWidget(varName: str, label: str, tabs: List<str>, initial: str) -> WidgetSpec {
+    return WidgetSpec(varName, "tabs", label, initial, 0.0, 0.0, 0.0, tabs)
+}
+
+## Create an interactive selectable table WidgetSpec (ui.table) whose options store JSON row objects.
+## Selecting a row binds varName (primary value), varName_index (int), and varName_row (JSON string).
+##
+## @param varName Target up variable name.
+## @param label Visible UI label.
+## @param rowJsonItems List of JSON object strings representing table rows.
+## @param initialRowIndex Zero-based initially selected row index.
+## @return Configured WidgetSpec.
+func tableWidget(varName: str, label: str, rowJsonItems: List<str>, initialRowIndex: int) -> WidgetSpec {
+    idx = initialRowIndex
+    if idx < 0 { idx = 0 }
+    return WidgetSpec(varName, "table", label, str(idx), 0.0, float(len(rowJsonItems)), 1.0, rowJsonItems)
+}
+
+## Create a boolean toggle/checkbox WidgetSpec (ui.checkbox) bound to varName.
 ##
 ## @param varName Target up variable name.
 ## @param label Visible UI label.

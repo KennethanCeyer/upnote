@@ -1,0 +1,439 @@
+# upnote Live Studio: Shared state, safe DOM/SVG builders, strict XSS sanitizer, toasts, and confirm modal
+
+let currentNotebook = null
+let currentProfile = null
+let currentDag = null
+let currentVariables = null
+let currentSnapshots = null
+let currentSnapshotDiff = null
+let activePath = ""
+let activeTab = "cells"
+let selectedCellId = ""
+let studioMode = "command"
+let csrfToken = ""
+let varFilterQuery = ""
+let runningCells = {}
+let runningStartMs = {}
+let elapsedTimerId = null
+let activeRunController = null
+let editingCells = {}
+let tableSortState = {}
+let tablePageState = {}
+let expandedDirs = { "examples": true }
+let dirCache = {}
+let selectedDir = ""
+let createMode = ""
+let openMenuName = ""
+let lastEventSeq = 0
+let sseSource = null
+let widgetTimer = null
+let autosaveTimer = null
+let loadedExtAssets = {}
+let deletedCellStack = []
+let pendingDeleteKeyTime = 0
+let confirmCallback = null
+let lastFocusedBeforeModal = null
+let extRegistry = []
+let extMap = {}
+let extDisabled = {}
+
+const UP_KEYWORDS = new Set([
+    "func", "class", "struct", "enum", "import", "from", "return", "if", "else",
+    "for", "while", "in", "match", "const", "let", "true", "false", "nil",
+    "try", "catch", "throw", "up", "down", "test", "it", "this", "continue", "break"
+])
+
+const SQL_KEYWORDS = new Set([
+    "SELECT", "FROM", "WHERE", "GROUP", "BY", "ORDER", "LIMIT", "OFFSET", "AS",
+    "AND", "OR", "JOIN", "INNER", "LEFT", "ON", "DESC", "ASC", "CREATE", "TABLE",
+    "INSERT", "INTO", "VALUES", "LIKE", "COUNT", "SUM", "AVG", "MIN", "MAX"
+])
+
+const UP_TYPES = new Set([
+    "int", "float", "str", "bool", "List", "Map", "Set", "StrBuf", "Json",
+    "Cell", "Notebook", "DagPlan", "WidgetSpec", "DataFrame", "Tensor", "Figure"
+])
+
+const SVG_NS = "http://www.w3.org/2000/svg"
+
+const SAFE_HTML_TAGS = new Set([
+    "div", "span", "p", "br", "hr", "h1", "h2", "h3", "h4", "h5", "h6",
+    "strong", "b", "em", "i", "u", "s", "code", "pre", "blockquote",
+    "ul", "ol", "li", "table", "thead", "tbody", "tfoot", "tr", "th", "td",
+    "a", "img", "audio", "video", "source", "button", "small", "sub", "sup",
+    "mark", "dl", "dt", "dd", "figure", "figcaption", "kbd"
+])
+
+const SAFE_SVG_TAGS = new Set([
+    "svg", "g", "path", "rect", "circle", "ellipse", "line", "polyline",
+    "polygon", "text", "tspan", "title", "desc", "defs", "lineargradient",
+    "radialgradient", "stop", "clippath", "pattern", "symbol", "use"
+])
+
+const SAFE_HTML_ATTRS = new Set([
+    "class", "id", "title", "role", "tabindex", "type", "alt", "width", "height",
+    "controls", "colspan", "rowspan", "scope", "target", "rel", "href", "src",
+    "style", "data-focus-cell", "aria-label", "aria-hidden", "aria-expanded"
+])
+
+const SAFE_SVG_ATTRS = new Set([
+    "class", "id", "viewbox", "width", "height", "x", "y", "x1", "y1", "x2", "y2",
+    "cx", "cy", "r", "rx", "ry", "d", "points", "fill", "fill-opacity", "fill-rule",
+    "stroke", "stroke-width", "stroke-opacity", "stroke-dasharray", "stroke-linecap",
+    "stroke-linejoin", "opacity", "transform", "text-anchor", "dominant-baseline",
+    "font-family", "font-size", "font-weight", "letter-spacing", "offset", "stop-color",
+    "stop-opacity", "gradientunits", "clip-path", "preserveaspectratio", "xmlns",
+    "role", "aria-label", "style"
+])
+
+func arrMin(arr) {
+    let m = Infinity
+    for (let i = 0; i < arr.length; i++) {
+        if (arr[i] < m) { m = arr[i] }
+    }
+    return m === Infinity ? 0 : m
+}
+
+func arrMax(arr) {
+    let m = -Infinity
+    for (let i = 0; i < arr.length; i++) {
+        if (arr[i] > m) { m = arr[i] }
+    }
+    return m === -Infinity ? 0 : m
+}
+
+func escHtml(s) {
+    return String(s == null ? "" : s)
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll("\"", "&quot;")
+}
+
+func fmtDuration(us) {
+    const n = Number(us || 0)
+    if (n <= 0) { return "" }
+    if (n < 1000) { return `${Math.round(n)} us` }
+    if (n < 1000000) { return `${(n / 1000).toFixed(1)} ms` }
+    return `${(n / 1000000).toFixed(2)} s`
+}
+
+func fmtUs(us) {
+    return us < 1000 ? `${us} us` : `${(us / 1000).toFixed(2)} ms`
+}
+
+func fmtBytes(b) {
+    if (!b || b <= 0) { return "0 B" }
+    if (b < 1024 * 1024) { return `${(b / 1024).toFixed(1)} KB` }
+    return `${(b / (1024 * 1024)).toFixed(2)} MB`
+}
+
+func isIdentChar(ch) { return /[A-Za-z0-9_]/.test(ch) }
+func isIdentStart(ch) { return /[A-Za-z_]/.test(ch) }
+
+func prefersReducedMotion() {
+    try {
+        return !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches)
+    } catch (e) { return false }
+}
+
+func clearNode(node) {
+    if (!node) { return }
+    while (node.firstChild) { node.removeChild(node.firstChild) }
+}
+
+func appendChildren(parent, children) {
+    if (!parent || children == null) { return }
+    if (Array.isArray(children)) {
+        for (let i = 0; i < children.length; i++) { appendChildren(parent, children[i]) }
+        return
+    }
+    if (children === false || children === true) { return }
+    if (typeof children === "string" || typeof children === "number") {
+        parent.appendChild(document.createTextNode(String(children)))
+    } else if (children instanceof Node) {
+        parent.appendChild(children)
+    }
+}
+
+func domEl(tag, attrs, children) {
+    const el = document.createElement(tag)
+    if (attrs) {
+        const keys = Object.keys(attrs)
+        for (let i = 0; i < keys.length; i++) {
+            const k = keys[i]
+            const v = attrs[k]
+            if (v == null || v === false) { continue }
+            if (k === "className") { el.className = String(v) }
+            else if (k === "textContent") { el.textContent = String(v) }
+            else if (k === "value") { el.value = String(v) }
+            else if (k === "checked") { el.checked = !!v }
+            else if (k === "disabled") { el.disabled = !!v }
+            else if (k === "selected") { el.selected = !!v }
+            else if (k === "style" && typeof v === "object") {
+                const sKeys = Object.keys(v)
+                for (let j = 0; j < sKeys.length; j++) { el.style[sKeys[j]] = v[sKeys[j]] }
+            } else if (k.startsWith("on") && typeof v === "function") {
+                el.addEventListener(k.slice(2).toLowerCase(), v)
+            } else if (v === true) {
+                el.setAttribute(k, "")
+            } else {
+                el.setAttribute(k, String(v))
+            }
+        }
+    }
+    appendChildren(el, children)
+    return el
+}
+
+func iconEl(cls) { return domEl("i", { className: cls, "aria-hidden": "true" }) }
+
+func svgEl(tag, attrs, children) {
+    const el = document.createElementNS(SVG_NS, tag)
+    if (attrs) {
+        const keys = Object.keys(attrs)
+        for (let i = 0; i < keys.length; i++) {
+            const k = keys[i]
+            const v = attrs[k]
+            if (v != null && v !== false) { el.setAttribute(k, String(v)) }
+        }
+    }
+    appendChildren(el, children)
+    return el
+}
+
+func isSafeUrl(raw, isMedia) {
+    const s = String(raw || "").trim()
+    if (!s) { return false }
+    const low = s.toLowerCase().replace(/[\u0000-\u0020]+/g, "")
+    if (low.startsWith("javascript:") || low.startsWith("vbscript:") || low.startsWith("data:text/html") || low.startsWith("data:image/svg")) {
+        return false
+    }
+    if (low.startsWith("http://") || low.startsWith("https://") || low.startsWith("/") || low.startsWith("#")) {
+        return true
+    }
+    if (isMedia && (low.startsWith("data:image/png") || low.startsWith("data:image/jpeg") || low.startsWith("data:image/webp") || low.startsWith("data:image/gif") || low.startsWith("data:audio/") || low.startsWith("data:video/"))) {
+        return true
+    }
+    return false
+}
+
+func sanitizeStyleValue(raw) {
+    const s = String(raw || "")
+    const low = s.toLowerCase()
+    if (low.includes("expression(") || low.includes("javascript:") || low.includes("url(") || low.includes("@import")) {
+        return ""
+    }
+    return s
+}
+
+func sanitizeDomNode(node, inSvg) {
+    if (!node) { return null }
+    if (node.nodeType === 3) { return document.createTextNode(node.nodeValue || "") }
+    if (node.nodeType !== 1) { return null }
+    const tag = String(node.tagName || "").toLowerCase()
+    if (tag === "script" || tag === "style" || tag === "iframe" || tag === "object" || tag === "embed" || tag === "foreignobject" || tag === "form" || tag === "base" || tag === "meta" || tag === "link") {
+        return null
+    }
+    const isSvgNode = inSvg || tag === "svg"
+    const allowedTags = isSvgNode ? SAFE_SVG_TAGS : SAFE_HTML_TAGS
+    const allowedAttrs = isSvgNode ? SAFE_SVG_ATTRS : SAFE_HTML_ATTRS
+    if (!allowedTags.has(tag)) {
+        const frag = document.createDocumentFragment()
+        for (let i = 0; i < node.childNodes.length; i++) {
+            const cleanChild = sanitizeDomNode(node.childNodes[i], inSvg)
+            if (cleanChild) { frag.appendChild(cleanChild) }
+        }
+        return frag
+    }
+    const out = isSvgNode ? document.createElementNS(SVG_NS, tag) : document.createElement(tag)
+    const attrs = node.attributes || []
+    for (let i = 0; i < attrs.length; i++) {
+        const name = String(attrs[i].name || "")
+        const low = name.toLowerCase()
+        const val = String(attrs[i].value || "")
+        if (low.startsWith("on") || !allowedAttrs.has(low)) { continue }
+        if (low === "href" || low === "src") {
+            if (!isSafeUrl(val, low === "src")) { continue }
+        }
+        if (low === "style") {
+            const cleanStyle = sanitizeStyleValue(val)
+            if (!cleanStyle) { continue }
+            out.setAttribute("style", cleanStyle)
+            continue
+        }
+        out.setAttribute(name, val)
+    }
+    if (tag === "a" && out.getAttribute("target") === "_blank") {
+        out.setAttribute("rel", "noopener noreferrer")
+    }
+    for (let i = 0; i < node.childNodes.length; i++) {
+        const cleanChild = sanitizeDomNode(node.childNodes[i], isSvgNode)
+        if (cleanChild) { out.appendChild(cleanChild) }
+    }
+    return out
+}
+
+func sanitizeHtmlToFragment(rawHtml) {
+    const frag = document.createDocumentFragment()
+    const str = String(rawHtml == null ? "" : rawHtml)
+    if (!str) { return frag }
+    try {
+        const parser = new DOMParser()
+        const trimmed = str.trim()
+        const looksSvg = trimmed.toLowerCase().startsWith("<svg")
+        const doc = parser.parseFromString(looksSvg ? trimmed : `<div>${str}</div>`, looksSvg ? "image/svg+xml" : "text/html")
+        if (looksSvg && doc.documentElement && doc.documentElement.tagName.toLowerCase() === "svg") {
+            const cleanSvg = sanitizeDomNode(doc.documentElement, true)
+            if (cleanSvg) { frag.appendChild(cleanSvg) }
+            return frag
+        }
+        const root = doc.body && doc.body.firstChild ? doc.body.firstChild : doc.body
+        if (root) {
+            for (let i = 0; i < root.childNodes.length; i++) {
+                const clean = sanitizeDomNode(root.childNodes[i], false)
+                if (clean) { frag.appendChild(clean) }
+            }
+        }
+    } catch (e) {
+        frag.appendChild(document.createTextNode(str))
+    }
+    return frag
+}
+
+func setMode(nextMode) {
+    studioMode = nextMode === "edit" ? "edit" : "command"
+    const badge = document.getElementById("sbMode")
+    if (badge) {
+        badge.textContent = studioMode === "edit" ? "EDIT" : "CMD"
+        badge.className = studioMode === "edit" ? "sb-mode edit" : "sb-mode"
+    }
+}
+
+func syncInterruptButton() {
+    const btn = document.getElementById("interruptBtn")
+    const hasRunning = Object.keys(runningCells).length > 0 || !!activeRunController
+    if (btn) {
+        btn.disabled = !hasRunning
+        btn.classList.toggle("active-stop", hasRunning)
+    }
+}
+
+func updateLiveElapsedTick() {
+    const ids = Object.keys(runningStartMs)
+    if (ids.length === 0) {
+        if (elapsedTimerId) { clearInterval(elapsedTimerId); elapsedTimerId = null }
+        return
+    }
+    const now = Date.now()
+    for (let i = 0; i < ids.length; i++) {
+        const id = ids[i]
+        const el = document.querySelector(`.cell-elapsed-live[data-cell="${id}"]`)
+        if (el) { el.textContent = `${Math.max(1, now - runningStartMs[id])} ms` }
+    }
+}
+
+func markCellsRunning(ids) {
+    const now = Date.now()
+    for (let i = 0; i < ids.length; i++) {
+        runningCells[ids[i]] = true
+        runningStartMs[ids[i]] = now
+    }
+    syncInterruptButton()
+    if (!elapsedTimerId) { elapsedTimerId = setInterval(updateLiveElapsedTick, 80) }
+}
+
+func clearCellsRunning(ids) {
+    if (!ids) {
+        runningCells = {}
+        runningStartMs = {}
+    } else {
+        for (let i = 0; i < ids.length; i++) {
+            delete runningCells[ids[i]]
+            delete runningStartMs[ids[i]]
+        }
+    }
+    syncInterruptButton()
+    if (Object.keys(runningStartMs).length === 0 && elapsedTimerId) {
+        clearInterval(elapsedTimerId)
+        elapsedTimerId = null
+    }
+}
+
+func setStatus(msg, state) {
+    const el = document.getElementById("statusMsg")
+    if (el) { el.textContent = msg }
+    const dot = document.getElementById("kernelDot")
+    if (dot) {
+        dot.className = "kernel-dot" + (state === "busy" ? " busy" : (state === "err" ? " err" : ""))
+    }
+}
+
+func showToast(message, opts) {
+    const region = document.getElementById("toastRegion")
+    if (!region) { return }
+    const cfg = opts || {}
+    const kind = cfg.kind || "info"
+    const duration = cfg.durationMs != null ? cfg.durationMs : (cfg.actionLabel ? 6500 : 3400)
+    const iconCls = kind === "error" ? "ri-error-warning-line" : (kind === "success" ? "ri-checkbox-circle-line" : "ri-information-line")
+    const toast = domEl("div", { className: `toast toast-${kind}`, role: kind === "error" ? "alert" : "status" }, [
+        iconEl(iconCls),
+        domEl("span", { className: "toast-msg", textContent: String(message || "") })
+    ])
+    const dismiss = () => { if (toast.parentNode) { toast.parentNode.removeChild(toast) } }
+    if (cfg.actionLabel && typeof cfg.onAction === "function") {
+        toast.appendChild(domEl("button", {
+            type: "button",
+            className: "toast-action",
+            textContent: cfg.actionLabel,
+            onClick: () => { dismiss(); cfg.onAction() }
+        }))
+    }
+    toast.appendChild(domEl("button", {
+        type: "button",
+        className: "toast-close",
+        "aria-label": "Dismiss notification",
+        onClick: dismiss
+    }, [iconEl("ri-close-line")]))
+    region.appendChild(toast)
+    while (region.childNodes.length > 4) { region.removeChild(region.firstChild) }
+    if (duration > 0) { setTimeout(dismiss, duration) }
+}
+
+func openConfirmModal(opts) {
+    const modal = document.getElementById("confirmModal")
+    const titleEl = document.getElementById("confirmTitle")
+    const descEl = document.getElementById("confirmDesc")
+    const okBtn = document.getElementById("confirmOkBtn")
+    if (!modal || !titleEl || !descEl || !okBtn) { return }
+    lastFocusedBeforeModal = document.activeElement
+    titleEl.textContent = (opts && opts.title) || "Confirm Action"
+    descEl.textContent = (opts && opts.message) || ""
+    okBtn.textContent = (opts && opts.confirmLabel) || "Confirm"
+    okBtn.className = (opts && opts.danger) ? "btn btn-danger" : "btn btn-primary"
+    confirmCallback = (opts && typeof opts.onConfirm === "function") ? opts.onConfirm : null
+    modal.classList.add("open")
+    modal.setAttribute("aria-hidden", "false")
+    okBtn.focus()
+}
+
+func appendEventLog(ev) {
+    if (!ev || (ev.seq && ev.seq <= lastEventSeq)) { return }
+    if (ev.seq) { lastEventSeq = ev.seq }
+    const feed = document.getElementById("streamFeed")
+    if (!feed) { return }
+    const tag = ev.kind === "cell_cached" ? "HIT" : (ev.kind === "cell_error" ? "ERR" : (ev.kind === "cell_cancelled" ? "STOP" : (ev.kind === "wave_start" ? "WAVE" : "RUN")))
+    const dur = ev.durationUs > 0 ? ` ${fmtDuration(ev.durationUs)}` : ""
+    const row = domEl("div", { className: `ev-row ev-${ev.kind || "info"}` }, [
+        domEl("span", { className: "ev-tag", textContent: tag }),
+        domEl("span", { className: "ev-txt", textContent: `${ev.cellId ? `${ev.cellId} ` : ""}${ev.detail || ev.kind}${dur}` })
+    ])
+    feed.prepend(row)
+    while (feed.children.length > 35) { feed.removeChild(feed.lastChild) }
+}
+
+func normalizeMediaSrc(mime, data) {
+    const raw = String(data || "")
+    if (raw.startsWith("data:") || raw.startsWith("http://") || raw.startsWith("https://")) { return raw }
+    return `data:${mime};base64,${raw}`
+}

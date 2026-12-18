@@ -1,0 +1,551 @@
+# upnote: Native zero-dependency SQL query executor for reactive SQL cells (SELECT, WHERE, JOIN, GROUP BY, ORDER BY, LIMIT)
+
+import { Cell, CellOutput, Notebook, sliceBytes } from model
+import { analyzeCellScope } from dag_scope
+import { SqlTable, interpolateSqlVars, parseUpDataTable, sqlIsNumeric, sqlLikeMatch, sqlSplitComma, sqlUnquote } from sql_table
+
+## Evaluate a single atomic WHERE comparison predicate against a row.
+##
+## @param tbl Source SqlTable.
+## @param row Row values.
+## @param pred Atomic predicate (e.g. "latency_ms >= 20" or "region LIKE 'us%'").
+## @return True if the row satisfies pred.
+func evalSqlAtom(tbl: SqlTable, row: List<str>, pred: str) -> bool {
+    p = pred.trim()
+    if len(p) == 0 { return true }
+    upStr = p.toUpper()
+    likePos = upStr.indexOf(" LIKE ")
+    if likePos > 0 {
+        col = p.sliceBytes(0, likePos).trim()
+        pat = sqlUnquote(p.sliceBytes(likePos + 6, len(p) - likePos - 6))
+        ci = tbl.colIndex(col)
+        if ci < 0 || ci >= len(row) { return false }
+        return sqlLikeMatch(row[ci], pat)
+    }
+    ops = [">=", "<=", "!=", "<>", "=", ">", "<"]
+    for oi in range(len(ops)) {
+        op = ops[oi]
+        pos = p.indexOf(op)
+        if pos > 0 {
+            lhs = p.sliceBytes(0, pos).trim()
+            rhs = sqlUnquote(p.sliceBytes(pos + len(op), len(p) - pos - len(op)))
+            ci = tbl.colIndex(lhs)
+            if ci < 0 || ci >= len(row) { return false }
+            lv = row[ci]
+            if sqlIsNumeric(lv) && sqlIsNumeric(rhs) {
+                a = lv.toFloat()
+                b = rhs.toFloat()
+                if op == "=" { return a == b }
+                if op == "!=" || op == "<>" { return a != b }
+                if op == ">" { return a > b }
+                if op == ">=" { return a >= b }
+                if op == "<" { return a < b }
+                if op == "<=" { return a <= b }
+            } else {
+                if op == "=" { return lv == rhs }
+                if op == "!=" || op == "<>" { return lv != rhs }
+                if op == ">" { return lv > rhs }
+                if op == ">=" { return lv >= rhs }
+                if op == "<" { return lv < rhs }
+                if op == "<=" { return lv <= rhs }
+            }
+        }
+    }
+    return true
+}
+
+## Evaluate a compound WHERE clause supporting OR and AND precedence against a row.
+##
+## @param tbl Source SqlTable.
+## @param row Row values.
+## @param whereClause Raw WHERE expression without the WHERE keyword.
+## @return True when row matches whereClause.
+func evalSqlWhere(tbl: SqlTable, row: List<str>, whereClause: str) -> bool {
+    if len(whereClause.trim()) == 0 { return true }
+    orParts = whereClause.split(" OR ")
+    if len(orParts) == 1 { orParts = whereClause.split(" or ") }
+    for oi in range(len(orParts)) {
+        andParts = orParts[oi].split(" AND ")
+        if len(andParts) == 1 { andParts = orParts[oi].split(" and ") }
+        allOk = true
+        for ai in range(len(andParts)) {
+            if !evalSqlAtom(tbl, row, andParts[ai]) { allOk = false; break }
+        }
+        if allOk { return true }
+    }
+    return false
+}
+
+## Find the starting byte index of a top-level SQL keyword (surrounded by whitespace) inside a query, or -1 if absent.
+##
+## @param upperSql Uppercased SQL statement string.
+## @param kw Keyword including surrounding spaces (for example " WHERE ").
+## @return Index or -1.
+func findSqlClause(upperSql: str, kw: str) -> int {
+    return upperSql.indexOf(kw)
+}
+
+## Execute a CREATE TABLE or INSERT INTO DDL/DML statement against the in-memory table catalog.
+##
+## @param catalog Mutable map of lowercase table names to SqlTable instances.
+## @param stmt Single trimmed SQL statement.
+## @return True if stmt was handled as DDL/DML.
+func execSqlDdlDml(catalog: Map<str, SqlTable>, stmt: str) -> bool {
+    upStr = stmt.toUpper()
+    if upStr.startsWith("CREATE TABLE ") {
+        lp = stmt.indexOf("(")
+        rp = stmt.lastIndexOf(")")
+        if lp > 13 && rp > lp {
+            tname = stmt.sliceBytes(13, lp - 13).trim()
+            colSpecs = sqlSplitComma(stmt.sliceBytes(lp + 1, rp - lp - 1))
+            cols = List<str>()
+            dtypes = List<str>()
+            for i in range(len(colSpecs)) {
+                parts = colSpecs[i].trim().split(" ")
+                if len(parts) >= 1 && len(parts[0]) > 0 {
+                    cols.push(parts[0])
+                    dt = "str"
+                    if len(parts) >= 2 {
+                        ty = parts[1].toUpper()
+                        if ty.startsWith("INT") { dt = "int" }
+                        else if ty.startsWith("FLOAT") || ty.startsWith("REAL") || ty.startsWith("DOUBLE") { dt = "float" }
+                        else if ty.startsWith("BOOL") { dt = "bool" }
+                    }
+                    dtypes.push(dt)
+                }
+            }
+            catalog.set(tname.toLower(), SqlTable(tname, cols, dtypes, List<List<str>>()))
+            return true
+        }
+    }
+    if upStr.startsWith("INSERT INTO ") {
+        vPos = upStr.indexOf(" VALUES")
+        if vPos > 12 {
+            head = stmt.sliceBytes(12, vPos - 12).trim()
+            lpHead = head.indexOf("(")
+            tname = head
+            if lpHead > 0 { tname = head.sliceBytes(0, lpHead).trim() }
+            key = tname.toLower()
+            if !catalog.has(key) { return true }
+            tbl = catalog.get(key)
+            rest = stmt.sliceBytes(vPos + 7, len(stmt) - vPos - 7).trim()
+            lp = rest.indexOf("(")
+            rp = rest.lastIndexOf(")")
+            if lp >= 0 && rp > lp {
+                vals = sqlSplitComma(rest.sliceBytes(lp + 1, rp - lp - 1))
+                row = List<str>()
+                for vi in range(len(vals)) { row.push(sqlUnquote(vals[vi])) }
+                tbl.rows.push(row)
+            }
+            return true
+        }
+    }
+    return false
+}
+
+## Perform an INNER or LEFT JOIN between two SqlTables on equality columns.
+##
+## @param left Left SqlTable.
+## @param right Right SqlTable.
+## @param onExpr Join predicate (e.g. "a.id = b.id").
+## @param isLeft True for LEFT JOIN, false for INNER JOIN.
+## @return Combined SqlTable.
+func execSqlJoin(left: SqlTable, right: SqlTable, onExpr: str, isLeft: bool) -> SqlTable {
+    eq = onExpr.indexOf("=")
+    if eq <= 0 { return left }
+    lCol = onExpr.sliceBytes(0, eq).trim()
+    rCol = onExpr.sliceBytes(eq + 1, len(onExpr) - eq - 1).trim()
+    li = left.colIndex(lCol)
+    ri = right.colIndex(rCol)
+    if li < 0 || ri < 0 {
+        li = left.colIndex(rCol)
+        ri = right.colIndex(lCol)
+    }
+    cols = List<str>()
+    dtypes = List<str>()
+    for c in range(len(left.columns)) { cols.push(left.columns[c]); dtypes.push(left.dtypes[c]) }
+    for c in range(len(right.columns)) {
+        cn = right.columns[c]
+        if left.colIndex(cn) >= 0 { cn = right.name + "_" + cn }
+        cols.push(cn)
+        dtypes.push(right.dtypes[c])
+    }
+    outRows = List<List<str>>()
+    for a in range(len(left.rows)) {
+        matched = false
+        for b in range(len(right.rows)) {
+            if li >= 0 && ri >= 0 && left.rows[a][li] == right.rows[b][ri] {
+                row = List<str>()
+                for c in range(len(left.rows[a])) { row.push(left.rows[a][c]) }
+                for c in range(len(right.rows[b])) { row.push(right.rows[b][c]) }
+                outRows.push(row)
+                matched = true
+            }
+        }
+        if !matched && isLeft {
+            row = List<str>()
+            for c in range(len(left.rows[a])) { row.push(left.rows[a][c]) }
+            for c in range(len(right.columns)) { row.push("") }
+            outRows.push(row)
+        }
+    }
+    return SqlTable(left.name + "_join", cols, dtypes, outRows)
+}
+
+## Evaluate an aggregate projection expression (COUNT, SUM, AVG, MIN, MAX) over a group of rows.
+##
+## @param tbl Source SqlTable.
+## @param groupRows Rows belonging to one group.
+## @param expr Projection expression string.
+## @return Computed string value.
+func evalSqlAggExpr(tbl: SqlTable, groupRows: List<List<str>>, expr: str) -> str {
+    upStr = expr.trim().toUpper()
+    lp = expr.indexOf("(")
+    rp = expr.lastIndexOf(")")
+    if lp > 0 && rp > lp {
+        fn = upStr.sliceBytes(0, lp).trim()
+        arg = expr.sliceBytes(lp + 1, rp - lp - 1).trim()
+        if fn == "COUNT" { return str(len(groupRows)) }
+        ci = tbl.colIndex(arg)
+        if ci < 0 || len(groupRows) == 0 { return "0" }
+        total = 0.0
+        mn = groupRows[0][ci].toFloat()
+        mx = mn
+        for r in range(len(groupRows)) {
+            v = groupRows[r][ci].toFloat()
+            total += v
+            if v < mn { mn = v }
+            if v > mx { mx = v }
+        }
+        if fn == "SUM" { return formatFloat(total, 4) }
+        if fn == "AVG" { return formatFloat(total / float(len(groupRows)), 4) }
+        if fn == "MIN" { return formatFloat(mn, 4) }
+        if fn == "MAX" { return formatFloat(mx, 4) }
+    }
+    ci = tbl.colIndex(expr)
+    if ci >= 0 && len(groupRows) > 0 && ci < len(groupRows[0]) {
+        return groupRows[0][ci]
+    }
+    return ""
+}
+
+## Project rows with optional GROUP BY and aggregate functions into a result SqlTable.
+##
+## @param tbl Filtered source SqlTable.
+## @param rows Filtered rows.
+## @param selectPart Raw SELECT projection clause.
+## @param groupCol Optional GROUP BY column name (empty when ungrouped).
+## @return Projected SqlTable.
+func projectSqlRows(tbl: SqlTable, rows: List<List<str>>, selectPart: str, groupCol: str) -> SqlTable {
+    sel = selectPart.trim()
+    if sel == "*" && len(groupCol) == 0 {
+        return SqlTable("result", tbl.columns, tbl.dtypes, rows)
+    }
+    items = sqlSplitComma(sel)
+    outCols = List<str>()
+    outDtypes = List<str>()
+    rawExprs = List<str>()
+    hasAgg = false
+    for i in range(len(items)) {
+        it = items[i].trim()
+        upStr = it.toUpper()
+        asPos = upStr.indexOf(" AS ")
+        expr = it
+        alias = it
+        if asPos > 0 {
+            expr = it.sliceBytes(0, asPos).trim()
+            alias = it.sliceBytes(asPos + 4, len(it) - asPos - 4).trim()
+        }
+        eUp = expr.toUpper()
+        isAgg = eUp.startsWith("COUNT(") || eUp.startsWith("SUM(") || eUp.startsWith("AVG(") || eUp.startsWith("MIN(") || eUp.startsWith("MAX(")
+        if isAgg { hasAgg = true }
+        rawExprs.push(expr)
+        outCols.push(alias)
+        if eUp.startsWith("COUNT(") { outDtypes.push("int") }
+        else if isAgg { outDtypes.push("float") }
+        else {
+            ci = tbl.colIndex(expr)
+            if ci >= 0 && ci < len(tbl.dtypes) { outDtypes.push(tbl.dtypes[ci]) } else { outDtypes.push("str") }
+        }
+    }
+    outRows = List<List<str>>()
+    if len(groupCol) > 0 || hasAgg {
+        gci = tbl.colIndex(groupCol)
+        gKeys = List<str>()
+        gMap = Map<str, List<List<str>>>()
+        for r in range(len(rows)) {
+            k = "__all__"
+            if gci >= 0 && gci < len(rows[r]) { k = rows[r][gci] }
+            if !gMap.has(k) {
+                gMap.set(k, List<List<str>>())
+                gKeys.push(k)
+            }
+            gMap.get(k).push(rows[r])
+        }
+        if len(gKeys) == 0 && hasAgg {
+            gKeys.push("__all__")
+            gMap.set("__all__", List<List<str>>())
+        }
+        for gi in range(len(gKeys)) {
+            grp = gMap.get(gKeys[gi])
+            row = List<str>()
+            for ei in range(len(rawExprs)) { row.push(evalSqlAggExpr(tbl, grp, rawExprs[ei])) }
+            outRows.push(row)
+        }
+    } else {
+        for r in range(len(rows)) {
+            row = List<str>()
+            for ei in range(len(rawExprs)) {
+                ci = tbl.colIndex(rawExprs[ei])
+                if ci >= 0 && ci < len(rows[r]) { row.push(rows[r][ci]) } else { row.push("") }
+            }
+            outRows.push(row)
+        }
+    }
+    return SqlTable("result", outCols, outDtypes, outRows)
+}
+
+## Sort a SqlTable's rows in place by a column name and direction.
+##
+## @param tbl Target SqlTable.
+## @param orderSpec ORDER BY expression (e.g. "latency_ms DESC").
+func sortSqlTable(tbl: SqlTable, orderSpec: str) -> nil {
+    spec = orderSpec.trim()
+    if len(spec) == 0 { return }
+    parts = spec.split(" ")
+    colName = parts[0].trim()
+    desc = len(parts) >= 2 && parts[len(parts) - 1].trim().toUpper() == "DESC"
+    ci = tbl.colIndex(colName)
+    if ci < 0 { return }
+    n = len(tbl.rows)
+    for i in range(n) {
+        for j in range(i + 1, n) {
+            a = tbl.rows[i][ci]
+            b = tbl.rows[j][ci]
+            cmp = 0
+            if sqlIsNumeric(a) && sqlIsNumeric(b) {
+                fa = a.toFloat()
+                fb = b.toFloat()
+                if fa > fb { cmp = 1 } else if fa < fb { cmp = -1 }
+            } else {
+                if a > b { cmp = 1 } else if a < b { cmp = -1 }
+            }
+            swap = (cmp > 0 && !desc) || (cmp < 0 && desc)
+            if swap {
+                tmp = tbl.rows[i]
+                tbl.rows[i] = tbl.rows[j]
+                tbl.rows[j] = tmp
+            }
+        }
+    }
+}
+
+## Execute a SELECT query against the in-memory table catalog and return the resulting SqlTable.
+##
+## @param catalog Map of lowercase table names to SqlTable instances.
+## @param stmt Trimmed SELECT SQL statement.
+## @return Resulting SqlTable.
+func execSqlSelect(catalog: Map<str, SqlTable>, stmt: str) -> SqlTable {
+    norm = stmt.replace("\n", " ").replace("\r", " ").replace("\t", " ")
+    while norm.contains("  ") { norm = norm.replace("  ", " ") }
+    norm = norm.trim()
+    upStr = norm.toUpper()
+    fromPos = findSqlClause(upStr, " FROM ")
+    if !upStr.startsWith("SELECT ") || fromPos < 0 {
+        throw Error("Unsupported SQL query (expected SELECT ... FROM ...)")
+    }
+    selectPart = norm.sliceBytes(7, fromPos - 7).trim()
+    afterFrom = norm.sliceBytes(fromPos + 6, len(norm) - fromPos - 6).trim()
+    upAfter = afterFrom.toUpper()
+
+    # Locate optional clauses in order
+    wherePos = findSqlClause(upAfter, " WHERE ")
+    groupPos = findSqlClause(upAfter, " GROUP BY ")
+    orderPos = findSqlClause(upAfter, " ORDER BY ")
+    limitPos = findSqlClause(upAfter, " LIMIT ")
+    offsetPos = findSqlClause(upAfter, " OFFSET ")
+
+    endFrom = len(afterFrom)
+    if wherePos >= 0 && wherePos < endFrom { endFrom = wherePos }
+    if groupPos >= 0 && groupPos < endFrom { endFrom = groupPos }
+    if orderPos >= 0 && orderPos < endFrom { endFrom = orderPos }
+    if limitPos >= 0 && limitPos < endFrom { endFrom = limitPos }
+    if offsetPos >= 0 && offsetPos < endFrom { endFrom = offsetPos }
+
+    fromClause = afterFrom.sliceBytes(0, endFrom).trim()
+    upFrom = fromClause.toUpper()
+    joinPos = findSqlClause(upFrom, " INNER JOIN ")
+    isLeftJoin = false
+    joinLen = 12
+    if joinPos < 0 {
+        joinPos = findSqlClause(upFrom, " LEFT JOIN ")
+        if joinPos >= 0 { isLeftJoin = true; joinLen = 11 }
+    }
+    if joinPos < 0 {
+        joinPos = findSqlClause(upFrom, " JOIN ")
+        if joinPos >= 0 { joinLen = 6 }
+    }
+    baseTbl = SqlTable("", List<str>(), List<str>(), List<List<str>>())
+    if joinPos > 0 {
+        leftName = fromClause.sliceBytes(0, joinPos).trim().split(" ")[0].toLower()
+        restJoin = fromClause.sliceBytes(joinPos + joinLen, len(fromClause) - joinPos - joinLen).trim()
+        onPos = restJoin.toUpper().indexOf(" ON ")
+        if onPos < 0 { throw Error("SQL JOIN requires ON predicate") }
+        rightName = restJoin.sliceBytes(0, onPos).trim().split(" ")[0].toLower()
+        onExpr = restJoin.sliceBytes(onPos + 4, len(restJoin) - onPos - 4).trim()
+        if !catalog.has(leftName) || !catalog.has(rightName) {
+            throw Error("SQL JOIN table not found: " + leftName + " / " + rightName)
+        }
+        baseTbl = execSqlJoin(catalog.get(leftName), catalog.get(rightName), onExpr, isLeftJoin)
+    } else {
+        tName = fromClause.split(" ")[0].trim().toLower()
+        if !catalog.has(tName) { throw Error("SQL table not found: " + tName) }
+        baseTbl = catalog.get(tName)
+    }
+
+    whereClause = ""
+    if wherePos >= 0 {
+        wEnd = len(afterFrom)
+        if groupPos > wherePos && groupPos < wEnd { wEnd = groupPos }
+        if orderPos > wherePos && orderPos < wEnd { wEnd = orderPos }
+        if limitPos > wherePos && limitPos < wEnd { wEnd = limitPos }
+        if offsetPos > wherePos && offsetPos < wEnd { wEnd = offsetPos }
+        whereClause = afterFrom.sliceBytes(wherePos + 7, wEnd - wherePos - 7).trim()
+    }
+    groupCol = ""
+    if groupPos >= 0 {
+        gEnd = len(afterFrom)
+        if orderPos > groupPos && orderPos < gEnd { gEnd = orderPos }
+        if limitPos > groupPos && limitPos < gEnd { gEnd = limitPos }
+        if offsetPos > groupPos && offsetPos < gEnd { gEnd = offsetPos }
+        groupCol = afterFrom.sliceBytes(groupPos + 10, gEnd - groupPos - 10).trim()
+    }
+    orderSpec = ""
+    if orderPos >= 0 {
+        oEnd = len(afterFrom)
+        if limitPos > orderPos && limitPos < oEnd { oEnd = limitPos }
+        if offsetPos > orderPos && offsetPos < oEnd { oEnd = offsetPos }
+        orderSpec = afterFrom.sliceBytes(orderPos + 10, oEnd - orderPos - 10).trim()
+    }
+    limitVal = -1
+    if limitPos >= 0 {
+        lEnd = len(afterFrom)
+        if offsetPos > limitPos && offsetPos < lEnd { lEnd = offsetPos }
+        limitVal = afterFrom.sliceBytes(limitPos + 7, lEnd - limitPos - 7).trim().toInt()
+    }
+    offsetVal = 0
+    if offsetPos >= 0 {
+        offsetVal = afterFrom.sliceBytes(offsetPos + 8, len(afterFrom) - offsetPos - 8).trim().toInt()
+        if offsetVal < 0 { offsetVal = 0 }
+    }
+
+    filtered = List<List<str>>()
+    for r in range(len(baseTbl.rows)) {
+        if evalSqlWhere(baseTbl, baseTbl.rows[r], whereClause) {
+            filtered.push(baseTbl.rows[r])
+        }
+    }
+    resTbl = projectSqlRows(baseTbl, filtered, selectPart, groupCol)
+    sortSqlTable(resTbl, orderSpec)
+    if offsetVal > 0 || limitVal >= 0 {
+        sliced = List<List<str>>()
+        for r in range(offsetVal, len(resTbl.rows)) {
+            if limitVal >= 0 && len(sliced) >= limitVal { break }
+            sliced.push(resTbl.rows[r])
+        }
+        resTbl.rows = sliced
+    }
+    return resTbl
+}
+
+## Extract the "-- @into <name>" target table alias from a SQL cell if present.
+##
+## @param src SQL source text.
+## @return Target table alias or empty string.
+func extractSqlIntoTarget(src: str) -> str {
+    lines = src.split("\n")
+    for i in range(len(lines)) {
+        tr = lines[i].trim()
+        if tr.startsWith("-- @into ") || tr.startsWith("# @into ") {
+            return tr.sliceBytes(9, len(tr) - 9).trim()
+        }
+    }
+    return ""
+}
+
+## Collect upstream SQL tables (from up.data table outputs) and reactive variable values for executing a SQL cell.
+##
+## @param nb Parent Notebook.
+## @param upstreamIndices Transitive upstream cell indices.
+## @param catalog Output table catalog populated from upstream cells.
+## @param vars Output parameter map populated from upstream widget and code cells.
+func collectSqlContext(nb: Notebook, upstreamIndices: List<int>, catalog: Map<str, SqlTable>, vars: Map<str, str>) -> nil {
+    for ui in range(len(upstreamIndices)) {
+        uc = nb.cells[upstreamIndices[ui]]
+        if uc.kind == "control" && uc.hasWidget {
+            vars.set(uc.widget.varName, uc.widget.value)
+            if uc.widget.kind == "dateRange" && uc.widget.value.contains("..") {
+                sep = uc.widget.value.indexOf("..")
+                vars.set(uc.widget.varName + "_start", uc.widget.value.sliceBytes(0, sep).trim())
+                vars.set(uc.widget.varName + "_end", uc.widget.value.sliceBytes(sep + 2, len(uc.widget.value) - sep - 2).trim())
+            }
+        }
+        # Collect table outputs under -- @into alias, cell ID, and top-level defined symbols
+        intoName = extractSqlIntoTarget(uc.source)
+        scopeInfo = analyzeCellScope(uc)
+        for oi in range(len(uc.outputs)) {
+            o = uc.outputs[oi]
+            if o.mime == "application/vnd.up.table+json" || o.mime == "application/vnd.up.data+json" {
+                tName = uc.id
+                if len(intoName) > 0 { tName = intoName }
+                tbl = parseUpDataTable(tName, o.data)
+                if len(tbl.columns) > 0 {
+                    catalog.set(tName.toLower(), tbl)
+                    catalog.set(uc.id.toLower(), tbl)
+                    for di in range(len(scopeInfo.defs)) {
+                        catalog.set(scopeInfo.defs[di].toLower(), tbl)
+                    }
+                }
+            }
+        }
+    }
+}
+
+## Execute a SQL cell against upstream tables and reactive bindings, returning rich up.data table outputs.
+##
+## @param nb Parent Notebook.
+## @param cell Target SQL Cell.
+## @param upstreamIndices Transitive upstream cell indices.
+## @return List of CellOutput entries (application/vnd.up.table+json and text/plain summary).
+func executeSqlCell(nb: Notebook, cell: Cell, upstreamIndices: List<int>) -> List<CellOutput> {
+    catalog = Map<str, SqlTable>()
+    vars = Map<str, str>()
+    collectSqlContext(nb, upstreamIndices, catalog, vars)
+    interpolated = interpolateSqlVars(cell.source, vars)
+    # Strip -- comment lines before splitting statements on ';'
+    cleanSb = StrBuf()
+    rawLines = interpolated.split("\n")
+    for li in range(len(rawLines)) {
+        tr = rawLines[li].trim()
+        if tr.startsWith("--") || tr.startsWith("#") { continue }
+        cleanSb.append(rawLines[li] + "\n")
+    }
+    stmts = cleanSb.str().split(";")
+    lastTbl = SqlTable("result", List<str>(), List<str>(), List<List<str>>())
+    hasResult = false
+    for si in range(len(stmts)) {
+        st = stmts[si].trim()
+        if len(st) == 0 { continue }
+        if execSqlDdlDml(catalog, st) { continue }
+        lastTbl = execSqlSelect(catalog, st)
+        hasResult = true
+    }
+    outs = List<CellOutput>()
+    if hasResult {
+        outs.push(CellOutput("application/vnd.up.table+json", lastTbl.toUpDataJson()))
+        outs.push(CellOutput("text/plain", "SQL returned " + str(len(lastTbl.rows)) + " rows x " + str(len(lastTbl.columns)) + " cols"))
+    } else {
+        outs.push(CellOutput("text/plain", "SQL statements executed successfully"))
+    }
+    return outs
+}

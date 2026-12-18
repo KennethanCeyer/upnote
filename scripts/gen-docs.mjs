@@ -30,19 +30,55 @@ const MODULE_META = [
     "id": "model",
     "file": "model.up",
     "title": "Notebook Document Model",
-    "summary": "Notebook, Cell, CellOutput MIME records, interactive WidgetSpec controls, and .upnb/.ipynb codecs."
+    "summary": "Notebook, Cell, CellOutput MIME records, interactive WidgetSpec controls, and compact/pretty .upnb codecs."
+  },
+  {
+    "id": "ipynb",
+    "file": "ipynb.up",
+    "title": "Jupyter .ipynb Codec",
+    "summary": "Bidirectional Jupyter nbformat v4.5 (.ipynb) serializer, importer, and notebook file readers."
+  },
+  {
+    "id": "dag_scope",
+    "file": "dag_scope.up",
+    "title": "Scope-Aware AST Analyzer",
+    "summary": "Lexical tokenizer and scope-aware static def/ref analyzer for closures, loops, shadowing, classes, imports, destructuring, and SQL parameters."
   },
   {
     "id": "dag",
     "file": "dag.up",
-    "title": "Reactive Dependency DAG",
-    "summary": "Symbol extraction, cycle detection, Kahn parallel wave scheduling, and downstream invalidation."
+    "title": "Reactive Dependency DAG & Variable Inspector",
+    "summary": "Scope-aware dependency graph, cycle and multi-def detection, Kahn parallel wave scheduling, fingerprinting, and variable inspector."
+  },
+  {
+    "id": "sql_table",
+    "file": "sql_table.up",
+    "title": "SQL Table & Parameter Codec",
+    "summary": "In-memory relational SqlTable, up.data JSON bridge, and reactive $var/:var SQL parameter interpolator."
+  },
+  {
+    "id": "sql_engine",
+    "file": "sql_engine.up",
+    "title": "Native SQL Query Engine",
+    "summary": "Zero-dependency reactive SQL cell executor supporting SELECT, WHERE, JOIN, GROUP BY aggregates, ORDER BY, LIMIT, and DDL/DML."
+  },
+  {
+    "id": "history",
+    "file": "history.up",
+    "title": "Autosave & Snapshot History",
+    "summary": "Point-in-time notebook snapshots, cell-level diff calculation, and version restore."
+  },
+  {
+    "id": "kernel_cache",
+    "file": "kernel_cache.up",
+    "title": "Kernel Binary Cache & Codegen",
+    "summary": "Content-addressed native cell binary cache, parameterized widget codegen, and stdout/telemetry parsers."
   },
   {
     "id": "kernel",
     "file": "kernel.up",
     "title": "Native up Kernel",
-    "summary": "Cell evaluation with widget injection, session prelude accumulation, rich UPNOTE_MIME capture, and timing profiler."
+    "summary": "UpFlow parallel wave execution, SQL cell evaluation, Auto/Lazy reactive modes, timeout enforcement, and cooperative cancellation."
   },
   {
     "id": "profiler",
@@ -105,10 +141,22 @@ const MODULE_META = [
     "summary": "Cell-by-cell console REPL, embedded command execution, and reactive upterm event handling."
   },
   {
+    "id": "server_html",
+    "file": "server_html.up",
+    "title": "Server Context & Studio HTML Shell",
+    "summary": "HTTP response types, server runtime session context, and accessible Studio HTML shell builders."
+  },
+  {
+    "id": "server_routes",
+    "file": "server_routes.up",
+    "title": "Modular REST & Export Route Handlers",
+    "summary": "Decomposed HTTP route handlers for Auth, Notebook, Cells, Files, Exports, Snapshots, Extensions, and Kernel APIs."
+  },
+  {
     "id": "server",
     "file": "server.up",
     "title": "Interactive HTTP Server",
-    "summary": "Authenticated local web notebook workspace with file explorer, cell CRUD, embedded console, and REST API."
+    "summary": "CSRF/Auth-guarded HTTP dispatcher, blocking TCP accept loop, and Studio/App Mode server entry points."
   },
   {
     "id": "cli",

@@ -1,0 +1,120 @@
+# Autosave, snapshot history, cell-level diff, and point-in-time restore tests
+
+import file
+import os
+import path
+import time
+import { Cell, Notebook } from model
+import { sliderWidget } from widgets
+import { SnapshotHistory, cellDiffsToJson, diffNotebooks } from history
+import { AuthConfig } from auth
+import { NoteServerContext } from server_html
+import { routeNoteContext } from server
+
+test "history_snapshots: capture, cell-level diff (added/modified/removed/unchanged), restore, and bounded capacity" {
+    nb = Notebook("History Demo", "test")
+    _ = nb.addCell(Cell("c1", "markdown", "# Intro"))
+    _ = nb.addCell(Cell("c2", "control", "").withWidget(sliderWidget("k", "K", 1.0, 10.0, 1.0, 2.0)))
+    _ = nb.addCell(Cell("c3", "code", "y = k * 2.0\nprint(y)"))
+    _ = nb.addCell(Cell("c4", "code", "temp = 1"))
+
+    hist = SnapshotHistory(3)
+    s1 = hist.capture(nb, "baseline")
+    assertEq(s1.id, "snap_1")
+    assertEq(s1.cellCount, 4)
+
+    # Mutate notebook: modify c2 widget, modify c3 code, remove c4, add c5
+    _ = nb.setWidgetValue("k", "7.0")
+    _ = nb.updateCellSource("c3", "y = k * 3.0\nz = y + 1.0\nprint(z)")
+    _ = nb.removeCell("c4")
+    _ = nb.addCell(Cell("c5", "sql", "SELECT 1"))
+
+    diffs = hist.diffAgainst("snap_1", nb)
+    addedCnt = 0
+    removedCnt = 0
+    modifiedCnt = 0
+    unchangedCnt = 0
+    for i in range(len(diffs)) {
+        d = diffs[i]
+        if d.changeType == "added" { addedCnt += 1; assertEq(d.cellId, "c5") }
+        else if d.changeType == "removed" { removedCnt += 1; assertEq(d.cellId, "c4") }
+        else if d.changeType == "modified" { modifiedCnt += 1 }
+        else if d.changeType == "unchanged" { unchangedCnt += 1; assertEq(d.cellId, "c1") }
+    }
+    assertEq(addedCnt, 1)
+    assertEq(removedCnt, 1)
+    assertEq(modifiedCnt, 2)
+    assertEq(unchangedCnt, 1)
+
+    dJson = cellDiffsToJson("snap_1", diffs)
+    assert(dJson.contains("\"added\":1"))
+    assert(dJson.contains("\"removed\":1"))
+    assert(dJson.contains("\"modified\":2"))
+
+    # Restore snap_1 recovers exact baseline state
+    restored = hist.restore("snap_1")
+    assertEq(len(restored.cells), 4)
+    assertEq(restored.cells[1].widget.value, "2.0000")
+    assertEq(restored.cells[2].source, "y = k * 2.0\nprint(y)")
+    assertEq(restored.findCell("c4"), 3)
+    assertEq(restored.findCell("c5"), -1)
+
+    # Bounded ring capacity (maxEntries = 3) evicts oldest snapshot
+    _ = hist.capture(nb, "v2")
+    _ = hist.capture(nb, "v3")
+    _ = hist.capture(nb, "v4")
+    assertEq(len(hist.snapshots), 3)
+    assertEq(hist.findIndex("snap_1"), -1)
+    assert(hist.toListJson().contains("\"count\":3"))
+    assert(hist.toListJson().contains("v4"))
+}
+
+test "history_snapshots: HTTP API autosave, snapshot capture, diff, restore, and error handling" {
+    nb = Notebook("API Snapshots", "test")
+    _ = nb.addCell(Cell("c1", "code", "a = 1"))
+    _ = nb.addCell(Cell("c2", "code", "b = a + 1"))
+
+    tmpDir = path.join(file.tempDir(), "upnote_snap_api_" + str(os.pid()) + "_" + str(time.nowNs()))
+    _ = file.mkdirAll(tmpDir)
+    ctx = NoteServerContext(nb, tmpDir, AuthConfig("", ""))
+    ctx.activePath = "auto.upnb"
+
+    # Autosave writes pretty Git-friendly .upnb and records snapshot
+    rAuto = routeNoteContext(ctx, "POST", "/api/notebook/autosave", "", "{}")
+    assertEq(rAuto.statusCode, 200)
+    assert(rAuto.body.contains("\"snapshotId\":\"snap_1\""))
+    savedText = file.readAll(path.join(tmpDir, "auto.upnb"))
+    assert(savedText.contains("\"source\": ["))
+
+    # Capture manual snapshot, then mutate notebook
+    rCap = routeNoteContext(ctx, "POST", "/api/snapshots", "", "{\"label\":\"checkpoint\"}")
+    assertEq(rCap.statusCode, 200)
+    assert(rCap.body.contains("\"id\":\"snap_2\""))
+
+    assertEq(routeNoteContext(ctx, "POST", "/api/cell/update", "", "{\"id\":\"c1\",\"source\":\"a = 999\"}").statusCode, 200)
+    assertEq(routeNoteContext(ctx, "POST", "/api/cell/add", "", "{\"kind\":\"code\",\"source\":\"c = 3\"}").statusCode, 200)
+
+    # List snapshots and inspect diff against snap_2
+    rList = routeNoteContext(ctx, "GET", "/api/snapshots", "", "")
+    assertEq(rList.statusCode, 200)
+    assert(rList.body.contains("checkpoint"))
+
+    rDiff = routeNoteContext(ctx, "GET", "/api/snapshots/diff?id=snap_2", "", "")
+    assertEq(rDiff.statusCode, 200)
+    assert(rDiff.body.contains("\"added\":1"))
+    assert(rDiff.body.contains("\"modified\":1"))
+
+    # Missing/invalid snapshot ID returns 400/404
+    assertEq(routeNoteContext(ctx, "GET", "/api/snapshots/diff", "", "").statusCode, 400)
+    assertEq(routeNoteContext(ctx, "GET", "/api/snapshots/diff?id=nope", "", "").statusCode, 404)
+    assertEq(routeNoteContext(ctx, "POST", "/api/snapshots/restore", "", "{\"id\":\"nope\"}").statusCode, 404)
+
+    # Restore snap_2 reverts cells to original 2 cells
+    rRest = routeNoteContext(ctx, "POST", "/api/snapshots/restore", "", "{\"id\":\"snap_2\"}")
+    assertEq(rRest.statusCode, 200)
+    assertEq(len(ctx.nb.cells), 2)
+    assertEq(ctx.nb.cells[0].source, "a = 1")
+
+    _ = file.remove(path.join(tmpDir, "auto.upnb"))
+    _ = file.remove(tmpDir)
+}

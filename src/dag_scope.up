@@ -1,0 +1,740 @@
+# upnote: Scope-aware lexer and static def/ref analyzer for reactive DAG dependency extraction
+
+import { Cell, isIdentChar, isIdentStart, isUpKeyword, sliceBytes } from model
+
+## Single lexical token emitted by the scope-aware up tokenizer.
+class ScopeToken {
+    kind: str
+    text: str
+    line: int
+
+    ## Construct a ScopeToken.
+    ##
+    ## @param kind Token class.
+    ## @param text Raw token text.
+    ## @param line 1-based line number.
+    func init(kind: str, text: str, line: int) { this.kind = kind; this.text = text; this.line = line }
+}
+
+## Metadata describing a single top-level symbol defined in a notebook cell.
+class SymbolDefInfo {
+    name: str
+    kind: str
+    typeHint: str
+    preview: str
+
+    ## Construct a SymbolDefInfo record.
+    ##
+    ## @param name Defined symbol identifier.
+    ## @param kind Symbol category.
+    ## @param typeHint Static or inferred type label.
+    ## @param preview Concise preview string.
+    func init(name: str, kind: str, typeHint: str, preview: str) {
+        this.name = name; this.kind = kind; this.typeHint = typeHint; this.preview = preview
+    }
+}
+
+## Result of scope-aware static analysis on a single notebook cell.
+class CellScopeInfo {
+    defs: List<str>
+    receiverDefs: List<str>
+    refs: List<str>
+    receiverRefs: List<str>
+    symbols: List<SymbolDefInfo>
+
+    ## Construct a CellScopeInfo record.
+    ##
+    ## @param defs Top-level symbols exported by the cell.
+    ## @param receiverDefs Receiver extension method names defined by the cell.
+    ## @param refs Free external identifiers referenced by the cell.
+    ## @param receiverRefs Method names invoked with dot syntax.
+    ## @param symbols Rich metadata for each top-level symbol defined in the cell.
+    func init(defs: List<str>, receiverDefs: List<str>, refs: List<str>, receiverRefs: List<str>, symbols: List<SymbolDefInfo>) {
+        this.defs = defs; this.receiverDefs = receiverDefs; this.refs = refs; this.receiverRefs = receiverRefs; this.symbols = symbols
+    }
+}
+
+## Check whether an identifier is a language keyword or builtin excluded from external DAG references.
+##
+## @param tok Identifier string.
+## @return True when tok is a keyword or standard builtin.
+func isIgnoredScopeIdent(tok: str) -> bool {
+    if tok.isUpKeyword() { return true }
+    return tok == "it" || tok == "this" || tok == "super" || tok == "print" || tok == "len" || tok == "range" || tok == "str" || tok == "int" || tok == "float" || tok == "bool" || tok == "min" || tok == "max" || tok == "abs" || tok == "chr" || tok == "ord" || tok == "formatFloat" || tok == "listFill" || tok == "List" || tok == "Map" || tok == "Set" || tok == "StrBuf" || tok == "Json" || tok == "Error" || tok == "UpFlow" || tok == "memLive" || tok == "memFreed" || tok == "assert" || tok == "assertEq" || tok == "nil" || tok == "void"
+}
+
+## Tokenize up source code while stripping line comments and preserving string/triple-string literals as opaque tokens.
+##
+## @param src Raw source code text.
+## @return Ordered list of ScopeToken entries.
+func tokenizeUpSource(src: str) -> List<ScopeToken> {
+    toks = List<ScopeToken>()
+    n = len(src)
+    i = 0
+    line = 1
+    while i < n {
+        b = src.byteAt(i)
+        if b == 10 { toks.push(ScopeToken("nl", "\n", line)); line += 1; i += 1; continue }
+        if b == 32 || b == 9 || b == 13 { i += 1; continue }
+        if b == 35 { while i < n && src.byteAt(i) != 10 { i += 1 }; continue }
+        if b == 34 && i + 2 < n && src.byteAt(i + 1) == 34 && src.byteAt(i + 2) == 34 {
+            i += 3
+            while i < n {
+                if src.byteAt(i) == 10 { line += 1 }
+                if src.byteAt(i) == 92 && i + 1 < n { i += 2; continue }
+                if src.byteAt(i) == 34 && i + 2 < n && src.byteAt(i + 1) == 34 && src.byteAt(i + 2) == 34 { i += 3; break }
+                i += 1
+            }
+            toks.push(ScopeToken("str", "\"\"", line)); continue
+        }
+        if b == 34 || b == 39 {
+            q = b; i += 1
+            while i < n {
+                c = src.byteAt(i)
+                if c == 10 { line += 1 }
+                if c == 92 && i + 1 < n { i += 2; continue }
+                i += 1
+                if c == q { break }
+            }
+            toks.push(ScopeToken("str", "\"\"", line)); continue
+        }
+        if b >= 48 && b <= 57 {
+            start = i
+            while i < n && (src.byteAt(i).isIdentChar() || src.byteAt(i) == 46) { i += 1 }
+            toks.push(ScopeToken("num", src.sliceBytes(start, i - start), line)); continue
+        }
+        if b.isIdentStart() {
+            start = i
+            while i < n && src.byteAt(i).isIdentChar() { i += 1 }
+            toks.push(ScopeToken("ident", src.sliceBytes(start, i - start), line)); continue
+        }
+        if i + 1 < n {
+            two = src.sliceBytes(i, 2)
+            if two == "==" || two == "!=" || two == "<=" || two == ">=" || two == "+=" || two == "-=" || two == "*=" || two == "/=" || two == "=>" || two == "->" || two == "&&" || two == "||" || two == ".." {
+                toks.push(ScopeToken("op", two, line)); i += 2; continue
+            }
+        }
+        toks.push(ScopeToken("punct", src.sliceBytes(i, 1), line))
+        i += 1
+    }
+    return toks
+}
+
+## Add a unique string to an output list using a deduplication set.
+##
+## @param out Target list.
+## @param seen Deduplication map.
+## @param item String to append if unseen.
+func pushUniqueStr(out: List<str>, seen: Map<str, bool>, item: str) -> nil {
+    if len(item) > 0 && !seen.has(item) {
+        seen.set(item, true)
+        out.push(item)
+    }
+}
+
+## Parse parameter names inside a parenthesized parameter list starting at openIdx ("(") and return the index after ")".
+##
+## @param toks Token stream.
+## @param openIdx Index of "(" token.
+## @param paramOut List receiving parsed parameter identifier names.
+## @return Index immediately following the matching ")".
+func parseParamList(toks: List<ScopeToken>, openIdx: int, paramOut: List<str>) -> int {
+    n = len(toks)
+    if openIdx >= n || toks[openIdx].text != "(" { return openIdx }
+    depth = 1
+    i = openIdx + 1
+    expectName = true
+    while i < n && depth > 0 {
+        t = toks[i]
+        if t.text == "(" || t.text == "[" || t.text == "{" {
+            depth += 1
+            expectName = false
+        } else if t.text == ")" || t.text == "]" || t.text == "}" {
+            depth -= 1
+            if depth == 0 { return i + 1 }
+        } else if depth == 1 && t.text == "," {
+            expectName = true
+        } else if depth == 1 && t.text == ":" {
+            expectName = false
+        } else if depth == 1 && expectName && t.kind == "ident" && !t.text.isUpKeyword() {
+            paramOut.push(t.text)
+            expectName = false
+        }
+        i += 1
+    }
+    return i
+}
+
+## Detect whether tokens starting at startIdx form a destructuring assignment LHS ("[a, b] =", "(a, b) =", or "{ a, b } =").
+##
+## @param toks Token stream.
+## @param startIdx Index of opening bracket, paren, or brace.
+## @param namesOut Output list populated with bound variable names when matched.
+## @return Index of the "=" token when matched, or -1 if not a destructuring LHS.
+func matchDestructureAssign(toks: List<ScopeToken>, startIdx: int, namesOut: List<str>) -> int {
+    n = len(toks)
+    if startIdx >= n { return -1 }
+    openCh = toks[startIdx].text
+    closeCh = ""
+    if openCh == "[" { closeCh = "]" }
+    else if openCh == "(" { closeCh = ")" }
+    else if openCh == "{" { closeCh = "}" }
+    else { return -1 }
+    depth = 1
+    i = startIdx + 1
+    cand = List<str>()
+    while i < n && depth > 0 {
+        t = toks[i]
+        if t.kind == "nl" { return -1 }
+        if t.text == openCh { depth += 1 }
+        else if t.text == closeCh {
+            depth -= 1
+            if depth == 0 { break }
+        } else if t.kind == "ident" && !t.text.isUpKeyword() {
+            prevIsColon = i > startIdx + 1 && toks[i - 1].text == ":"
+            if !prevIsColon { cand.push(t.text) }
+        } else if t.text != "," && t.text != ":" && t.text != "..." {
+            return -1
+        }
+        i += 1
+    }
+    if depth != 0 || i + 1 >= n || len(cand) == 0 || toks[i + 1].text != "=" { return -1 }
+    for k in range(len(cand)) { namesOut.push(cand[k]) }
+    return i + 1
+}
+
+## Check whether tokens starting at idx form an arrow lambda "(a, b) =>" and collect its parameter names.
+##
+## @param toks Token stream.
+## @param idx Index of "(" token.
+## @param paramsOut List populated with lambda parameter names.
+## @return Index immediately after "=>" when matched, or -1 otherwise.
+func matchArrowLambda(toks: List<ScopeToken>, idx: int, paramsOut: List<str>) -> int {
+    n = len(toks)
+    if idx >= n || toks[idx].text != "(" { return -1 }
+    temp = List<str>()
+    afterClose = parseParamList(toks, idx, temp)
+    if afterClose < n && toks[afterClose].text == "=>" {
+        for k in range(len(temp)) { paramsOut.push(temp[k]) }
+        return afterClose + 1
+    }
+    return -1
+}
+
+## Infer a lightweight static type label and preview string from tokens following an assignment "=".
+##
+## @param toks Token stream.
+## @param eqIdx Index of "=" token.
+## @return Pair-encoded string "typeHint|preview".
+func inferAssignMeta(toks: List<ScopeToken>, eqIdx: int) -> str {
+    n = len(toks)
+    tHint = "any"
+    sb = StrBuf()
+    k = eqIdx + 1
+    shown = 0
+    while k < n && toks[k].kind != "nl" && toks[k].text != ";" && shown < 10 {
+        if shown == 0 {
+            if toks[k].kind == "str" { tHint = "str" }
+            else if toks[k].kind == "num" {
+                if toks[k].text.contains(".") { tHint = "float" } else { tHint = "int" }
+            } else if toks[k].text == "true" || toks[k].text == "false" { tHint = "bool" }
+            else if toks[k].text == "[" || toks[k].text == "List" { tHint = "List" }
+            else if toks[k].text == "Map" { tHint = "Map" }
+        }
+        if shown > 0 { sb.append(" ") }
+        sb.append(toks[k].text)
+        shown += 1
+        k += 1
+    }
+    return tHint + "|" + sb.str()
+}
+
+## Stateful lexical scope walker computing exact definitions, local bindings, shadowing, and external references.
+class ScopeWalker {
+    toks: List<ScopeToken>
+    scopes: List<Map<str, bool>>
+    exprLambdaDepths: List<int>
+    classDepths: List<int>
+    enumDepths: List<int>
+    pendingVars: List<str>
+    deferredBinds: List<str>
+    deferredBindDepth: int
+    defs: List<str>
+    defSeen: Map<str, bool>
+    recvDefs: List<str>
+    recvDefSeen: Map<str, bool>
+    refs: List<str>
+    refSeen: Map<str, bool>
+    recvRefs: List<str>
+    recvRefSeen: Map<str, bool>
+    syms: List<SymbolDefInfo>
+    atStmtStart: bool
+
+    ## Construct a ScopeWalker over a tokenized source stream.
+    ##
+    ## @param toks Token list produced by tokenizeUpSource.
+    func init(toks: List<ScopeToken>) {
+        this.toks = toks; this.scopes = [Map<str, bool>()]; this.exprLambdaDepths = List<int>()
+        this.classDepths = List<int>(); this.enumDepths = List<int>(); this.pendingVars = List<str>()
+        this.deferredBinds = List<str>(); this.deferredBindDepth = -1; this.defs = List<str>()
+        this.defSeen = Map<str, bool>(); this.recvDefs = List<str>(); this.recvDefSeen = Map<str, bool>()
+        this.refs = List<str>(); this.refSeen = Map<str, bool>(); this.recvRefs = List<str>()
+        this.recvRefSeen = Map<str, bool>(); this.syms = List<SymbolDefInfo>(); this.atStmtStart = true
+    }
+
+    ## Return current lexical nesting depth (0 at cell top-level).
+    ##
+    ## @return Active scope depth.
+    func depth() -> int {
+        return len(this.scopes) - 1
+    }
+
+    ## Check whether name is bound in any active lexical scope frame.
+    ##
+    ## @param name Candidate identifier.
+    ## @return True when bound locally or at cell top-level.
+    func isBound(name: str) -> bool {
+        for k in range(len(this.scopes)) {
+            if this.scopes[k].has(name) { return true }
+        }
+        return false
+    }
+
+    ## Bind an identifier in the innermost lexical scope frame.
+    ##
+    ## @param name Identifier to bind.
+    func bindTop(name: str) -> nil {
+        if len(name) > 0 && !isIgnoredScopeIdent(name) {
+            this.scopes[len(this.scopes) - 1].set(name, true)
+        }
+    }
+
+    ## Commit any deferred assignment bindings at the end of their RHS expression.
+    func flushDeferred() -> nil {
+        if len(this.deferredBinds) == 0 { return }
+        d = this.depth()
+        if d != this.deferredBindDepth && this.deferredBindDepth >= 0 { return }
+        for di in range(len(this.deferredBinds)) {
+            bn = this.deferredBinds[di]
+            this.bindTop(bn)
+            if d == 0 { pushUniqueStr(this.defs, this.defSeen, bn) }
+        }
+        this.deferredBinds = List<str>()
+        this.deferredBindDepth = -1
+    }
+
+    ## Close any active expression-body lambda scope when reaching an expression terminator.
+    func closeExprLambdas() -> nil {
+        while len(this.exprLambdaDepths) > 0 && this.exprLambdaDepths[len(this.exprLambdaDepths) - 1] == this.depth() {
+            _ = this.exprLambdaDepths.pop()
+            if len(this.scopes) > 1 { _ = this.scopes.pop() }
+        }
+    }
+
+    ## Consume an import statement starting at idx and bind imported symbols at top-level.
+    ##
+    ## @param idx Index of "import" token.
+    ## @return Next token index after the import statement.
+    func walkImport(idx: int) -> int {
+        n = len(this.toks)
+        i = idx + 1
+        if i < n && this.toks[i].text == "{" {
+            i += 1
+            while i < n && this.toks[i].text != "}" && this.toks[i].kind != "nl" {
+                if this.toks[i].kind == "ident" && !this.toks[i].text.isUpKeyword() {
+                    nm = this.toks[i].text
+                    if i + 2 < n && this.toks[i + 1].text == "as" && this.toks[i + 2].kind == "ident" {
+                        nm = this.toks[i + 2].text
+                        i += 2
+                    }
+                    this.bindTop(nm)
+                    pushUniqueStr(this.defs, this.defSeen, nm)
+                    this.syms.push(SymbolDefInfo(nm, "import", "module", "imported symbol"))
+                }
+                i += 1
+            }
+        } else if i < n && this.toks[i].kind == "ident" {
+            nm = this.toks[i].text
+            if i + 2 < n && this.toks[i + 1].text == "as" && this.toks[i + 2].kind == "ident" {
+                nm = this.toks[i + 2].text
+                i += 2
+            }
+            this.bindTop(nm)
+            pushUniqueStr(this.defs, this.defSeen, nm)
+            this.syms.push(SymbolDefInfo(nm, "import", "module", "import " + nm))
+        }
+        while i < n && this.toks[i].kind != "nl" && this.toks[i].text != ";" { i += 1 }
+        return i
+    }
+
+    ## Consume a func/method/closure header starting at idx and queue parameter bindings for its body.
+    ##
+    ## @param idx Index of "func" token.
+    ## @param inClass True when currently inside a class or struct body.
+    ## @return Next token index positioned at "{" or end of header.
+    func walkFuncHeader(idx: int, inClass: bool) -> int {
+        n = len(this.toks)
+        d = this.depth()
+        i = idx + 1
+        if i < n && this.toks[i].text == "(" {
+            i = parseParamList(this.toks, i, this.pendingVars)
+        } else {
+            scan = i
+            dotPos = -1
+            while scan < n && this.toks[scan].text != "(" && this.toks[scan].text != "{" && this.toks[scan].kind != "nl" {
+                if this.toks[scan].text == "." { dotPos = scan }
+                scan += 1
+            }
+            isRecv = dotPos >= 0 && dotPos + 1 < n && this.toks[dotPos + 1].kind == "ident"
+            fnName = ""
+            if isRecv {
+                fnName = this.toks[dotPos + 1].text
+                this.pendingVars.push("it")
+            } else if i < n && this.toks[i].kind == "ident" {
+                fnName = this.toks[i].text
+            }
+            if len(fnName) > 0 && !inClass {
+                this.bindTop(fnName)
+                if d == 0 {
+                    pushUniqueStr(this.defs, this.defSeen, fnName)
+                    if isRecv { pushUniqueStr(this.recvDefs, this.recvDefSeen, fnName) }
+                    this.syms.push(SymbolDefInfo(fnName, "func", "func", "func " + fnName + "(...)"))
+                }
+            }
+            if inClass { this.pendingVars.push("this") }
+            i = scan
+            if i < n && this.toks[i].text == "(" {
+                i = parseParamList(this.toks, i, this.pendingVars)
+            }
+        }
+        if i < n && this.toks[i].text == "->" {
+            i += 1
+            while i < n && this.toks[i].text != "{" && this.toks[i].kind != "nl" { i += 1 }
+        }
+        return i
+    }
+
+    ## Enter a lambda scope after "=>", supporting both block bodies "{...}" and single-expression bodies.
+    ##
+    ## @param afterArrowIdx Index immediately following "=>".
+    ## @param params Parameter names bound by the lambda.
+    func enterLambdaScope(afterArrowIdx: int, params: List<str>) -> nil {
+        if afterArrowIdx < len(this.toks) && this.toks[afterArrowIdx].text == "{" {
+            for pi in range(len(params)) { this.pendingVars.push(params[pi]) }
+        } else {
+            frame = Map<str, bool>()
+            for pi in range(len(params)) { frame.set(params[pi], true) }
+            this.scopes.push(frame)
+            this.exprLambdaDepths.push(this.depth())
+        }
+    }
+
+    ## Walk statement-start assignment or destructuring binding starting at idx.
+    ##
+    ## @param idx Current token index.
+    ## @return Next token index if an assignment was consumed, or -1 otherwise.
+    func tryWalkAssign(idx: int) -> int {
+        n = len(this.toks)
+        d = this.depth()
+        t = this.toks[idx]
+        if t.text == "[" || t.text == "(" || t.text == "{" {
+            dNames = List<str>()
+            eqPos = matchDestructureAssign(this.toks, idx, dNames)
+            if eqPos > 0 {
+                for di in range(len(dNames)) {
+                    this.deferredBinds.push(dNames[di])
+                    if d == 0 { this.syms.push(SymbolDefInfo(dNames[di], "var", "any", "destructured")) }
+                }
+                this.deferredBindDepth = d
+                return eqPos + 1
+            }
+            return -1
+        }
+        if t.kind != "ident" || t.text.isUpKeyword() { return -1 }
+        eqPos = -1
+        typeAnnot = ""
+        if idx + 1 < n && this.toks[idx + 1].text == "=" {
+            eqPos = idx + 1
+        } else if idx + 1 < n && this.toks[idx + 1].text == ":" {
+            k = idx + 2
+            if k < n && this.toks[k].kind == "ident" { typeAnnot = this.toks[k].text }
+            while k < n && this.toks[k].text != "=" && this.toks[k].kind != "nl" && this.toks[k].text != ";" { k += 1 }
+            if k < n && this.toks[k].text == "=" { eqPos = k }
+        }
+        if eqPos <= 0 { return -1 }
+        this.deferredBinds.push(t.text)
+        this.deferredBindDepth = d
+        if d == 0 {
+            meta = inferAssignMeta(this.toks, eqPos)
+            bar = meta.indexOf("|")
+            tH = meta.sliceBytes(0, bar)
+            if len(typeAnnot) > 0 { tH = typeAnnot }
+            prev = meta.sliceBytes(bar + 1, len(meta) - bar - 1)
+            this.syms.push(SymbolDefInfo(t.text, "var", tH, prev))
+        }
+        return eqPos + 1
+    }
+
+    ## Walk a single token at idx and return the next token index.
+    ##
+    ## @param idx Current token index.
+    ## @return Advanced token index.
+    func step(idx: int) -> int {
+        n = len(this.toks)
+        t = this.toks[idx]
+        d = this.depth()
+        inClass = len(this.classDepths) > 0 && this.classDepths[len(this.classDepths) - 1] == d
+        inEnum = len(this.enumDepths) > 0 && this.enumDepths[len(this.enumDepths) - 1] == d
+
+        if t.kind == "nl" || t.text == ";" {
+            this.closeExprLambdas()
+            this.flushDeferred()
+            this.atStmtStart = true
+            return idx + 1
+        }
+        if t.text == "," || t.text == ")" || t.text == "]" {
+            this.closeExprLambdas()
+        }
+        if t.text == "{" {
+            if this.atStmtStart {
+                nextPos = this.tryWalkAssign(idx)
+                if nextPos > 0 {
+                    this.atStmtStart = false
+                    return nextPos
+                }
+            }
+            this.flushDeferred()
+            frame = Map<str, bool>()
+            for pi in range(len(this.pendingVars)) { frame.set(this.pendingVars[pi], true) }
+            this.pendingVars = List<str>()
+            this.scopes.push(frame)
+            this.atStmtStart = true
+            return idx + 1
+        }
+        if t.text == "}" {
+            this.closeExprLambdas()
+            this.flushDeferred()
+            if len(this.scopes) > 1 { _ = this.scopes.pop() }
+            nd = this.depth()
+            if len(this.classDepths) > 0 && this.classDepths[len(this.classDepths) - 1] > nd { _ = this.classDepths.pop() }
+            if len(this.enumDepths) > 0 && this.enumDepths[len(this.enumDepths) - 1] > nd { _ = this.enumDepths.pop() }
+            this.atStmtStart = true
+            return idx + 1
+        }
+        if inEnum { return idx + 1 }
+        if this.atStmtStart && (t.text == "pub" || t.text == "let" || t.text == "const") { return idx + 1 }
+        if this.atStmtStart && t.text == "import" {
+            this.atStmtStart = false
+            return this.walkImport(idx)
+        }
+        if t.text == "func" {
+            this.atStmtStart = false
+            return this.walkFuncHeader(idx, inClass)
+        }
+        if this.atStmtStart && (t.text == "class" || t.text == "struct" || t.text == "enum") {
+            kw = t.text
+            if idx + 1 < n && this.toks[idx + 1].kind == "ident" {
+                cname = this.toks[idx + 1].text
+                this.bindTop(cname)
+                if d == 0 {
+                    pushUniqueStr(this.defs, this.defSeen, cname)
+                    this.syms.push(SymbolDefInfo(cname, "class", kw, kw + " " + cname))
+                }
+            }
+            if kw == "enum" { this.enumDepths.push(d + 1) } else { this.classDepths.push(d + 1) }
+            k = idx + 1
+            while k < n && this.toks[k].text != "{" && this.toks[k].kind != "nl" { k += 1 }
+            this.atStmtStart = false
+            return k
+        }
+        if this.atStmtStart && t.text == "for" {
+            k = idx + 1
+            while k < n && this.toks[k].text != "in" && this.toks[k].text != "{" && this.toks[k].kind != "nl" {
+                if this.toks[k].kind == "ident" && !this.toks[k].text.isUpKeyword() { this.pendingVars.push(this.toks[k].text) }
+                k += 1
+            }
+            if k < n && this.toks[k].text == "in" { k += 1 }
+            this.atStmtStart = false
+            return k
+        }
+        if t.text == "catch" && idx + 1 < n && this.toks[idx + 1].kind == "ident" {
+            this.pendingVars.push(this.toks[idx + 1].text)
+            this.atStmtStart = false
+            return idx + 2
+        }
+        if inClass && this.atStmtStart && t.kind == "ident" && idx + 1 < n && this.toks[idx + 1].text == ":" {
+            this.bindTop(t.text)
+            k = idx + 2
+            while k < n && this.toks[k].kind != "nl" && this.toks[k].text != ";" { k += 1 }
+            this.atStmtStart = false
+            return k
+        }
+        if this.atStmtStart {
+            nextPos = this.tryWalkAssign(idx)
+            if nextPos > 0 {
+                this.atStmtStart = false
+                return nextPos
+            }
+        }
+        if t.text == "(" {
+            lParams = List<str>()
+            afterArrow = matchArrowLambda(this.toks, idx, lParams)
+            if afterArrow > 0 {
+                this.enterLambdaScope(afterArrow, lParams)
+                this.atStmtStart = false
+                return afterArrow
+            }
+        }
+        if t.kind == "ident" && idx + 1 < n && this.toks[idx + 1].text == "=>" {
+            this.enterLambdaScope(idx + 2, [t.text])
+            this.atStmtStart = false
+            return idx + 2
+        }
+        if t.kind == "ident" {
+            prevIsDot = idx > 0 && this.toks[idx - 1].text == "."
+            nextIsParen = idx + 1 < n && this.toks[idx + 1].text == "("
+            nextIsColon = idx + 1 < n && this.toks[idx + 1].text == ":"
+            if prevIsDot {
+                if nextIsParen && !isIgnoredScopeIdent(t.text) { pushUniqueStr(this.recvRefs, this.recvRefSeen, t.text) }
+            } else if !nextIsColon && !isIgnoredScopeIdent(t.text) && !this.isBound(t.text) {
+                pushUniqueStr(this.refs, this.refSeen, t.text)
+            }
+        }
+        this.atStmtStart = false
+        return idx + 1
+    }
+
+    ## Run the scope walker over the entire token stream and return the resulting CellScopeInfo.
+    ##
+    ## @return Completed CellScopeInfo record.
+    func run() -> CellScopeInfo {
+        i = 0
+        while i < len(this.toks) {
+            i = this.step(i)
+        }
+        this.closeExprLambdas()
+        this.flushDeferred()
+        return CellScopeInfo(this.defs, this.recvDefs, this.refs, this.recvRefs, this.syms)
+    }
+}
+
+## Analyze an executable up code cell using lexical scopes to separate definitions, local bindings, shadowing, and external references.
+##
+## @param src Up code cell source string.
+## @return CellScopeInfo with exact top-level defs, receiverDefs, external refs, and receiverRefs.
+func analyzeUpCodeScope(src: str) -> CellScopeInfo {
+    walker = ScopeWalker(tokenizeUpSource(src))
+    return walker.run()
+}
+
+## Analyze a SQL cell to extract reactive $var/:var/{{var}} references, table references, and -- @into / CREATE TABLE definitions.
+##
+## @param src SQL query source text.
+## @return CellScopeInfo containing SQL definitions and reactive variable/table references.
+func analyzeSqlCellScope(src: str) -> CellScopeInfo {
+    defs = List<str>()
+    defSeen = Map<str, bool>()
+    refs = List<str>()
+    refSeen = Map<str, bool>()
+    syms = List<SymbolDefInfo>()
+    lines = src.split("\n")
+    for li in range(len(lines)) {
+        tr = lines[li].trim()
+        if tr.startsWith("-- @into ") || tr.startsWith("# @into ") {
+            nm = tr.sliceBytes(9, len(tr) - 9).trim()
+            if len(nm) > 0 && nm.byteAt(0).isIdentStart() {
+                pushUniqueStr(defs, defSeen, nm)
+                syms.push(SymbolDefInfo(nm, "sql", "Table", "SQL result"))
+            }
+            continue
+        }
+        if tr.startsWith("--") { continue }
+        inQ = false
+        i = 0
+        n = len(tr)
+        while i < n {
+            b = tr.byteAt(i)
+            if inQ {
+                if b == 39 { inQ = false }
+                i += 1
+                continue
+            }
+            if b == 39 { inQ = true; i += 1; continue }
+            if (b == 36 || b == 58) && i + 1 < n && tr.byteAt(i + 1).isIdentStart() {
+                j = i + 1
+                while j < n && tr.byteAt(j).isIdentChar() { j += 1 }
+                vn = tr.sliceBytes(i + 1, j - i - 1)
+                if !defSeen.has(vn) { pushUniqueStr(refs, refSeen, vn) }
+                i = j
+                continue
+            }
+            if b == 123 && i + 1 < n && tr.byteAt(i + 1) == 123 {
+                close = tr.indexOf("}}")
+                if close > i + 2 {
+                    vn = tr.sliceBytes(i + 2, close - i - 2).trim()
+                    if len(vn) > 0 && vn.byteAt(0).isIdentStart() && !defSeen.has(vn) { pushUniqueStr(refs, refSeen, vn) }
+                    i = close + 2
+                    continue
+                }
+            }
+            i += 1
+        }
+    }
+    toks = tokenizeUpSource(src)
+    for ti in range(len(toks)) {
+        upT = toks[ti].text.toUpper()
+        if upT == "CREATE" && ti + 2 < len(toks) && toks[ti + 1].text.toUpper() == "TABLE" && toks[ti + 2].kind == "ident" {
+            tn = toks[ti + 2].text
+            pushUniqueStr(defs, defSeen, tn)
+            syms.push(SymbolDefInfo(tn, "sql", "Table", "CREATE TABLE " + tn))
+        }
+        if (upT == "FROM" || upT == "JOIN") && ti + 1 < len(toks) && toks[ti + 1].kind == "ident" {
+            tn = toks[ti + 1].text
+            if !defSeen.has(tn) { pushUniqueStr(refs, refSeen, tn) }
+        }
+    }
+    return CellScopeInfo(defs, List<str>(), refs, List<str>(), syms)
+}
+
+## Analyze a widget control cell to extract all bound reactive symbols (including range/dateRange/table auxiliary bindings).
+##
+## @param cell Control Cell with attached WidgetSpec.
+## @return CellScopeInfo describing the widget's defined variables.
+func analyzeWidgetCellScope(cell: Cell) -> CellScopeInfo {
+    defs = List<str>()
+    syms = List<SymbolDefInfo>()
+    w = cell.widget
+    vn = w.varName
+    if len(vn) > 0 {
+        defs.push(vn)
+        syms.push(SymbolDefInfo(vn, "widget", w.kind, w.value))
+        if w.kind == "range" {
+            defs.push(vn + "_min")
+            defs.push(vn + "_max")
+            syms.push(SymbolDefInfo(vn + "_min", "widget", "float", formatFloat(w.minVal, 2)))
+            syms.push(SymbolDefInfo(vn + "_max", "widget", "float", formatFloat(w.maxVal, 2)))
+        } else if w.kind == "dateRange" {
+            defs.push(vn + "_start")
+            defs.push(vn + "_end")
+            syms.push(SymbolDefInfo(vn + "_start", "widget", "date", w.value))
+            syms.push(SymbolDefInfo(vn + "_end", "widget", "date", w.value))
+        } else if w.kind == "table" {
+            defs.push(vn + "_index")
+            defs.push(vn + "_row")
+            syms.push(SymbolDefInfo(vn + "_index", "widget", "int", "selected row index"))
+            syms.push(SymbolDefInfo(vn + "_row", "widget", "str", "selected row JSON"))
+        }
+    }
+    return CellScopeInfo(defs, List<str>(), List<str>(), List<str>(), syms)
+}
+
+## Dispatch scope-aware static analysis for any notebook Cell (code, sql, control widget, or markdown).
+##
+## @param cell Notebook Cell to analyze.
+## @return CellScopeInfo containing top-level definitions and free external references.
+func analyzeCellScope(cell: Cell) -> CellScopeInfo {
+    if cell.isReactiveControl() { return analyzeWidgetCellScope(cell) }
+    if cell.kind == "sql" { return analyzeSqlCellScope(cell.source) }
+    if cell.kind == "code" { return analyzeUpCodeScope(cell.source) }
+    return CellScopeInfo(List<str>(), List<str>(), List<str>(), List<str>(), List<SymbolDefInfo>())
+}

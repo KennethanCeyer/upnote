@@ -1,27 +1,35 @@
 # upnote API Reference
 
-Complete API reference for `upnote` covering 225 exported symbols across 16 modules.
+Complete API reference for `upnote` covering 363 exported symbols across 24 modules.
 
 ## Modules
 
 | Module | Source | Symbols | Description |
 | --- | --- | ---: | --- |
 | [CLI Entry Point](#main) | `src/main.up` | 1 | Native binary entry point forwarding OS arguments to runCli. |
-| [Notebook Document Model](#model) | `src/model.up` | 43 | Notebook, Cell, CellOutput MIME records, interactive WidgetSpec controls, and .upnb/.ipynb codecs. |
-| [Reactive Dependency DAG](#dag) | `src/dag.up` | 17 | Symbol extraction, cycle detection, Kahn parallel wave scheduling, and downstream invalidation. |
-| [Native up Kernel](#kernel) | `src/kernel.up` | 39 | Cell evaluation with widget injection, session prelude accumulation, rich UPNOTE_MIME capture, and timing profiler. |
+| [Notebook Document Model](#model) | `src/model.up` | 46 | Notebook, Cell, CellOutput MIME records, interactive WidgetSpec controls, and compact/pretty .upnb codecs. |
+| [Jupyter .ipynb Codec](#ipynb) | `src/ipynb.up` | 10 | Bidirectional Jupyter nbformat v4.5 (.ipynb) serializer, importer, and notebook file readers. |
+| [Scope-Aware AST Analyzer](#dag_scope) | `src/dag_scope.up` | 30 | Lexical tokenizer and scope-aware static def/ref analyzer for closures, loops, shadowing, classes, imports, destructuring, and SQL parameters. |
+| [Reactive Dependency DAG & Variable Inspector](#dag) | `src/dag.up` | 23 | Scope-aware dependency graph, cycle and multi-def detection, Kahn parallel wave scheduling, fingerprinting, and variable inspector. |
+| [SQL Table & Parameter Codec](#sql_table) | `src/sql_table.up` | 10 | In-memory relational SqlTable, up.data JSON bridge, and reactive $var/:var SQL parameter interpolator. |
+| [Native SQL Query Engine](#sql_engine) | `src/sql_engine.up` | 12 | Zero-dependency reactive SQL cell executor supporting SELECT, WHERE, JOIN, GROUP BY aggregates, ORDER BY, LIMIT, and DDL/DML. |
+| [Autosave & Snapshot History](#history) | `src/history.up` | 14 | Point-in-time notebook snapshots, cell-level diff calculation, and version restore. |
+| [Kernel Binary Cache & Codegen](#kernel_cache) | `src/kernel_cache.up` | 17 | Content-addressed native cell binary cache, parameterized widget codegen, and stdout/telemetry parsers. |
+| [Native up Kernel](#kernel) | `src/kernel.up` | 35 | UpFlow parallel wave execution, SQL cell evaluation, Auto/Lazy reactive modes, timeout enforcement, and cooperative cancellation. |
 | [Execution Profiler & Timeline](#profiler) | `src/profiler.up` | 11 | Per-cell wall, compile, exec, CPU, peak RSS, and allocation telemetry with parallel speedup analysis and Gantt timelines. |
 | [Terminal & upterm Visualizers](#terminal) | `src/terminal.up` | 14 | Inline Kitty, iTerm2/OSC 1337, Sixel, upterm OSC 7770/7771, Unicode Braille charts, audio waveforms, and box-drawing tables. |
-| [Notebook Exporters](#export) | `src/export.up` | 5 | Standalone Light/Dark HTML with profiling panel, GitHub Markdown, runnable .up scripts, and upterm/terminal rendering. |
+| [Notebook Exporters](#export) | `src/export.up` | 10 | Standalone Light/Dark HTML with profiling panel, GitHub Markdown, runnable .up scripts, and upterm/terminal rendering. |
 | [Live Webview Assets (uptrans)](#webui_assets) | `src/webui_assets.up` | 4 | Embedded JavaScript and CSS assets compiled from webui/src/app.up via uptrans for self-contained live notebook serving. |
-| [Security & Authentication](#auth) | `src/auth.up` | 10 | Salted SHA-256 password verification, session cookies, and static bearer tokens. |
+| [Security & Authentication](#auth) | `src/auth.up` | 14 | Salted SHA-256 password verification, session cookies, and static bearer tokens. |
 | [Workspace File Explorer](#files) | `src/files.up` | 14 | Path-traversal-safe directory listing, folder and notebook creation, renaming, deletion, and file persistence for notebook workspaces. |
-| [Third-Party Extension Host](#extensions) | `src/extensions.up` | 14 | Workspace extension discovery, manifest validation, static asset serving, and CLI scaffolding. |
-| [Controllable & Custom Widgets](#widgets) | `src/widgets.up` | 17 | Widget builders, custom HTML widget registration, and upterm OSC 7771/7772 bidirectional events. |
-| [Ecosystem Visualizers & Syntax Highlighting](#visualizers) | `src/visualizers.up` | 9 | Rich HTML and upterm OSC 7770 visualizers for up.plot, up.data, up.num, up.audio, up.image, and up.ml plus up syntax highlighters. |
+| [Third-Party Extension Host](#extensions) | `src/extensions.up` | 15 | Workspace extension discovery, manifest validation, static asset serving, and CLI scaffolding. |
+| [Controllable & Custom Widgets](#widgets) | `src/widgets.up` | 23 | Widget builders, custom HTML widget registration, and upterm OSC 7771/7772 bidirectional events. |
+| [Ecosystem Visualizers & Syntax Highlighting](#visualizers) | `src/visualizers.up` | 14 | Rich HTML and upterm OSC 7770 visualizers for up.plot, up.data, up.num, up.audio, up.image, and up.ml plus up syntax highlighters. |
 | [Interactive Console REPL](#repl) | `src/repl.up` | 4 | Cell-by-cell console REPL, embedded command execution, and reactive upterm event handling. |
-| [Interactive HTTP Server](#server) | `src/server.up` | 20 | Authenticated local web notebook workspace with file explorer, cell CRUD, embedded console, and REST API. |
-| [CLI Commands](#cli) | `src/cli.up` | 3 | Subcommands for init, run, profile, repl, render, export, check, serve, and version. |
+| [Server Context & Studio HTML Shell](#server_html) | `src/server_html.up` | 14 | HTTP response types, server runtime session context, and accessible Studio HTML shell builders. |
+| [Modular REST & Export Route Handlers](#server_routes) | `src/server_routes.up` | 8 | Decomposed HTTP route handlers for Auth, Notebook, Cells, Files, Exports, Snapshots, Extensions, and Kernel APIs. |
+| [Interactive HTTP Server](#server) | `src/server.up` | 11 | CSRF/Auth-guarded HTTP dispatcher, blocking TCP accept loop, and Studio/App Mode server entry points. |
+| [CLI Commands](#cli) | `src/cli.up` | 9 | Subcommands for init, run, profile, repl, render, export, check, serve, and version. |
 
 <a id="main"></a>
 ## CLI Entry Point
@@ -39,7 +47,7 @@ Executable main entry point forwarding OS arguments to runCli.
 <a id="model"></a>
 ## Notebook Document Model
 
-Notebook, Cell, CellOutput MIME records, interactive WidgetSpec controls, and .upnb/.ipynb codecs.
+Notebook, Cell, CellOutput MIME records, interactive WidgetSpec controls, and compact/pretty .upnb codecs.
 
 ### `str.jsonEscape`
 
@@ -139,7 +147,7 @@ func CellOutput.init(mime: str, data: str) -> CellOutput
 Create a CellOutput payload.
 
 Parameters:
-- `mime`: MIME type (for example "text/plain", "image/svg+xml", "image/png", "image/webp", "application/vnd.up.table+json", "application/vnd.up.plot+json", "audio/wav", "audio/ogg", "video/mp4", "video/webm").
+- `mime`: MIME type string (for example "text/plain", "image/svg+xml", "application/vnd.up.table+json").
 - `data`: Output content (plain text, HTML, SVG, JSON, base64 payload, or data URL).
 
 ### `WidgetSpec`
@@ -170,13 +178,13 @@ Create a WidgetSpec control binding.
 
 Parameters:
 - `varName`: Bound up variable identifier injected into downstream cells.
-- `kind`: Widget kind ("slider", "range", "select", "checkbox", "text", or "button").
+- `kind`: Widget kind ("slider", "number", "text", "dropdown", "select", "checkbox", "toggle", "dateRange", "range", "tabs", "table", or "button").
 - `label`: Human-readable UI label.
-- `value`: Current serialized value (for range use "lo..hi"; for button use click count integer string).
-- `minVal`: Numeric minimum (for slider/range).
-- `maxVal`: Numeric maximum (for slider/range).
-- `step`: Numeric step increment (for slider/range).
-- `options`: Choice values (for select).
+- `value`: Current serialized value (for range use "lo..hi"; for dateRange use "YYYY-MM-DD..YYYY-MM-DD").
+- `minVal`: Numeric minimum (for slider/number/range).
+- `maxVal`: Numeric maximum (for slider/number/range).
+- `step`: Numeric step increment (for slider/number/range).
+- `options`: Choice values (for dropdown/select/tabs) or JSON rows (for table).
 
 ### `Cell`
 
@@ -184,7 +192,7 @@ Parameters:
 class Cell
 ```
 
-Individual notebook cell (code, markdown, or interactive control) with per-cell profiling telemetry.
+Individual notebook cell (code, sql, markdown, or interactive control) with per-cell profiling telemetry.
 
 Fields:
 - `id: str`
@@ -217,7 +225,7 @@ Construct a notebook Cell.
 
 Parameters:
 - `id`: Stable cell identifier (for example "c1").
-- `kind`: Cell kind: "code", "markdown", or "control".
+- `kind`: Cell kind: "code", "sql", "markdown", or "control".
 - `source`: Cell body source text.
 
 ### `Cell.withWidget`
@@ -253,7 +261,7 @@ Returns: This Cell for chaining.
 func Cell.invalidateCache() -> Cell
 ```
 
-Clear cached execution state and reset profiling counters on this cell.
+Clear cached execution state and mark this cell stale.
 
 Returns: This Cell for chaining.
 
@@ -263,12 +271,13 @@ Returns: This Cell for chaining.
 class Notebook
 ```
 
-Reactive notebook document containing metadata, ordered cells, and execution profile state.
+Reactive notebook document containing metadata, execution mode, ordered cells, and execution profile state.
 
 Fields:
 - `title: str`
 - `author: str`
 - `language: str`
+- `executionMode: str`
 - `execSeq: int`
 - `cells: List<Cell>`
 
@@ -283,6 +292,19 @@ Construct a Notebook document.
 Parameters:
 - `title`: Notebook title.
 - `author`: Author label.
+
+### `Notebook.setExecutionMode`
+
+```up
+func Notebook.setExecutionMode(mode: str) -> bool
+```
+
+Set reactive execution mode to "auto" (run downstream automatically) or "lazy" (mark downstream stale only).
+
+Parameters:
+- `mode`: Target mode string ("auto" or "lazy").
+
+Returns: True if mode was valid and applied.
 
 ### `Notebook.nextExecCount`
 
@@ -426,19 +448,43 @@ Returns: True if a matching widget was found and updated.
 func Notebook.toUpnbJson() -> str
 ```
 
-Serialize the notebook into the native .upnb JSON format with full profiling telemetry.
+Serialize the notebook into the compact native .upnb JSON format with full profiling telemetry.
 
 Returns: JSON string representing the full notebook document.
 
-### `Notebook.toIpynbJson`
+### `Notebook.toUpnbJsonPretty`
 
 ```up
-func Notebook.toIpynbJson() -> str
+func Notebook.toUpnbJsonPretty() -> str
 ```
 
-Export the notebook as a Jupyter nbformat v4.5 (.ipynb) JSON document preserving widgets, MIME outputs, and profiling metadata.
+Serialize the notebook into a Git-friendly multi-line .upnb JSON format with per-line source arrays for clean diffs.
 
-Returns: Valid .ipynb JSON string.
+Returns: Deterministically formatted multi-line JSON string.
+
+### `appendCompactUpnbCell`
+
+```up
+func appendCompactUpnbCell(sb: StrBuf, c: Cell) -> nil
+```
+
+Append a compact JSON serialization of a Cell into sb.
+
+Parameters:
+- `sb`: Output StrBuf accumulator.
+- `c`: Cell to serialize.
+
+### `appendPrettyUpnbCell`
+
+```up
+func appendPrettyUpnbCell(sb: StrBuf, c: Cell) -> nil
+```
+
+Append a Git-friendly multi-line indented JSON representation of a Cell into sb.
+
+Parameters:
+- `sb`: Output StrBuf accumulator.
+- `c`: Cell to serialize.
 
 ### `joinJsonLines`
 
@@ -466,13 +512,28 @@ Parameters:
 
 Returns: Parsed WidgetSpec.
 
+### `parseSingleUpnbCell`
+
+```up
+func parseSingleUpnbCell(nb: Notebook, jc: Json, idx: int) -> Cell
+```
+
+Parse a single JSON cell object from a .upnb document into a sanitized Cell.
+
+Parameters:
+- `nb`: Parent Notebook for duplicate ID resolution and execSeq sync.
+- `jc`: Parsed JSON cell object.
+- `idx`: Zero-based array position.
+
+Returns: Sanitized Cell instance.
+
 ### `parseUpnbJson`
 
 ```up
 func parseUpnbJson(text: str) -> Notebook
 ```
 
-Parse a native .upnb JSON string into a Notebook instance.
+Parse a native .upnb JSON string (compact or Git-friendly multi-line) into a Notebook instance.
 
 Parameters:
 - `text`: Raw .upnb JSON text.
@@ -485,51 +546,12 @@ Returns: Parsed Notebook document.
 func recoverUpnbJson(text: str) -> Notebook
 ```
 
-Recover a Notebook from a potentially corrupted or partially damaged .upnb JSON string. Attempts strict parsing first, then tries extracting the outermost JSON object envelope, and falls back to a safe diagnostic notebook instead of crashing on unparseable content.
+Recover a Notebook from a potentially corrupted or partially damaged .upnb JSON string.
 
 Parameters:
 - `text`: Raw .upnb file text (possibly truncated or wrapped with trailing bytes).
 
 Returns: Parsed or safely recovered Notebook document.
-
-### `parseIpynbJson`
-
-```up
-func parseIpynbJson(text: str) -> Notebook
-```
-
-Import a Jupyter nbformat v4 (.ipynb) JSON document into a native Notebook instance.
-
-Parameters:
-- `text`: Raw .ipynb JSON text.
-
-Returns: Converted Notebook document preserving cells, widgets, and rich MIME outputs.
-
-### `readNotebook`
-
-```up
-func readNotebook(path: str) -> Notebook
-```
-
-Read a .upnb (or .ipynb) notebook file from disk.
-
-Parameters:
-- `path`: Path to a .upnb or .ipynb file.
-
-Returns: Parsed Notebook document.
-
-### `readNotebookRecover`
-
-```up
-func readNotebookRecover(path: str) -> Notebook
-```
-
-Read a .upnb or .ipynb file from disk with automatic corruption recovery for damaged .upnb documents.
-
-Parameters:
-- `path`: Path to a .upnb or .ipynb file.
-
-Returns: Parsed or recovered Notebook document.
 
 ### `writeNotebook`
 
@@ -543,15 +565,37 @@ Parameters:
 - `path`: Destination .upnb file path.
 - `nb`: Notebook to save.
 
+### `writeNotebookPretty`
+
+```up
+func writeNotebookPretty(path: str, nb: Notebook) -> nil
+```
+
+Write a Notebook document to disk using the Git-friendly multi-line .upnb format.
+
+Parameters:
+- `path`: Destination .upnb file path.
+- `nb`: Notebook to save.
+
 ### `Cell.isExecutable`
 
 ```up
 func Cell.isExecutable() -> bool
 ```
 
-Check whether this Cell executes native up code.
+Check whether this Cell executes native up code or SQL queries.
 
-Returns: True when cell kind is "code".
+Returns: True when cell kind is "code" or "sql".
+
+### `Cell.isSql`
+
+```up
+func Cell.isSql() -> bool
+```
+
+Check whether this Cell is a native SQL query cell.
+
+Returns: True when cell kind is "sql".
 
 ### `Cell.isReactiveControl`
 
@@ -589,10 +633,545 @@ Parameters:
 
 Returns: Ready-to-run Notebook instance.
 
-<a id="dag"></a>
-## Reactive Dependency DAG
+<a id="ipynb"></a>
+## Jupyter .ipynb Codec
 
-Symbol extraction, cycle detection, Kahn parallel wave scheduling, and downstream invalidation.
+Bidirectional Jupyter nbformat v4.5 (.ipynb) serializer, importer, and notebook file readers.
+
+### `appendIpynbWidgetMeta`
+
+```up
+func appendIpynbWidgetMeta(sb: StrBuf, w: WidgetSpec) -> nil
+```
+
+Append a single widget specification as an upnote metadata JSON object into sb.
+
+Parameters:
+- `sb`: Output StrBuf accumulator.
+- `w`: WidgetSpec to serialize.
+
+### `appendIpynbCell`
+
+```up
+func appendIpynbCell(sb: StrBuf, c: Cell) -> nil
+```
+
+Append a single cell entry in Jupyter nbformat v4.5 JSON format into sb.
+
+Parameters:
+- `sb`: Output StrBuf accumulator.
+- `c`: Cell to serialize.
+
+### `serializeIpynbJson`
+
+```up
+func serializeIpynbJson(nb: Notebook) -> str
+```
+
+Serialize a Notebook into a Jupyter nbformat v4.5 (.ipynb) JSON document preserving widgets, SQL cells, MIME outputs, and profiling metadata.
+
+Parameters:
+- `nb`: Notebook to serialize.
+
+Returns: Valid .ipynb JSON string.
+
+### `attachIpynbOutputs`
+
+```up
+func attachIpynbOutputs(cell: Cell, oarr: Json, knownMimes: List<str>) -> nil
+```
+
+Parse Jupyter cell outputs array and attach MIME outputs onto target cell.
+
+Parameters:
+- `cell`: Target Cell to populate.
+- `oarr`: Parsed JSON array of Jupyter outputs.
+- `knownMimes`: Ordered MIME keys to extract from display_data payloads.
+
+### `parseSingleIpynbCell`
+
+```up
+func parseSingleIpynbCell(jc: Json, idx: int, knownMimes: List<str>) -> Cell
+```
+
+Parse a single Jupyter nbformat v4 cell JSON object into a native Cell.
+
+Parameters:
+- `jc`: Parsed JSON cell object.
+- `idx`: Zero-based cell index for fallback ID generation.
+- `knownMimes`: Ordered MIME types supported in display_data.
+
+Returns: Constructed Cell instance.
+
+### `decodeIpynbJson`
+
+```up
+func decodeIpynbJson(text: str) -> Notebook
+```
+
+Import a Jupyter nbformat v4 (.ipynb) JSON document into a native Notebook instance.
+
+Parameters:
+- `text`: Raw .ipynb JSON text.
+
+Returns: Converted Notebook document preserving cells, widgets, SQL cells, and rich MIME outputs.
+
+### `Notebook.toIpynbJson`
+
+```up
+func Notebook.toIpynbJson() -> str
+```
+
+Export this Notebook as a Jupyter nbformat v4.5 (.ipynb) JSON document.
+
+Returns: Valid .ipynb JSON string.
+
+### `parseIpynbJson`
+
+```up
+func parseIpynbJson(text: str) -> Notebook
+```
+
+Import a Jupyter nbformat v4 (.ipynb) JSON document into a native Notebook instance.
+
+Parameters:
+- `text`: Raw .ipynb JSON text.
+
+Returns: Converted Notebook document preserving cells, widgets, SQL cells, and rich MIME outputs.
+
+### `readNotebook`
+
+```up
+func readNotebook(path: str) -> Notebook
+```
+
+Read a .upnb (or .ipynb) notebook file from disk.
+
+Parameters:
+- `path`: Path to a .upnb or .ipynb file.
+
+Returns: Parsed Notebook document.
+
+### `readNotebookRecover`
+
+```up
+func readNotebookRecover(path: str) -> Notebook
+```
+
+Read a .upnb or .ipynb file from disk with automatic corruption recovery for damaged documents.
+
+Parameters:
+- `path`: Path to a .upnb or .ipynb file.
+
+Returns: Parsed or recovered Notebook document.
+
+<a id="dag_scope"></a>
+## Scope-Aware AST Analyzer
+
+Lexical tokenizer and scope-aware static def/ref analyzer for closures, loops, shadowing, classes, imports, destructuring, and SQL parameters.
+
+### `ScopeToken`
+
+```up
+class ScopeToken
+```
+
+Single lexical token emitted by the scope-aware up tokenizer.
+
+Fields:
+- `kind: str`
+- `text: str`
+- `line: int`
+
+### `ScopeToken.init`
+
+```up
+func ScopeToken.init(kind: str, text: str, line: int) -> ScopeToken
+```
+
+Construct a ScopeToken.
+
+Parameters:
+- `kind`: Token class.
+- `text`: Raw token text.
+- `line`: 1-based line number.
+
+### `SymbolDefInfo`
+
+```up
+class SymbolDefInfo
+```
+
+Metadata describing a single top-level symbol defined in a notebook cell.
+
+Fields:
+- `name: str`
+- `kind: str`
+- `typeHint: str`
+- `preview: str`
+
+### `SymbolDefInfo.init`
+
+```up
+func SymbolDefInfo.init(name: str, kind: str, typeHint: str, preview: str) -> SymbolDefInfo
+```
+
+Construct a SymbolDefInfo record.
+
+Parameters:
+- `name`: Defined symbol identifier.
+- `kind`: Symbol category.
+- `typeHint`: Static or inferred type label.
+- `preview`: Concise preview string.
+
+### `CellScopeInfo`
+
+```up
+class CellScopeInfo
+```
+
+Result of scope-aware static analysis on a single notebook cell.
+
+Fields:
+- `defs: List<str>`
+- `receiverDefs: List<str>`
+- `refs: List<str>`
+- `receiverRefs: List<str>`
+- `symbols: List<SymbolDefInfo>`
+
+### `CellScopeInfo.init`
+
+```up
+func CellScopeInfo.init(defs: List<str>, receiverDefs: List<str>, refs: List<str>, receiverRefs: List<str>, symbols: List<SymbolDefInfo>) -> CellScopeInfo
+```
+
+Construct a CellScopeInfo record.
+
+Parameters:
+- `defs`: Top-level symbols exported by the cell.
+- `receiverDefs`: Receiver extension method names defined by the cell.
+- `refs`: Free external identifiers referenced by the cell.
+- `receiverRefs`: Method names invoked with dot syntax.
+- `symbols`: Rich metadata for each top-level symbol defined in the cell.
+
+### `isIgnoredScopeIdent`
+
+```up
+func isIgnoredScopeIdent(tok: str) -> bool
+```
+
+Check whether an identifier is a language keyword or builtin excluded from external DAG references.
+
+Parameters:
+- `tok`: Identifier string.
+
+Returns: True when tok is a keyword or standard builtin.
+
+### `tokenizeUpSource`
+
+```up
+func tokenizeUpSource(src: str) -> List<ScopeToken>
+```
+
+Tokenize up source code while stripping line comments and preserving string/triple-string literals as opaque tokens.
+
+Parameters:
+- `src`: Raw source code text.
+
+Returns: Ordered list of ScopeToken entries.
+
+### `pushUniqueStr`
+
+```up
+func pushUniqueStr(out: List<str>, seen: Map<str, bool>, item: str) -> nil
+```
+
+Add a unique string to an output list using a deduplication set.
+
+Parameters:
+- `out`: Target list.
+- `seen`: Deduplication map.
+- `item`: String to append if unseen.
+
+### `parseParamList`
+
+```up
+func parseParamList(toks: List<ScopeToken>, openIdx: int, paramOut: List<str>) -> int
+```
+
+Parse parameter names inside a parenthesized parameter list starting at openIdx ("(") and return the index after ")".
+
+Parameters:
+- `toks`: Token stream.
+- `openIdx`: Index of "(" token.
+- `paramOut`: List receiving parsed parameter identifier names.
+
+Returns: Index immediately following the matching ")".
+
+### `matchDestructureAssign`
+
+```up
+func matchDestructureAssign(toks: List<ScopeToken>, startIdx: int, namesOut: List<str>) -> int
+```
+
+Detect whether tokens starting at startIdx form a destructuring assignment LHS ("[a, b] =", "(a, b) =", or "{ a, b } =").
+
+Parameters:
+- `toks`: Token stream.
+- `startIdx`: Index of opening bracket, paren, or brace.
+- `namesOut`: Output list populated with bound variable names when matched.
+
+Returns: Index of the "=" token when matched, or -1 if not a destructuring LHS.
+
+### `matchArrowLambda`
+
+```up
+func matchArrowLambda(toks: List<ScopeToken>, idx: int, paramsOut: List<str>) -> int
+```
+
+Check whether tokens starting at idx form an arrow lambda "(a, b) =>" and collect its parameter names.
+
+Parameters:
+- `toks`: Token stream.
+- `idx`: Index of "(" token.
+- `paramsOut`: List populated with lambda parameter names.
+
+Returns: Index immediately after "=>" when matched, or -1 otherwise.
+
+### `inferAssignMeta`
+
+```up
+func inferAssignMeta(toks: List<ScopeToken>, eqIdx: int) -> str
+```
+
+Infer a lightweight static type label and preview string from tokens following an assignment "=".
+
+Parameters:
+- `toks`: Token stream.
+- `eqIdx`: Index of "=" token.
+
+Returns: Pair-encoded string "typeHint|preview".
+
+### `ScopeWalker`
+
+```up
+class ScopeWalker
+```
+
+Stateful lexical scope walker computing exact definitions, local bindings, shadowing, and external references.
+
+Fields:
+- `toks: List<ScopeToken>`
+- `scopes: List<Map<str, bool>>`
+- `exprLambdaDepths: List<int>`
+- `classDepths: List<int>`
+- `enumDepths: List<int>`
+- `pendingVars: List<str>`
+- `deferredBinds: List<str>`
+- `deferredBindDepth: int`
+- `defs: List<str>`
+- `defSeen: Map<str, bool>`
+- `recvDefs: List<str>`
+- `recvDefSeen: Map<str, bool>`
+- `refs: List<str>`
+- `refSeen: Map<str, bool>`
+- `recvRefs: List<str>`
+- `recvRefSeen: Map<str, bool>`
+- `syms: List<SymbolDefInfo>`
+- `atStmtStart: bool`
+
+### `ScopeWalker.init`
+
+```up
+func ScopeWalker.init(toks: List<ScopeToken>) -> ScopeWalker
+```
+
+Construct a ScopeWalker over a tokenized source stream.
+
+Parameters:
+- `toks`: Token list produced by tokenizeUpSource.
+
+### `ScopeWalker.depth`
+
+```up
+func ScopeWalker.depth() -> int
+```
+
+Return current lexical nesting depth (0 at cell top-level).
+
+Returns: Active scope depth.
+
+### `ScopeWalker.isBound`
+
+```up
+func ScopeWalker.isBound(name: str) -> bool
+```
+
+Check whether name is bound in any active lexical scope frame.
+
+Parameters:
+- `name`: Candidate identifier.
+
+Returns: True when bound locally or at cell top-level.
+
+### `ScopeWalker.bindTop`
+
+```up
+func ScopeWalker.bindTop(name: str) -> nil
+```
+
+Bind an identifier in the innermost lexical scope frame.
+
+Parameters:
+- `name`: Identifier to bind.
+
+### `ScopeWalker.flushDeferred`
+
+```up
+func ScopeWalker.flushDeferred() -> nil
+```
+
+Commit any deferred assignment bindings at the end of their RHS expression.
+
+### `ScopeWalker.closeExprLambdas`
+
+```up
+func ScopeWalker.closeExprLambdas() -> nil
+```
+
+Close any active expression-body lambda scope when reaching an expression terminator.
+
+### `ScopeWalker.walkImport`
+
+```up
+func ScopeWalker.walkImport(idx: int) -> int
+```
+
+Consume an import statement starting at idx and bind imported symbols at top-level.
+
+Parameters:
+- `idx`: Index of "import" token.
+
+Returns: Next token index after the import statement.
+
+### `ScopeWalker.walkFuncHeader`
+
+```up
+func ScopeWalker.walkFuncHeader(idx: int, inClass: bool) -> int
+```
+
+Consume a func/method/closure header starting at idx and queue parameter bindings for its body.
+
+Parameters:
+- `idx`: Index of "func" token.
+- `inClass`: True when currently inside a class or struct body.
+
+Returns: Next token index positioned at "{" or end of header.
+
+### `ScopeWalker.enterLambdaScope`
+
+```up
+func ScopeWalker.enterLambdaScope(afterArrowIdx: int, params: List<str>) -> nil
+```
+
+Enter a lambda scope after "=>", supporting both block bodies "{...}" and single-expression bodies.
+
+Parameters:
+- `afterArrowIdx`: Index immediately following "=>".
+- `params`: Parameter names bound by the lambda.
+
+### `ScopeWalker.tryWalkAssign`
+
+```up
+func ScopeWalker.tryWalkAssign(idx: int) -> int
+```
+
+Walk statement-start assignment or destructuring binding starting at idx.
+
+Parameters:
+- `idx`: Current token index.
+
+Returns: Next token index if an assignment was consumed, or -1 otherwise.
+
+### `ScopeWalker.step`
+
+```up
+func ScopeWalker.step(idx: int) -> int
+```
+
+Walk a single token at idx and return the next token index.
+
+Parameters:
+- `idx`: Current token index.
+
+Returns: Advanced token index.
+
+### `ScopeWalker.run`
+
+```up
+func ScopeWalker.run() -> CellScopeInfo
+```
+
+Run the scope walker over the entire token stream and return the resulting CellScopeInfo.
+
+Returns: Completed CellScopeInfo record.
+
+### `analyzeUpCodeScope`
+
+```up
+func analyzeUpCodeScope(src: str) -> CellScopeInfo
+```
+
+Analyze an executable up code cell using lexical scopes to separate definitions, local bindings, shadowing, and external references.
+
+Parameters:
+- `src`: Up code cell source string.
+
+Returns: CellScopeInfo with exact top-level defs, receiverDefs, external refs, and receiverRefs.
+
+### `analyzeSqlCellScope`
+
+```up
+func analyzeSqlCellScope(src: str) -> CellScopeInfo
+```
+
+Analyze a SQL cell to extract reactive $var/:var/{{var}} references, table references, and -- @into / CREATE TABLE definitions.
+
+Parameters:
+- `src`: SQL query source text.
+
+Returns: CellScopeInfo containing SQL definitions and reactive variable/table references.
+
+### `analyzeWidgetCellScope`
+
+```up
+func analyzeWidgetCellScope(cell: Cell) -> CellScopeInfo
+```
+
+Analyze a widget control cell to extract all bound reactive symbols (including range/dateRange/table auxiliary bindings).
+
+Parameters:
+- `cell`: Control Cell with attached WidgetSpec.
+
+Returns: CellScopeInfo describing the widget's defined variables.
+
+### `analyzeCellScope`
+
+```up
+func analyzeCellScope(cell: Cell) -> CellScopeInfo
+```
+
+Dispatch scope-aware static analysis for any notebook Cell (code, sql, control widget, or markdown).
+
+Parameters:
+- `cell`: Notebook Cell to analyze.
+
+Returns: CellScopeInfo containing top-level definitions and free external references.
+
+<a id="dag"></a>
+## Reactive Dependency DAG & Variable Inspector
+
+Scope-aware dependency graph, cycle and multi-def detection, Kahn parallel wave scheduling, fingerprinting, and variable inspector.
 
 ### `dagIsIdentStart`
 
@@ -635,27 +1214,13 @@ Parameters:
 
 Returns: Owned substring.
 
-### `dagExtractDeclAfter`
-
-```up
-func dagExtractDeclAfter(line: str, prefix: str) -> str
-```
-
-Extract the declared symbol name following a keyword prefix, supporting type receiver extensions such as "func [float].mean()".
-
-Parameters:
-- `line`: Trimmed source line.
-- `prefix`: Keyword prefix including trailing space.
-
-Returns: Declared identifier or receiver method name, or empty string if absent.
-
 ### `Cell.definedSymbols`
 
 ```up
 func Cell.definedSymbols() -> List<str>
 ```
 
-Extract top-level assigned variable, function, type, and widget names defined by this Cell.
+Extract top-level assigned variable, function, type, SQL, and widget names defined by this Cell using scope-aware analysis.
 
 Returns: List of defined symbol names.
 
@@ -665,7 +1230,7 @@ Returns: List of defined symbol names.
 func extractCellDefs(cell: Cell) -> List<str>
 ```
 
-Extract top-level assigned variable, function, type, and widget names defined by a cell.
+Extract top-level assigned variable, function, type, SQL, and widget names defined by a cell.
 
 Parameters:
 - `cell`: Notebook Cell to inspect.
@@ -678,12 +1243,74 @@ Returns: List of defined symbol names.
 func extractIdentifiers(src: str) -> List<str>
 ```
 
-Extract all identifier tokens appearing in a code cell, skipping string literals and comments.
+Extract free external identifier references from a code snippet using scope-aware analysis.
 
 Parameters:
 - `src`: Source code text.
 
-Returns: Unique list of identifier tokens.
+Returns: Unique list of free external identifier tokens.
+
+### `MultiDefError`
+
+```up
+class MultiDefError
+```
+
+Static error record when the same global symbol is defined in multiple distinct cells.
+
+Fields:
+- `symbol: str`
+- `cellIds: List<str>`
+
+### `MultiDefError.init`
+
+```up
+func MultiDefError.init(symbol: str, cellIds: List<str>) -> MultiDefError
+```
+
+Construct a MultiDefError.
+
+Parameters:
+- `symbol`: Conflicting top-level symbol name.
+- `cellIds`: Ordered list of cell IDs defining symbol.
+
+### `VariableInfo`
+
+```up
+class VariableInfo
+```
+
+Live variable inspector metadata record for a symbol defined in the notebook.
+
+Fields:
+- `name: str`
+- `cellId: str`
+- `kind: str`
+- `typeHint: str`
+- `size: int`
+- `preview: str`
+- `deps: List<str>`
+- `dependents: List<str>`
+- `isMultiDef: bool`
+
+### `VariableInfo.init`
+
+```up
+func VariableInfo.init(name: str, cellId: str, kind: str, typeHint: str, size: int, preview: str, deps: List<str>, dependents: List<str>, isMultiDef: bool) -> VariableInfo
+```
+
+Construct a VariableInfo inspector entry.
+
+Parameters:
+- `name`: Symbol identifier.
+- `cellId`: Defining cell ID.
+- `kind`: Symbol category ("var", "func", "class", "widget", "sql", "import").
+- `typeHint`: Static or inferred type label.
+- `size`: Preview or serialized size in bytes.
+- `preview`: Concise value or signature preview.
+- `deps`: Direct upstream cell IDs feeding this symbol's cell.
+- `dependents`: Direct downstream cell IDs referencing this cell.
+- `isMultiDef`: True when this symbol is defined in multiple cells.
 
 ### `DagPlan`
 
@@ -691,29 +1318,51 @@ Returns: Unique list of identifier tokens.
 class DagPlan
 ```
 
-Reactive DAG execution plan grouping cells into parallel topological waves.
+Reactive DAG execution plan grouping cells into parallel topological waves with cycle and multi-def diagnostics.
 
 Fields:
 - `hasCycle: bool`
+- `hasMultiDef: bool`
 - `order: List<int>`
 - `waves: List<List<int>>`
 - `deps: List<List<int>>`
 - `defs: List<List<str>>`
+- `refs: List<List<str>>`
+- `cycleNodes: List<str>`
+- `multiDefs: List<MultiDefError>`
 
 ### `DagPlan.init`
 
 ```up
-func DagPlan.init(hasCycle: bool, order: List<int>, waves: List<List<int>>, deps: List<List<int>>, defs: List<List<str>>) -> DagPlan
+func DagPlan.init(hasCycle: bool, hasMultiDef: bool, order: List<int>, waves: List<List<int>>, deps: List<List<int>>, defs: List<List<str>>, refs: List<List<str>>, cycleNodes: List<str>, multiDefs: List<MultiDefError>) -> DagPlan
 ```
 
 Initialize a DagPlan.
 
 Parameters:
 - `hasCycle`: True when a circular cell dependency was detected.
+- `hasMultiDef`: True when any global symbol is defined in more than one cell.
 - `order`: Topologically sorted cell indices.
 - `waves`: Parallel execution waves (cells in the same wave are mutually independent).
 - `deps`: Direct upstream dependency index list per cell.
 - `defs`: Defined symbols per cell.
+- `refs`: Free external symbol references per cell.
+- `cycleNodes`: Cell IDs participating in or blocked by circular dependencies.
+- `multiDefs`: List of conflicting global symbol definitions across cells.
+
+### `isImportOnlySym`
+
+```up
+func isImportOnlySym(info: CellScopeInfo, symName: str) -> bool
+```
+
+Check whether a symbol in a CellScopeInfo is purely an import binding (allowed across multiple cells).
+
+Parameters:
+- `info`: Analyzed CellScopeInfo.
+- `symName`: Symbol name to inspect.
+
+Returns: True when symName was declared via import.
 
 ### `buildNotebookDag`
 
@@ -721,12 +1370,12 @@ Parameters:
 func buildNotebookDag(nb: Notebook) -> DagPlan
 ```
 
-Build the reactive dependency graph and parallel wave plan for a Notebook.
+Build the scope-aware reactive dependency graph, multi-def diagnostics, and parallel wave plan for a Notebook.
 
 Parameters:
 - `nb`: Input Notebook.
 
-Returns: DagPlan containing topological order, parallel waves, dependencies, and cycle status.
+Returns: DagPlan containing topological order, parallel waves, dependencies, cycle nodes, and multi-def errors.
 
 ### `reactiveDownstream`
 
@@ -784,6 +1433,34 @@ Parameters:
 
 Returns: List of hex SHA-256 fingerprint strings indexed by cell position.
 
+### `inspectNotebookVariables`
+
+```up
+func inspectNotebookVariables(nb: Notebook, plan: DagPlan) -> List<VariableInfo>
+```
+
+Build VariableInfo inspector entries for all top-level symbols defined across a Notebook.
+
+Parameters:
+- `nb`: Input Notebook.
+- `plan`: Precomputed DagPlan.
+
+Returns: Ordered list of VariableInfo records for the variable inspector sidebar.
+
+### `variablesToJson`
+
+```up
+func variablesToJson(nb: Notebook, plan: DagPlan) -> str
+```
+
+Serialize notebook variable inspector entries as JSON for the WebUI sidebar and API.
+
+Parameters:
+- `nb`: Input Notebook.
+- `plan`: Precomputed DagPlan.
+
+Returns: JSON string containing variables array and multi-def count.
+
 ### `Notebook.planDag`
 
 ```up
@@ -792,7 +1469,7 @@ func Notebook.planDag() -> DagPlan
 
 Build the reactive dependency graph and parallel wave plan directly on this Notebook.
 
-Returns: DagPlan containing topological order, parallel waves, dependencies, and cycle status.
+Returns: DagPlan containing topological order, parallel waves, dependencies, and diagnostics.
 
 ### `DagPlan.toJsonFor`
 
@@ -805,7 +1482,7 @@ Serialize this DagPlan for a Notebook as JSON.
 Parameters:
 - `nb`: Input Notebook.
 
-Returns: JSON string describing waves, edges, definitions, and cycle status.
+Returns: JSON string describing waves, edges, definitions, references, cycle nodes, and multi-def conflicts.
 
 ### `dagToJson`
 
@@ -819,150 +1496,527 @@ Parameters:
 - `nb`: Input Notebook.
 - `plan`: Computed DagPlan.
 
-Returns: JSON string describing waves, edges, definitions, and cycle status.
+Returns: JSON string describing waves, edges, definitions, references, cycle nodes, and multi-def errors.
 
-<a id="kernel"></a>
-## Native up Kernel
+<a id="sql_table"></a>
+## SQL Table & Parameter Codec
 
-Cell evaluation with widget injection, session prelude accumulation, rich UPNOTE_MIME capture, and timing profiler.
+In-memory relational SqlTable, up.data JSON bridge, and reactive $var/:var SQL parameter interpolator.
 
-### `KernelEvent`
+### `SqlTable`
 
 ```up
-class KernelEvent
+class SqlTable
 ```
 
-Structured execution lifecycle event emitted by the kernel for SSE streaming and console telemetry.
+In-memory relational table used by the native upnote SQL engine.
 
 Fields:
-- `seq: int`
-- `kind: str`
+- `name: str`
+- `columns: List<str>`
+- `dtypes: List<str>`
+- `rows: List<List<str>>`
+
+### `SqlTable.init`
+
+```up
+func SqlTable.init(name: str, columns: List<str>, dtypes: List<str>, rows: List<List<str>>) -> SqlTable
+```
+
+Construct a SqlTable.
+
+Parameters:
+- `name`: Table name.
+- `columns`: Ordered column names.
+- `dtypes`: Column type tags ("int", "float", "str", or "bool").
+- `rows`: Row-major stringified cell values.
+
+### `SqlTable.colIndex`
+
+```up
+func SqlTable.colIndex(colName: str) -> int
+```
+
+Find the zero-based column index matching name (case-insensitive), or -1 if absent.
+
+Parameters:
+- `colName`: Column identifier (optionally table-qualified "tbl.col").
+
+Returns: Zero-based index or -1.
+
+### `SqlTable.toUpDataJson`
+
+```up
+func SqlTable.toUpDataJson() -> str
+```
+
+Serialize this SqlTable to canonical application/vnd.up.table+json format for rich WebUI and export rendering.
+
+Returns: JSON string matching the up.data table MIME schema.
+
+### `sqlIsNumeric`
+
+```up
+func sqlIsNumeric(s: str) -> bool
+```
+
+Check whether a trimmed string represents a valid integer or decimal number.
+
+Parameters:
+- `s`: Candidate string.
+
+Returns: True if numeric.
+
+### `sqlUnquote`
+
+```up
+func sqlUnquote(raw: str) -> str
+```
+
+Strip matching single or double quotes around a SQL literal string.
+
+Parameters:
+- `raw`: Raw SQL literal token.
+
+Returns: Unquoted value string.
+
+### `parseUpDataTable`
+
+```up
+func parseUpDataTable(name: str, rawJson: str) -> SqlTable
+```
+
+Parse an application/vnd.up.table+json payload into a SqlTable.
+
+Parameters:
+- `name`: Logical table name.
+- `rawJson`: JSON string from an upstream up.data or SQL cell output.
+
+Returns: Parsed SqlTable (empty if invalid).
+
+### `interpolateSqlVars`
+
+```up
+func interpolateSqlVars(sql: str, vars: Map<str, str>) -> str
+```
+
+Interpolate reactive $var, :var, and {{var}} bindings into a SQL query string using bound parameter map.
+
+Parameters:
+- `sql`: Raw SQL query text.
+- `vars`: Map of variable names to serialized values from upstream widgets and cells.
+
+Returns: Interpolated SQL string ready for execution.
+
+### `sqlSplitComma`
+
+```up
+func sqlSplitComma(text: str) -> List<str>
+```
+
+Split a comma-separated SQL clause while respecting single-quoted strings and nested parentheses.
+
+Parameters:
+- `text`: Clause text.
+
+Returns: Trimmed comma-separated items.
+
+### `sqlLikeMatch`
+
+```up
+func sqlLikeMatch(text: str, pat: str) -> bool
+```
+
+Evaluate a SQL LIKE pattern using % wildcards (case-insensitive).
+
+Parameters:
+- `text`: Candidate string value.
+- `pat`: SQL LIKE pattern containing optional % prefix/suffix wildcards.
+
+Returns: True when text matches pat.
+
+<a id="sql_engine"></a>
+## Native SQL Query Engine
+
+Zero-dependency reactive SQL cell executor supporting SELECT, WHERE, JOIN, GROUP BY aggregates, ORDER BY, LIMIT, and DDL/DML.
+
+### `evalSqlAtom`
+
+```up
+func evalSqlAtom(tbl: SqlTable, row: List<str>, pred: str) -> bool
+```
+
+Evaluate a single atomic WHERE comparison predicate against a row.
+
+Parameters:
+- `tbl`: Source SqlTable.
+- `row`: Row values.
+- `pred`: Atomic predicate (e.g. "latency_ms >= 20" or "region LIKE 'us%'").
+
+Returns: True if the row satisfies pred.
+
+### `evalSqlWhere`
+
+```up
+func evalSqlWhere(tbl: SqlTable, row: List<str>, whereClause: str) -> bool
+```
+
+Evaluate a compound WHERE clause supporting OR and AND precedence against a row.
+
+Parameters:
+- `tbl`: Source SqlTable.
+- `row`: Row values.
+- `whereClause`: Raw WHERE expression without the WHERE keyword.
+
+Returns: True when row matches whereClause.
+
+### `findSqlClause`
+
+```up
+func findSqlClause(upperSql: str, kw: str) -> int
+```
+
+Find the starting byte index of a top-level SQL keyword (surrounded by whitespace) inside a query, or -1 if absent.
+
+Parameters:
+- `upperSql`: Uppercased SQL statement string.
+- `kw`: Keyword including surrounding spaces (for example " WHERE ").
+
+Returns: Index or -1.
+
+### `execSqlDdlDml`
+
+```up
+func execSqlDdlDml(catalog: Map<str, SqlTable>, stmt: str) -> bool
+```
+
+Execute a CREATE TABLE or INSERT INTO DDL/DML statement against the in-memory table catalog.
+
+Parameters:
+- `catalog`: Mutable map of lowercase table names to SqlTable instances.
+- `stmt`: Single trimmed SQL statement.
+
+Returns: True if stmt was handled as DDL/DML.
+
+### `execSqlJoin`
+
+```up
+func execSqlJoin(left: SqlTable, right: SqlTable, onExpr: str, isLeft: bool) -> SqlTable
+```
+
+Perform an INNER or LEFT JOIN between two SqlTables on equality columns.
+
+Parameters:
+- `left`: Left SqlTable.
+- `right`: Right SqlTable.
+- `onExpr`: Join predicate (e.g. "a.id = b.id").
+- `isLeft`: True for LEFT JOIN, false for INNER JOIN.
+
+Returns: Combined SqlTable.
+
+### `evalSqlAggExpr`
+
+```up
+func evalSqlAggExpr(tbl: SqlTable, groupRows: List<List<str>>, expr: str) -> str
+```
+
+Evaluate an aggregate projection expression (COUNT, SUM, AVG, MIN, MAX) over a group of rows.
+
+Parameters:
+- `tbl`: Source SqlTable.
+- `groupRows`: Rows belonging to one group.
+- `expr`: Projection expression string.
+
+Returns: Computed string value.
+
+### `projectSqlRows`
+
+```up
+func projectSqlRows(tbl: SqlTable, rows: List<List<str>>, selectPart: str, groupCol: str) -> SqlTable
+```
+
+Project rows with optional GROUP BY and aggregate functions into a result SqlTable.
+
+Parameters:
+- `tbl`: Filtered source SqlTable.
+- `rows`: Filtered rows.
+- `selectPart`: Raw SELECT projection clause.
+- `groupCol`: Optional GROUP BY column name (empty when ungrouped).
+
+Returns: Projected SqlTable.
+
+### `sortSqlTable`
+
+```up
+func sortSqlTable(tbl: SqlTable, orderSpec: str) -> nil
+```
+
+Sort a SqlTable's rows in place by a column name and direction.
+
+Parameters:
+- `tbl`: Target SqlTable.
+- `orderSpec`: ORDER BY expression (e.g. "latency_ms DESC").
+
+### `execSqlSelect`
+
+```up
+func execSqlSelect(catalog: Map<str, SqlTable>, stmt: str) -> SqlTable
+```
+
+Execute a SELECT query against the in-memory table catalog and return the resulting SqlTable.
+
+Parameters:
+- `catalog`: Map of lowercase table names to SqlTable instances.
+- `stmt`: Trimmed SELECT SQL statement.
+
+Returns: Resulting SqlTable.
+
+### `extractSqlIntoTarget`
+
+```up
+func extractSqlIntoTarget(src: str) -> str
+```
+
+Extract the "-- @into <name>" target table alias from a SQL cell if present.
+
+Parameters:
+- `src`: SQL source text.
+
+Returns: Target table alias or empty string.
+
+### `collectSqlContext`
+
+```up
+func collectSqlContext(nb: Notebook, upstreamIndices: List<int>, catalog: Map<str, SqlTable>, vars: Map<str, str>) -> nil
+```
+
+Collect upstream SQL tables (from up.data table outputs) and reactive variable values for executing a SQL cell.
+
+Parameters:
+- `nb`: Parent Notebook.
+- `upstreamIndices`: Transitive upstream cell indices.
+- `catalog`: Output table catalog populated from upstream cells.
+- `vars`: Output parameter map populated from upstream widget and code cells.
+
+### `executeSqlCell`
+
+```up
+func executeSqlCell(nb: Notebook, cell: Cell, upstreamIndices: List<int>) -> List<CellOutput>
+```
+
+Execute a SQL cell against upstream tables and reactive bindings, returning rich up.data table outputs.
+
+Parameters:
+- `nb`: Parent Notebook.
+- `cell`: Target SQL Cell.
+- `upstreamIndices`: Transitive upstream cell indices.
+
+Returns: List of CellOutput entries (application/vnd.up.table+json and text/plain summary).
+
+<a id="history"></a>
+## Autosave & Snapshot History
+
+Point-in-time notebook snapshots, cell-level diff calculation, and version restore.
+
+### `NotebookSnapshot`
+
+```up
+class NotebookSnapshot
+```
+
+Immutable point-in-time snapshot of a Notebook document.
+
+Fields:
+- `id: str`
+- `label: str`
+- `timestampMs: int`
+- `cellCount: int`
+- `jsonPayload: str`
+
+### `NotebookSnapshot.init`
+
+```up
+func NotebookSnapshot.init(id: str, label: str, timestampMs: int, cellCount: int, jsonPayload: str) -> NotebookSnapshot
+```
+
+Construct a NotebookSnapshot.
+
+Parameters:
+- `id`: Unique snapshot identifier (for example "snap_1").
+- `label`: Human-readable snapshot description.
+- `timestampMs`: Capture epoch timestamp in milliseconds.
+- `cellCount`: Number of cells in the captured notebook.
+- `jsonPayload`: Serialized .upnb JSON payload.
+
+### `CellDiff`
+
+```up
+class CellDiff
+```
+
+Cell-level diff entry comparing a snapshot against the current Notebook state.
+
+Fields:
 - `cellId: str`
-- `waveIndex: int`
-- `durationUs: int`
-- `detail: str`
+- `changeType: str`
+- `kind: str`
+- `beforeLines: int`
+- `afterLines: int`
+- `beforeSource: str`
+- `afterSource: str`
+- `summary: str`
 
-### `KernelEvent.init`
+### `CellDiff.init`
 
 ```up
-func KernelEvent.init(seq: int, kind: str, cellId: str, waveIndex: int, durationUs: int, detail: str) -> KernelEvent
+func CellDiff.init(cellId: str, changeType: str, kind: str, beforeLines: int, afterLines: int, beforeSource: str, afterSource: str, summary: str) -> CellDiff
 ```
 
-Construct a KernelEvent record.
+Construct a CellDiff record.
 
 Parameters:
-- `seq`: Monotonic event sequence number.
-- `kind`: Event kind ("wave_start", "cell_start", "cell_cached", "cell_done", "cell_error", "widget_update").
-- `cellId`: Associated cell ID (empty for wave-level events).
-- `waveIndex`: Zero-based DAG wave index.
-- `durationUs`: Measured duration in microseconds.
-- `detail`: Short human-readable summary.
+- `cellId`: Cell identifier.
+- `changeType`: Diff status: "added", "removed", "modified", or "unchanged".
+- `kind`: Cell kind ("code", "sql", "markdown", or "control").
+- `beforeLines`: Line count in snapshot.
+- `afterLines`: Line count in current notebook.
+- `beforeSource`: Previous cell source text.
+- `afterSource`: Current cell source text.
+- `summary`: Concise human-readable change summary.
 
-### `KernelEvent.toJson`
-
-```up
-func KernelEvent.toJson() -> str
-```
-
-Serialize this event as a JSON object string.
-
-Returns: JSON representation of the KernelEvent.
-
-### `hexEncodeArg`
+### `countSourceLines`
 
 ```up
-func hexEncodeArg(s: str) -> str
+func countSourceLines(src: str) -> int
 ```
 
-Hex-encode a UTF-8 string into lowercase ASCII hex digits for shell-safe cross-platform widget argument transport.
+Count the number of lines in a cell source string.
 
 Parameters:
-- `s`: Raw string value.
+- `src`: Source string.
 
-Returns: Lowercase hexadecimal string containing only [0-9a-f].
+Returns: Line count (0 for empty string).
 
-### `widgetDeclLine`
+### `diffNotebooks`
 
 ```up
-func widgetDeclLine(w: WidgetSpec) -> str
+func diffNotebooks(before: Notebook, after: Notebook) -> List<CellDiff>
 ```
 
-Format a widget control binding as typed up variable declaration(s) for static export and direct injection.
+Compute a cell-level diff between an older Notebook (before) and a newer Notebook (after).
 
 Parameters:
-- `w`: WidgetSpec descriptor.
+- `before`: Baseline Notebook (for example a saved snapshot).
+- `after`: Current Notebook state.
 
-Returns: One or more lines of valid up code declaring the bound variable(s).
+Returns: Ordered list of CellDiff entries describing added, removed, modified, and unchanged cells.
 
-### `widgetParamDeclLine`
+### `cellDiffsToJson`
 
 ```up
-func widgetParamDeclLine(w: WidgetSpec) -> str
+func cellDiffsToJson(snapshotId: str, diffs: List<CellDiff>) -> str
 ```
 
-Format a widget control binding as a value-invariant parameterized declaration reading UPW:<varName>=<hex> args at runtime. Because the generated source does not embed mutable widget values, compiled native binaries can be reused across widget updates.
+Serialize a list of CellDiff entries into a JSON payload for the Studio diff drawer and API.
 
 Parameters:
-- `w`: WidgetSpec descriptor.
+- `snapshotId`: Reference snapshot identifier.
+- `diffs`: Computed list of CellDiff entries.
 
-Returns: One or more lines of valid up code binding the widget variable(s) from runtime args.
+Returns: JSON string with counts and per-cell diff details.
 
-### `resolveBinCacheDir`
-
-```up
-func resolveBinCacheDir() -> str
-```
-
-Resolve the directory used for persistent content-addressed native cell binary caching.
-
-Returns: Path to the binary cache directory.
-
-### `binCacheKey`
+### `SnapshotHistory`
 
 ```up
-func binCacheKey(upBin: str, src: str) -> str
+class SnapshotHistory
 ```
 
-Compute a content-addressed SHA-256 cache key for a compiled parameterized cell binary.
+Bounded in-memory snapshot manager tracking version history, cell-level diffs, and point-in-time restores.
+
+Fields:
+- `snapshots: List<NotebookSnapshot>`
+- `nextSeq: int`
+- `maxEntries: int`
+
+### `SnapshotHistory.init`
+
+```up
+func SnapshotHistory.init(maxEntries: int) -> SnapshotHistory
+```
+
+Construct an empty SnapshotHistory store.
 
 Parameters:
-- `upBin`: Compiler path or identifier.
-- `src`: Complete generated .up source code for the cell.
+- `maxEntries`: Maximum number of snapshots to retain (defaults to 50 when <= 0).
 
-Returns: 32-character hex cache key.
-
-### `binCacheStatsJson`
+### `SnapshotHistory.capture`
 
 ```up
-func binCacheStatsJson() -> str
+func SnapshotHistory.capture(nb: Notebook, label: str) -> NotebookSnapshot
 ```
 
-Return JSON statistics about the native cell binary cache (directory, entry count, and total bytes).
-
-Returns: JSON object string describing current cache occupancy.
-
-### `clearBinCache`
-
-```up
-func clearBinCache() -> int
-```
-
-Remove all cached native cell binaries from the binary cache directory.
-
-Returns: Number of cached binary files removed.
-
-### `parseRichOutputs`
-
-```up
-func parseRichOutputs(rawOut: str) -> List<CellOutput>
-```
-
-Parse raw stdout lines from a cell execution into rich MIME CellOutput entries, stripping hidden UPNOTE_PROF markers.
+Capture and store a new NotebookSnapshot from the given Notebook.
 
 Parameters:
-- `rawOut`: Combined stdout text captured from cell execution.
+- `nb`: Notebook to snapshot.
+- `label`: Optional human-readable label (for example "autosave" or "before refactor").
 
-Returns: List of parsed CellOutput entries.
+Returns: Newly created NotebookSnapshot.
+
+### `SnapshotHistory.findIndex`
+
+```up
+func SnapshotHistory.findIndex(id: str) -> int
+```
+
+Find the index of a stored snapshot by ID, or -1 if absent.
+
+Parameters:
+- `id`: Snapshot identifier.
+
+Returns: Zero-based index or -1.
+
+### `SnapshotHistory.diffAgainst`
+
+```up
+func SnapshotHistory.diffAgainst(snapshotId: str, current: Notebook) -> List<CellDiff>
+```
+
+Compute a cell-level diff between a stored snapshot and the current Notebook.
+
+Parameters:
+- `snapshotId`: Stored snapshot ID.
+- `current`: Current live Notebook.
+
+Returns: List of CellDiff records.
+
+### `SnapshotHistory.restore`
+
+```up
+func SnapshotHistory.restore(snapshotId: str) -> Notebook
+```
+
+Restore a Notebook instance from a stored snapshot ID.
+
+Parameters:
+- `snapshotId`: Stored snapshot ID.
+
+Returns: Restored Notebook document.
+
+### `SnapshotHistory.toListJson`
+
+```up
+func SnapshotHistory.toListJson() -> str
+```
+
+Serialize the snapshot list metadata as JSON for the WebUI history panel.
+
+Returns: JSON string containing count and snapshots array (newest first).
+
+<a id="kernel_cache"></a>
+## Kernel Binary Cache & Codegen
+
+Content-addressed native cell binary cache, parameterized widget codegen, and stdout/telemetry parsers.
 
 ### `CellProfMarker`
 
@@ -994,10 +2048,106 @@ Parameters:
 - `peakRssBytes`: Resident set size in bytes at end of cell execution.
 - `allocCount`: Runtime heap allocation delta during execution.
 
-### `parseProfMarker`
+### `kcHexEncodeArg`
 
 ```up
-func parseProfMarker(rawOut: str) -> CellProfMarker
+func kcHexEncodeArg(s: str) -> str
+```
+
+Hex-encode a UTF-8 string into lowercase ASCII hex digits for shell-safe cross-platform widget argument transport.
+
+Parameters:
+- `s`: Raw string value.
+
+Returns: Lowercase hexadecimal string containing only [0-9a-f].
+
+### `kcWidgetDeclLine`
+
+```up
+func kcWidgetDeclLine(w: WidgetSpec) -> str
+```
+
+Format a widget control binding as typed up variable declaration(s) for static export and direct injection.
+
+Parameters:
+- `w`: WidgetSpec descriptor.
+
+Returns: One or more lines of valid up code declaring the bound variable(s).
+
+### `kcWidgetParamDeclLine`
+
+```up
+func kcWidgetParamDeclLine(w: WidgetSpec) -> str
+```
+
+Format a widget control binding as a value-invariant parameterized declaration reading UPW:<varName>=<hex> args at runtime.
+
+Parameters:
+- `w`: WidgetSpec descriptor.
+
+Returns: One or more lines of valid up code binding the widget variable(s) from runtime args.
+
+### `kcResolveBinCacheDir`
+
+```up
+func kcResolveBinCacheDir() -> str
+```
+
+Resolve the directory used for persistent content-addressed native cell binary caching.
+
+Returns: Path to the binary cache directory.
+
+### `kcBinCacheKey`
+
+```up
+func kcBinCacheKey(upBin: str, src: str) -> str
+```
+
+Compute a content-addressed SHA-256 cache key for a compiled parameterized cell binary.
+
+Parameters:
+- `upBin`: Compiler path or identifier.
+- `src`: Complete generated .up source code for the cell.
+
+Returns: 32-character hex cache key.
+
+### `kcBinCacheStatsJson`
+
+```up
+func kcBinCacheStatsJson() -> str
+```
+
+Return JSON statistics about the native cell binary cache (directory, entry count, and total bytes).
+
+Returns: JSON object string describing current cache occupancy.
+
+### `kcClearBinCache`
+
+```up
+func kcClearBinCache() -> int
+```
+
+Remove all cached native cell binaries from the binary cache directory.
+
+Returns: Number of cached binary files removed.
+
+### `kcParseRichOutputs`
+
+```up
+func kcParseRichOutputs(rawOut: str) -> List<CellOutput>
+```
+
+Parse raw stdout lines from a cell execution into rich MIME CellOutput entries, stripping hidden UPNOTE_PROF markers.
+
+Parameters:
+- `rawOut`: Combined stdout text captured from cell execution.
+
+Returns: List of parsed CellOutput entries.
+
+### `kcParseProfMarker`
+
+```up
+func kcParseProfMarker(rawOut: str) -> CellProfMarker
 ```
 
 Extract the UPNOTE_PROF telemetry marker from raw cell stdout.
@@ -1006,6 +2156,128 @@ Parameters:
 - `rawOut`: Raw captured output string.
 
 Returns: Parsed CellProfMarker record.
+
+### `kcResolveUpCompiler`
+
+```up
+func kcResolveUpCompiler() -> str
+```
+
+Resolve the up compiler executable path for notebook cell evaluation.
+
+Returns: Path or command name for up.
+
+### `widgetArgRuntimeSnippet`
+
+```up
+func widgetArgRuntimeSnippet() -> str
+```
+
+Return the embedded runtime widget-arg decoder helper snippet injected into parameterized cell sources.
+
+Returns: Up source code snippet defining __upnote_widget_arg.
+
+### `cpuProfRuntimeSnippet`
+
+```up
+func cpuProfRuntimeSnippet() -> str
+```
+
+Return the embedded CPU microsecond telemetry helper snippet injected into instrumented cell sources.
+
+Returns: Up source code snippet defining __upnote_cpu_us.
+
+### `kcBuildCellSource`
+
+```up
+func kcBuildCellSource(preludeImports: List<str>, preludeTopDecls: List<str>, preludeBody: List<str>, cell: Cell) -> str
+```
+
+Build the complete instrumented .up source file for a single code cell and its exact upstream prelude.
+
+Parameters:
+- `preludeImports`: Import lines collected from transitive upstream cells.
+- `preludeTopDecls`: Top-level func/class/struct/enum/const declarations from upstream cells.
+- `preludeBody`: Variable and widget statements from upstream cells.
+- `cell`: Target Cell to evaluate.
+
+Returns: Complete compilable .up source string with UPNOTE_PROF instrumentation and widget arg decoding.
+
+### `kcCollectUpstreamPreludeMode`
+
+```up
+func kcCollectUpstreamPreludeMode(cell: Cell, imports: List<str>, topDecls: List<str>, body: List<str>, parameterized: bool) -> nil
+```
+
+Collect imports, top-level declarations, and non-print body lines from an upstream cell with optional widget parameterization.
+
+Parameters:
+- `cell`: Upstream Cell instance.
+- `imports`: Accumulator for import statements.
+- `topDecls`: Accumulator for top-level func/class/struct/enum definitions.
+- `body`: Accumulator for variable and widget binding statements.
+- `parameterized`: When true, emit value-invariant widget declarations reading runtime UPW args.
+
+### `kcBuildWidgetArgString`
+
+```up
+func kcBuildWidgetArgString(nb: Notebook, ups: List<int>) -> str
+```
+
+Build the shell-safe runtime widget argument string for all control cells in an upstream dependency list.
+
+Parameters:
+- `nb`: Notebook containing the cells.
+- `ups`: Transitive upstream cell indices.
+
+Returns: Leading-space argument string of " UPW:<var>=<hex>" pairs (empty when no upstream widgets).
+
+<a id="kernel"></a>
+## Native up Kernel
+
+UpFlow parallel wave execution, SQL cell evaluation, Auto/Lazy reactive modes, timeout enforcement, and cooperative cancellation.
+
+### `KernelEvent`
+
+```up
+class KernelEvent
+```
+
+Structured real-time execution lifecycle event emitted by the parallel reactive kernel.
+
+Fields:
+- `seq: int`
+- `kind: str`
+- `cellId: str`
+- `waveIndex: int`
+- `durationUs: int`
+- `detail: str`
+
+### `KernelEvent.init`
+
+```up
+func KernelEvent.init(seq: int, kind: str, cellId: str, waveIndex: int, durationUs: int, detail: str) -> KernelEvent
+```
+
+Construct a KernelEvent record.
+
+Parameters:
+- `seq`: Monotonic event sequence number.
+- `kind`: Event kind ("wave_start", "cell_start", "cell_cached", "cell_done", "cell_error", "cell_cancelled", "widget_update").
+- `cellId`: Associated cell ID (empty for wave-level events).
+- `waveIndex`: Zero-based DAG wave index.
+- `durationUs`: Measured duration in microseconds.
+- `detail`: Short human-readable summary.
+
+### `KernelEvent.toJson`
+
+```up
+func KernelEvent.toJson() -> str
+```
+
+Serialize this event as a JSON object string.
+
+Returns: JSON representation of the KernelEvent.
 
 ### `RunSummary`
 
@@ -1035,7 +2307,7 @@ func RunSummary.init(cellsExecuted: int, cellsCached: int, cellsFailed: int, tot
 Construct a RunSummary record.
 
 Parameters:
-- `cellsExecuted`: Count of code/control cells freshly evaluated.
+- `cellsExecuted`: Count of code/sql/control cells freshly evaluated.
 - `cellsCached`: Count of cells satisfied from content-hash cache.
 - `cellsFailed`: Count of cells that returned an error.
 - `totalDurationMs`: Total wall-clock runtime in milliseconds.
@@ -1045,31 +2317,101 @@ Parameters:
 - `peakRssBytes`: Maximum resident set size observed across executed cells.
 - `events`: Structured execution lifecycle events.
 
-### `resolveUpCompiler`
+### `hexEncodeArg`
 
 ```up
-func resolveUpCompiler() -> str
+func hexEncodeArg(s: str) -> str
 ```
 
-Resolve the up compiler executable path for notebook cell evaluation.
-
-Returns: Path or command name for up.
-
-### `buildCellSource`
-
-```up
-func buildCellSource(preludeImports: List<str>, preludeTopDecls: List<str>, preludeBody: List<str>, cell: Cell) -> str
-```
-
-Build the complete instrumented .up source file for a single code cell and its exact upstream prelude.
+Hex-encode a UTF-8 string into lowercase ASCII hex digits (compatibility wrapper).
 
 Parameters:
-- `preludeImports`: Import lines collected from transitive upstream cells.
-- `preludeTopDecls`: Top-level func/class/struct/enum/const declarations from upstream cells.
-- `preludeBody`: Variable and widget statements from upstream cells.
-- `cell`: Target Cell to evaluate.
+- `s`: Raw string value.
 
-Returns: Complete compilable .up source string with lightweight UPNOTE_PROF instrumentation and runtime widget arg decoding.
+Returns: Lowercase hexadecimal string.
+
+### `widgetDeclLine`
+
+```up
+func widgetDeclLine(w: WidgetSpec) -> str
+```
+
+Format a widget binding as typed up variable declarations (compatibility wrapper).
+
+Parameters:
+- `w`: WidgetSpec descriptor.
+
+Returns: Valid up declaration lines.
+
+### `widgetParamDeclLine`
+
+```up
+func widgetParamDeclLine(w: WidgetSpec) -> str
+```
+
+Format a parameterized widget declaration reading runtime UPW args (compatibility wrapper).
+
+Parameters:
+- `w`: WidgetSpec descriptor.
+
+Returns: Parameterized up declaration lines.
+
+### `resolveBinCacheDir`
+
+```up
+func resolveBinCacheDir() -> str
+```
+
+Resolve the native binary cache directory path (compatibility wrapper).
+
+Returns: Cache directory path.
+
+### `binCacheKey`
+
+```up
+func binCacheKey(upBin: str, src: str) -> str
+```
+
+Compute the 32-char SHA-256 cache key for a compiled cell binary (compatibility wrapper).
+
+Parameters:
+- `upBin`: Compiler path.
+- `src`: Complete generated .up source code.
+
+Returns: Cache key string.
+
+### `binCacheStatsJson`
+
+```up
+func binCacheStatsJson() -> str
+```
+
+Return JSON statistics about the native cell binary cache (compatibility wrapper).
+
+Returns: JSON occupancy summary.
+
+### `clearBinCache`
+
+```up
+func clearBinCache() -> int
+```
+
+Remove all cached native cell binaries (compatibility wrapper).
+
+Returns: Number of removed files.
+
+### `parseRichOutputs`
+
+```up
+func parseRichOutputs(rawOut: str) -> List<CellOutput>
+```
+
+Parse raw cell stdout into rich MIME CellOutput entries (compatibility wrapper).
+
+Parameters:
+- `rawOut`: Combined stdout text.
+
+Returns: Parsed CellOutput list.
 
 ### `requestKernelInterrupt`
 
@@ -1121,8 +2463,8 @@ Parameters:
 - `srcPath`: Temporary .up source path (empty when binary is already cached).
 - `binPath`: Target or cached compiled executable path.
 - `outPath`: Temporary combined stdout/stderr capture path.
-- `argStr`: Optional space-prefixed CLI arguments (e.g. UPW_var=hex pairs).
-- `useBinCache`: When true, reuse existing binPath or atomically publish newly built binary to binPath.
+- `argStr`: Optional space-prefixed CLI arguments.
+- `useBinCache`: When true, reuse existing binPath or atomically publish newly built binary.
 - `timeoutMs`: Maximum runtime in milliseconds for the compiled cell (0 disables timeout).
 
 Returns: Compact telemetry string "rc|compileUs|execWallUs|totalWallUs|binHit".
@@ -1133,17 +2475,17 @@ Returns: Compact telemetry string "rc|compileUs|execWallUs|totalWallUs|binHit".
 func kernelExecWorkerCached(upBin: str, srcPath: str, binPath: str, outPath: str, argStr: str, useBinCache: bool) -> str
 ```
 
-Sendable worker function with optional compiled binary caching and runtime widget arguments.
+Sendable worker function with optional compiled binary caching (compatibility wrapper).
 
 Parameters:
 - `upBin`: Path to up compiler executable.
-- `srcPath`: Temporary .up source path (empty when binary is already cached).
+- `srcPath`: Temporary .up source path.
 - `binPath`: Target or cached compiled executable path.
-- `outPath`: Temporary combined stdout/stderr capture path.
-- `argStr`: Optional space-prefixed CLI arguments (e.g. UPW_var=hex pairs).
-- `useBinCache`: When true, reuse existing binPath or atomically publish newly built binary to binPath.
+- `outPath`: Temporary stdout/stderr capture path.
+- `argStr`: Optional space-prefixed CLI arguments.
+- `useBinCache`: Enable binary cache reuse.
 
-Returns: Compact telemetry string "rc|compileUs|execWallUs|totalWallUs|binHit".
+Returns: Telemetry string.
 
 ### `kernelExecWorker`
 
@@ -1151,15 +2493,15 @@ Returns: Compact telemetry string "rc|compileUs|execWallUs|totalWallUs|binHit".
 func kernelExecWorker(upBin: str, srcPath: str, binPath: str, outPath: str) -> str
 ```
 
-Sendable worker function executed concurrently on UpFlow threads to compile and run one isolated cell. Returns a compact pipe-delimited telemetry header "rc|compileUs|execWallUs|totalWallUs".
+Sendable worker function executed on UpFlow threads (compatibility wrapper).
 
 Parameters:
 - `upBin`: Path to up compiler executable.
 - `srcPath`: Temporary .up source path.
 - `binPath`: Temporary compiled executable path.
-- `outPath`: Temporary combined stdout/stderr capture path.
+- `outPath`: Temporary stdout/stderr capture path.
 
-Returns: Compact telemetry string "rc|compileUs|execWallUs|totalWallUs".
+Returns: Telemetry string.
 
 ### `applyWorkerResult`
 
@@ -1171,56 +2513,13 @@ Apply worker execution results and parsed UPNOTE_PROF telemetry onto a target Ce
 
 Parameters:
 - `cell`: Target Cell to update in place.
-- `workerRes`: Pipe-delimited result string from kernelExecWorker or kernelExecWorkerCached.
+- `workerRes`: Pipe-delimited result string from kernelExecWorkerTimeout.
 - `outPath`: Path to temporary captured stdout/stderr file.
 - `runNum`: Monotonic execution counter.
 - `waveIdx`: Zero-based DAG wave index.
 - `fingerprint`: Computed SHA-256 content fingerprint.
 
 Returns: True on success, false on compilation or runtime error.
-
-### `collectUpstreamPreludeMode`
-
-```up
-func collectUpstreamPreludeMode(cell: Cell, imports: List<str>, topDecls: List<str>, body: List<str>, parameterized: bool) -> nil
-```
-
-Collect imports, top-level declarations, and non-print body lines from an upstream cell with optional widget parameterization.
-
-Parameters:
-- `cell`: Upstream Cell instance.
-- `imports`: Accumulator for import statements.
-- `topDecls`: Accumulator for top-level func/class/struct/enum definitions.
-- `body`: Accumulator for variable and widget binding statements.
-- `parameterized`: When true, emit value-invariant widget declarations reading runtime UPW args.
-
-### `collectUpstreamPrelude`
-
-```up
-func collectUpstreamPrelude(cell: Cell, imports: List<str>, topDecls: List<str>, body: List<str>) -> nil
-```
-
-Collect imports, top-level declarations, and non-print body lines from a cell for downstream preludes.
-
-Parameters:
-- `cell`: Upstream Cell instance.
-- `imports`: Accumulator for import statements.
-- `topDecls`: Accumulator for top-level func/class/struct/enum definitions.
-- `body`: Accumulator for variable and widget binding statements.
-
-### `buildWidgetArgString`
-
-```up
-func buildWidgetArgString(nb: Notebook, ups: List<int>) -> str
-```
-
-Build the shell-safe runtime widget argument string for all control cells in an upstream dependency list.
-
-Parameters:
-- `nb`: Notebook containing the cells.
-- `ups`: Transitive upstream cell indices.
-
-Returns: Leading-space argument string of " UPW:<var>=<hex>" pairs (empty when no upstream widgets).
 
 ### `executeCodeCell`
 
@@ -1238,22 +2537,81 @@ Parameters:
 
 Returns: True on success, false on compilation/runtime error.
 
+### `executeSqlWaveCell`
+
+```up
+func executeSqlWaveCell(nb: Notebook, plan: DagPlan, idx: int, wi: int, fp: str, events: List<KernelEvent>) -> bool
+```
+
+Execute a SQL cell in-process against upstream table outputs and widget values, updating cell telemetry.
+
+Parameters:
+- `nb`: Parent Notebook.
+- `plan`: Precomputed DagPlan.
+- `idx`: Cell index in nb.
+- `wi`: Current wave index.
+- `fp`: Content fingerprint string.
+- `events`: Mutable kernel event stream.
+
+Returns: True on SQL execution success, false on query error.
+
+### `cancelWaveCells`
+
+```up
+func cancelWaveCells(nb: Notebook, wave: List<int>, wi: int, events: List<KernelEvent>) -> int
+```
+
+Mark all executable cells in a wave as cancelled when cooperative interruption is active.
+
+Parameters:
+- `nb`: Parent Notebook.
+- `wave`: List of cell indices in the cancelled wave.
+- `wi`: Current wave index.
+- `events`: Mutable kernel event stream.
+
+Returns: Number of cancelled executable cells.
+
+### `runWaveCodeBatch`
+
+```up
+func runWaveCodeBatch(nb: Notebook, batchIndices: List<int>, batchSrcPaths: List<str>, batchBinPaths: List<str>, batchOutPaths: List<str>, batchArgStrs: List<str>, batchRunNums: List<int>, fps: List<str>, wi: int, upBin: str, useBinCache: bool, timeoutMs: int, events: List<KernelEvent>) -> int
+```
+
+Execute a prepared batch of independent code cells sequentially (when 1) or concurrently via UpFlow (when > 1).
+
+Parameters:
+- `nb`: Parent Notebook.
+- `batchIndices`: Cell indices in this batch.
+- `batchSrcPaths`: Temp .up source paths.
+- `batchBinPaths`: Target or cached binary paths.
+- `batchOutPaths`: Captured stdout/stderr paths.
+- `batchArgStrs`: Runtime UPW widget argument strings.
+- `batchRunNums`: Assigned monotonic execution counts.
+- `fps`: Cell fingerprint list.
+- `wi`: Current wave index.
+- `upBin`: Compiler executable path.
+- `useBinCache`: Enable binary cache reuse.
+- `timeoutMs`: Per-cell timeout in milliseconds.
+- `events`: Mutable kernel event stream.
+
+Returns: Number of failed cells in this batch.
+
 ### `runNotebookWavesOptions`
 
 ```up
 func runNotebookWavesOptions(nb: Notebook, plan: DagPlan, targetWaves: List<List<int>>, forceResult: bool, useBinCache: bool, timeoutMs: int, cancelFile: str) -> RunSummary
 ```
 
-Execute specified parallel DAG waves of a Notebook with explicit control over result caching and native binary caching.
+Execute specified parallel DAG waves of a Notebook with caching, SQL cells, timeout, and cooperative cancellation.
 
 Parameters:
 - `nb`: Notebook to execute in place.
 - `plan`: Precomputed DagPlan for nb.
 - `targetWaves`: Ordered list of parallel waves (cell index lists) to run.
-- `forceResult`: When true, bypass per-cell result content-hash cache and evaluate every targeted cell.
-- `useBinCache`: When true, compile parameterized native binaries and reuse cached binaries across widget/reactive runs.
-- `timeoutMs`: Per-cell runtime timeout in milliseconds (0 disables timeout).
-- `cancelFile`: Optional path to a cooperative interrupt marker file checked before each wave.
+- `forceResult`: Bypass per-cell result content-hash cache when true.
+- `useBinCache`: Reuse parameterized native binaries across reactive runs when true.
+- `timeoutMs`: Maximum runtime in milliseconds per cell (0 disables timeout).
+- `cancelFile`: Optional path to a cooperative interrupt flag file.
 
 Returns: RunSummary telemetry including parallel speedup, peak RSS, and stream events.
 
@@ -1263,16 +2621,16 @@ Returns: RunSummary telemetry including parallel speedup, peak RSS, and stream e
 func runNotebookWavesCached(nb: Notebook, plan: DagPlan, targetWaves: List<List<int>>, forceResult: bool, useBinCache: bool) -> RunSummary
 ```
 
-Execute specified parallel DAG waves of a Notebook with configurable result and native binary caching.
+Execute specified parallel DAG waves with configurable result and native binary caching.
 
 Parameters:
 - `nb`: Notebook to execute in place.
 - `plan`: Precomputed DagPlan for nb.
-- `targetWaves`: Ordered list of parallel waves (cell index lists) to run.
-- `forceResult`: When true, bypass per-cell result content-hash cache and evaluate every targeted cell.
-- `useBinCache`: When true, compile parameterized native binaries and reuse cached binaries across widget/reactive runs.
+- `targetWaves`: Ordered list of parallel waves to run.
+- `forceResult`: Bypass result cache when true.
+- `useBinCache`: Reuse compiled native binaries when true.
 
-Returns: RunSummary telemetry including parallel speedup, peak RSS, and stream events.
+Returns: RunSummary telemetry record.
 
 ### `runNotebookWithOptions`
 
@@ -1280,12 +2638,12 @@ Returns: RunSummary telemetry including parallel speedup, peak RSS, and stream e
 func runNotebookWithOptions(nb: Notebook, timeoutMs: int, cancelFile: str) -> RunSummary
 ```
 
-Execute all cells in a Notebook in parallel reactive DAG waves with optional per-cell timeout and cooperative cancellation.
+Execute all cells in a Notebook with optional per-cell timeout and cooperative cancellation.
 
 Parameters:
 - `nb`: Notebook to execute in place.
 - `timeoutMs`: Maximum runtime in milliseconds per cell (0 disables timeout).
-- `cancelFile`: Optional path to a cooperative interrupt flag file.
+- `cancelFile`: Optional path to cooperative interrupt flag file.
 
 Returns: RunSummary telemetry record.
 
@@ -1295,15 +2653,15 @@ Returns: RunSummary telemetry record.
 func runNotebookWaves(nb: Notebook, plan: DagPlan, targetWaves: List<List<int>>, force: bool) -> RunSummary
 ```
 
-Execute specified parallel DAG waves of a Notebook with UpFlow concurrency and content-hash caching.
+Execute specified parallel DAG waves (compatibility wrapper).
 
 Parameters:
 - `nb`: Notebook to execute in place.
-- `plan`: Precomputed DagPlan for nb.
-- `targetWaves`: Ordered list of parallel waves (cell index lists) to run.
-- `force`: When true, bypass both content-hash result cache and compiled native binary cache.
+- `plan`: Precomputed DagPlan.
+- `targetWaves`: Waves to run.
+- `force`: Bypass caches when true.
 
-Returns: RunSummary telemetry including parallel speedup, peak RSS, and stream events.
+Returns: RunSummary telemetry record.
 
 ### `runNotebook`
 
@@ -1311,7 +2669,7 @@ Returns: RunSummary telemetry including parallel speedup, peak RSS, and stream e
 func runNotebook(nb: Notebook) -> RunSummary
 ```
 
-Execute all cells in a Notebook in parallel reactive DAG waves, reusing cached outputs and compiled native binaries.
+Execute all cells in a Notebook in parallel reactive DAG waves, reusing cached outputs and native binaries.
 
 Parameters:
 - `nb`: Notebook to execute in place.
@@ -1324,12 +2682,26 @@ Returns: RunSummary telemetry record.
 func runNotebookFresh(nb: Notebook) -> RunSummary
 ```
 
-Force fresh compilation and execution of all cells in a Notebook, bypassing both result cache and native binary cache.
+Force fresh compilation and execution of all cells in a Notebook, bypassing all caches.
 
 Parameters:
 - `nb`: Notebook to execute in place.
 
 Returns: RunSummary telemetry record.
+
+### `markDownstreamStale`
+
+```up
+func markDownstreamStale(nb: Notebook, startIdx: int) -> List<int>
+```
+
+Mark a modified cell and all its reactive downstream cells stale without executing them (used in Lazy mode).
+
+Parameters:
+- `nb`: Notebook to update in place.
+- `startIdx`: Index of the modified cell or widget.
+
+Returns: List of marked stale cell indices.
 
 ### `runReactiveFromCell`
 
@@ -1337,7 +2709,7 @@ Returns: RunSummary telemetry record.
 func runReactiveFromCell(nb: Notebook, cellId: str) -> RunSummary
 ```
 
-Execute only a modified cell and its affected reactive downstream cells in parallel DAG waves, reusing parameterized native binaries.
+Execute only a modified cell and its affected reactive downstream cells in parallel DAG waves.
 
 Parameters:
 - `nb`: Notebook to update in place.
@@ -1351,14 +2723,14 @@ Returns: RunSummary telemetry record covering the incremental reactive re-run.
 func runReactiveWidget(nb: Notebook, varName: str, newValue: str) -> RunSummary
 ```
 
-Update a reactive widget value and incrementally re-execute only its dependent downstream cells.
+Update a reactive widget value; in "auto" mode re-execute only dependent downstream cells, in "lazy" mode mark downstream stale.
 
 Parameters:
 - `nb`: Notebook to update in place.
 - `varName`: Bound widget variable name.
 - `newValue`: New serialized widget value.
 
-Returns: RunSummary telemetry record for the incremental reactive run.
+Returns: RunSummary telemetry record.
 
 ### `runReactiveWidgets`
 
@@ -1366,7 +2738,7 @@ Returns: RunSummary telemetry record for the incremental reactive run.
 func runReactiveWidgets(nb: Notebook, varNames: List<str>, newValues: List<str>) -> RunSummary
 ```
 
-Atomically apply multiple widget updates and execute the union of all affected reactive downstream cells in a single DAG pass.
+Atomically apply multiple widget updates and execute (or mark stale in lazy mode) the union of affected downstream cells.
 
 Parameters:
 - `nb`: Notebook to update in place.
@@ -1804,13 +3176,23 @@ Export this Notebook to a standalone Light/Dark HTML report with UpLight syntax 
 
 Returns: Complete HTML document string.
 
+### `Notebook.toAppHtml`
+
+```up
+func Notebook.toAppHtml() -> str
+```
+
+Export this Notebook as a standalone App Mode dashboard hiding code cells and presenting widgets and outputs.
+
+Returns: Complete App Mode HTML document string.
+
 ### `Notebook.toMarkdown`
 
 ```up
 func Notebook.toMarkdown() -> str
 ```
 
-Export this Notebook to GitHub-Flavored Markdown.
+Export this Notebook to GitHub-Flavored Markdown including rendered tables and outputs.
 
 Returns: Markdown document string.
 
@@ -1820,22 +3202,72 @@ Returns: Markdown document string.
 func Notebook.toUpScript() -> str
 ```
 
-Export this Notebook to a standalone runnable .up script.
+Export this Notebook to a topologically sorted standalone runnable .up script.
 
 Returns: Runnable .up source string.
 
-### `exportHtml`
+### `renderExportMathHtml`
 
 ```up
-func exportHtml(nb: Notebook) -> str
+func renderExportMathHtml(rawExpr: str, displayMode: bool) -> str
 ```
 
-Export a Notebook to a clean standalone Light/Dark HTML report with UpLight syntax highlighting and rich ecosystem visualizers.
+Convert a lightweight LaTeX math expression into readable KaTeX-styled HTML without external runtime scripts.
 
 Parameters:
-- `nb`: Notebook to export.
+- `rawExpr`: Raw LaTeX expression text.
+- `displayMode`: True for block display math ($$...$$), false for inline ($...$).
 
-Returns: Complete HTML document string.
+Returns: Safe HTML markup representing the math formula.
+
+### `renderExportMermaidSvg`
+
+```up
+func renderExportMermaidSvg(src: str) -> str
+```
+
+Render a Mermaid flowchart code block into a clean monochrome inline SVG diagram for static HTML exports.
+
+Parameters:
+- `src`: Raw Mermaid definition (for example "graph LR\n  A[Input] --> B[Model]").
+
+Returns: Self-contained monochrome SVG markup.
+
+### `renderExportInlineMd`
+
+```up
+func renderExportInlineMd(raw: str) -> str
+```
+
+Render inline Markdown formatting (inline math $...$, code ticks, and bold) with strict HTML escaping.
+
+Parameters:
+- `raw`: Raw Markdown paragraph line.
+
+Returns: Safe inline HTML string.
+
+### `renderExportMarkdownHtml`
+
+```up
+func renderExportMarkdownHtml(src: str) -> str
+```
+
+Render a Markdown cell into sanitized HTML supporting headings, lists, block math $$...$$, Mermaid SVG, and fenced code blocks.
+
+Parameters:
+- `src`: Raw Markdown source text.
+
+Returns: Rendered HTML markup.
+
+### `exportBaseStylesCss`
+
+```up
+func exportBaseStylesCss() -> str
+```
+
+Return the shared monochrome CSS stylesheet embedded into standalone HTML and App Mode exports.
+
+Returns: CSS text string.
 
 <a id="webui_assets"></a>
 ## Live Webview Assets (uptrans)
@@ -1978,6 +3410,19 @@ Parameters:
 
 Returns: Lowercase hex SHA-256 digest.
 
+### `csrfTokenForSession`
+
+```up
+func csrfTokenForSession(sessionToken: str) -> str
+```
+
+Derive a deterministic CSRF token bound to a session token.
+
+Parameters:
+- `sessionToken`: Active session cookie token.
+
+Returns: Hex SHA-256 CSRF token.
+
 ### `constantTimeEqual`
 
 ```up
@@ -2006,18 +3451,60 @@ Parameters:
 
 Returns: Owned suffix string.
 
+### `extractHeaderValue`
+
+```up
+func extractHeaderValue(rawHeaders: str, headerName: str) -> str
+```
+
+Extract the trimmed value of a named HTTP header (case-insensitive) from a raw header block.
+
+Parameters:
+- `rawHeaders`: Raw HTTP header block above the blank line.
+- `headerName`: Lowercase header name without trailing colon (for example "origin" or "x-upnote-csrf").
+
+Returns: Header value or empty string when absent.
+
+### `extractSessionCookie`
+
+```up
+func extractSessionCookie(rawHeaders: str) -> str
+```
+
+Extract the upnote_session cookie token from raw HTTP headers, or empty string if absent.
+
+Parameters:
+- `rawHeaders`: Raw HTTP header block.
+
+Returns: Session cookie value or empty string.
+
 ### `extractAuthToken`
 
 ```up
 func extractAuthToken(rawHeaders: str) -> str
 ```
 
-Extract an authentication token from HTTP headers (Authorization Bearer or upnote_session Cookie).
+Extract an authentication token from HTTP headers (Authorization Bearer, X-UpNote-Token, or upnote_session Cookie).
 
 Parameters:
 - `rawHeaders`: Raw HTTP header block above the blank line.
 
 Returns: Extracted token string or empty string when absent.
+
+### `isCsrfSafeRequest`
+
+```up
+func isCsrfSafeRequest(auth: AuthConfig, method: str, rawHeaders: str) -> bool
+```
+
+Verify Origin and CSRF token requirements for mutating HTTP requests.
+
+Parameters:
+- `auth`: Active AuthConfig.
+- `method`: HTTP method string (e.g. "GET", "POST").
+- `rawHeaders`: Raw HTTP header block.
+
+Returns: True when the request passes Origin and CSRF verification.
 
 <a id="files"></a>
 ## Workspace File Explorer
@@ -2361,6 +3848,20 @@ Parameters:
 
 Returns: Asset UTF-8 text content.
 
+### `scaffoldExtensionJsTemplate`
+
+```up
+func scaffoldExtensionJsTemplate(extId: str, title: str) -> str
+```
+
+Build the starter index.js source template for a scaffolded third-party upnote Studio extension.
+
+Parameters:
+- `extId`: Extension identifier.
+- `title`: Human-readable extension title.
+
+Returns: JavaScript source text for index.js.
+
 ### `scaffoldExtension`
 
 ```up
@@ -2463,7 +3964,22 @@ Render this custom widget definition into HTML for a concrete WidgetSpec instanc
 Parameters:
 - `spec`: Live WidgetSpec binding.
 
-Returns: Rendered HTML fragment.
+Returns: Rendered HTML fragment with escaped placeholder values.
+
+### `renderBuiltinWidgetControl`
+
+```up
+func renderBuiltinWidgetControl(spec: WidgetSpec, safeVar: str, safeVal: str) -> str
+```
+
+Render the interactive inner control HTML for a built-in WidgetSpec.
+
+Parameters:
+- `spec`: Live WidgetSpec binding.
+- `safeVar`: HTML-escaped variable name.
+- `safeVal`: HTML-escaped current value.
+
+Returns: HTML control fragment.
 
 ### `WidgetRegistry`
 
@@ -2471,7 +3987,7 @@ Returns: Rendered HTML fragment.
 class WidgetRegistry
 ```
 
-Registry holding custom widget definitions alongside built-in slider, select, checkbox, toggle, text, number, and button controls.
+Registry holding custom widget definitions alongside built-in slider, number, text, dropdown, checkbox, dateRange, tabs, table, and button controls.
 
 Fields:
 - `customDefs: Map<str, CustomWidgetDef>`
@@ -2542,13 +4058,46 @@ Parameters:
 
 Returns: Configured WidgetSpec.
 
+### `numberWidget`
+
+```up
+func numberWidget(varName: str, label: str, minVal: float, maxVal: float, stepVal: float, initial: float) -> WidgetSpec
+```
+
+Create a numeric input WidgetSpec (ui.number) bound to varName.
+
+Parameters:
+- `varName`: Target up variable name.
+- `label`: Visible UI label.
+- `minVal`: Minimum allowed value.
+- `maxVal`: Maximum allowed value.
+- `stepVal`: Step increment.
+- `initial`: Initial numeric value.
+
+Returns: Configured WidgetSpec.
+
+### `textWidget`
+
+```up
+func textWidget(varName: str, label: str, initial: str) -> WidgetSpec
+```
+
+Create a text input WidgetSpec (ui.text) bound to varName.
+
+Parameters:
+- `varName`: Target up variable name.
+- `label`: Visible UI label.
+- `initial`: Initial string value.
+
+Returns: Configured WidgetSpec.
+
 ### `rangeWidget`
 
 ```up
 func rangeWidget(varName: str, label: str, minVal: float, maxVal: float, stepVal: float, initialLo: float, initialHi: float) -> WidgetSpec
 ```
 
-Create a dual-bound range WidgetSpec bound to varName (injects varName_min, varName_max, and varName).
+Create a dual-bound numeric range WidgetSpec bound to varName (injects varName_min, varName_max, and varName).
 
 Parameters:
 - `varName`: Target up variable name.
@@ -2561,13 +4110,29 @@ Parameters:
 
 Returns: Configured WidgetSpec.
 
+### `dateRangeWidget`
+
+```up
+func dateRangeWidget(varName: str, label: str, startDate: str, endDate: str) -> WidgetSpec
+```
+
+Create a date range picker WidgetSpec (ui.dateRange) injecting varName_start, varName_end, and varName.
+
+Parameters:
+- `varName`: Target up variable name.
+- `label`: Visible UI label.
+- `startDate`: Initial ISO start date (YYYY-MM-DD).
+- `endDate`: Initial ISO end date (YYYY-MM-DD).
+
+Returns: Configured WidgetSpec.
+
 ### `selectWidget`
 
 ```up
 func selectWidget(varName: str, label: str, options: List<str>, initial: str) -> WidgetSpec
 ```
 
-Create a dropdown select WidgetSpec bound to varName.
+Create a dropdown select WidgetSpec (ui.dropdown) bound to varName.
 
 Parameters:
 - `varName`: Target up variable name.
@@ -2577,13 +4142,45 @@ Parameters:
 
 Returns: Configured WidgetSpec.
 
+### `tabsWidget`
+
+```up
+func tabsWidget(varName: str, label: str, tabs: List<str>, initial: str) -> WidgetSpec
+```
+
+Create an interactive tab-strip WidgetSpec (ui.tabs) bound to varName.
+
+Parameters:
+- `varName`: Target up variable name.
+- `label`: Visible UI label.
+- `tabs`: Ordered tab names.
+- `initial`: Initially active tab name.
+
+Returns: Configured WidgetSpec.
+
+### `tableWidget`
+
+```up
+func tableWidget(varName: str, label: str, rowJsonItems: List<str>, initialRowIndex: int) -> WidgetSpec
+```
+
+Create an interactive selectable table WidgetSpec (ui.table) whose options store JSON row objects. Selecting a row binds varName (primary value), varName_index (int), and varName_row (JSON string).
+
+Parameters:
+- `varName`: Target up variable name.
+- `label`: Visible UI label.
+- `rowJsonItems`: List of JSON object strings representing table rows.
+- `initialRowIndex`: Zero-based initially selected row index.
+
+Returns: Configured WidgetSpec.
+
 ### `toggleWidget`
 
 ```up
 func toggleWidget(varName: str, label: str, initial: bool) -> WidgetSpec
 ```
 
-Create a boolean toggle/checkbox WidgetSpec bound to varName.
+Create a boolean toggle/checkbox WidgetSpec (ui.checkbox) bound to varName.
 
 Parameters:
 - `varName`: Target up variable name.
@@ -2707,6 +4304,19 @@ Parameters:
 
 Returns: True when letter, digit, or underscore.
 
+### `sanitizeExportMarkup`
+
+```up
+func sanitizeExportMarkup(raw: str) -> str
+```
+
+Sanitize untrusted HTML/SVG fragments by stripping script/iframe/object tags, inline event handlers, and javascript: URIs.
+
+Parameters:
+- `raw`: Raw HTML or SVG string.
+
+Returns: Sanitized HTML/SVG string safe for static export rendering.
+
 ### `str.highlightUpHtml`
 
 ```up
@@ -2757,13 +4367,66 @@ Parameters:
 
 Returns: Highlighted terminal string.
 
+### `renderTableOutputHtml`
+
+```up
+func renderTableOutputHtml(rawJson: str) -> str
+```
+
+Render an application/vnd.up.table+json payload into an HTML table fragment.
+
+Parameters:
+- `rawJson`: JSON table payload.
+
+Returns: HTML table string or empty string on parse failure.
+
+### `renderSingleMetricCardHtml`
+
+```up
+func renderSingleMetricCardHtml(it: Json) -> str
+```
+
+Render a single metric card HTML block from a parsed metric JSON object.
+
+Parameters:
+- `it`: Parsed JSON metric object.
+
+Returns: HTML metric card markup.
+
+### `renderMetricOutputHtml`
+
+```up
+func renderMetricOutputHtml(rawJson: str) -> str
+```
+
+Render an application/vnd.upnote.metric+json payload into KPI card grid HTML.
+
+Parameters:
+- `rawJson`: JSON metric payload.
+
+Returns: HTML metric grid string or empty string on parse failure.
+
+### `renderEcoCardHtml`
+
+```up
+func renderEcoCardHtml(mime: str, rawJson: str) -> str
+```
+
+Render an ecosystem visualizer JSON card (tensor, audio, image, ml) into sanitized HTML.
+
+Parameters:
+- `mime`: MIME type tag.
+- `rawJson`: JSON payload string.
+
+Returns: HTML card string or empty string on failure.
+
 ### `renderCellOutputHtml`
 
 ```up
 func renderCellOutputHtml(out: CellOutput) -> str
 ```
 
-Render any rich CellOutput (up.plot, up.data, up.num, up.audio, up.image, up.ml, SVG, PNG, HTML, text) into web-grade HTML.
+Render any rich CellOutput (up.plot, up.data, up.num, up.audio, up.image, up.ml, SVG, PNG, HTML, text) into sanitized HTML.
 
 Parameters:
 - `out`: CellOutput MIME record.
@@ -2842,10 +4505,10 @@ Parameters:
 
 Returns: Captured command output.
 
-<a id="server"></a>
-## Interactive HTTP Server
+<a id="server_html"></a>
+## Server Context & Studio HTML Shell
 
-Authenticated local web notebook workspace with file explorer, cell CRUD, embedded console, and REST API.
+HTTP response types, server runtime session context, and accessible Studio HTML shell builders.
 
 ### `NoteHttpResponse`
 
@@ -2871,7 +4534,7 @@ func NoteHttpResponse.init(statusCode: int, statusText: str, contentType: str, b
 Construct a NoteHttpResponse.
 
 Parameters:
-- `statusCode`: HTTP status code (200, 400, 401, 404).
+- `statusCode`: HTTP status code (200, 400, 401, 403, 404).
 - `statusText`: HTTP reason phrase.
 - `contentType`: MIME content type header value.
 - `body`: Response payload string.
@@ -2905,7 +4568,7 @@ Returns: Complete HTTP/1.1 response string.
 class NoteServerContext
 ```
 
-Server runtime context holding the active Notebook, active workspace path, workspace root, auth policy, widget registry, and streaming event log.
+Server runtime context holding the active Notebook, workspace path, auth policy, snapshot history, widget registry, and event log.
 
 Fields:
 - `nb: Notebook`
@@ -2913,6 +4576,8 @@ Fields:
 - `rootDir: str`
 - `auth: AuthConfig`
 - `widgets: WidgetRegistry`
+- `history: SnapshotHistory`
+- `appMode: bool`
 - `lastWallUs: int`
 - `eventSeq: int`
 - `eventLog: List<KernelEvent>`
@@ -2961,7 +4626,7 @@ Returns: JSON array string.
 func decodeSimpleQuery(raw: str) -> str
 ```
 
-Decode minimal percent-encoded query path characters (%2F, %20) for workspace directory requests.
+Decode minimal percent-encoded query path characters (%2F, %20, %2E) for workspace directory requests.
 
 Parameters:
 - `raw`: Raw query value string.
@@ -2981,18 +4646,184 @@ Parameters:
 
 Returns: MIME Content-Type header string.
 
+### `renderStudioModalsHtml`
+
+```up
+func renderStudioModalsHtml() -> str
+```
+
+Render Studio auth gate, confirmation modal, keyboard shortcuts modal, and toast region HTML.
+
+Returns: HTML fragment for accessible dialogs and notifications.
+
+### `renderStudioHeaderHtml`
+
+```up
+func renderStudioHeaderHtml(ctx: NoteServerContext) -> str
+```
+
+Render the top Studio menubar and icon toolbar HTML including SQL cell creation, Auto/Lazy mode switcher, and App Mode link.
+
+Parameters:
+- `ctx`: Active NoteServerContext.
+
+Returns: Header HTML markup.
+
+### `renderStudioWorkspaceHtml`
+
+```up
+func renderStudioWorkspaceHtml() -> str
+```
+
+Render the Studio workspace shell (sidebar explorer + Variable Inspector + main notebook tabs + console + statusbar).
+
+Returns: Workspace body HTML markup.
+
 ### `renderLiveNotebookAppHtml`
 
 ```up
 func renderLiveNotebookAppHtml(ctx: NoteServerContext) -> str
 ```
 
-Build the HTML shell for the uptrans-compiled live interactive Notebook Studio webview served at "/".
+Build the complete HTML shell for the uptrans-compiled live interactive Notebook Studio webview served at "/".
 
 Parameters:
 - `ctx`: Active NoteServerContext.
 
-Returns: Complete HTML shell loading Gilroy fonts, UpLight CSS, and /assets/upnote-app.js.
+Returns: Complete HTML document loading Gilroy fonts, UpLight CSS, and /assets/upnote-app.js.
+
+<a id="server_routes"></a>
+## Modular REST & Export Route Handlers
+
+Decomposed HTTP route handlers for Auth, Notebook, Cells, Files, Exports, Snapshots, Extensions, and Kernel APIs.
+
+### `routePass`
+
+```up
+func routePass() -> NoteHttpResponse
+```
+
+Return a sentinel unhandled response (statusCode == 0) indicating the dispatcher should try the next sub-router.
+
+Returns: Unhandled sentinel NoteHttpResponse.
+
+### `routePublicAndAuth`
+
+```up
+func routePublicAndAuth(ctx: NoteServerContext, method: str, reqPath: str, rawHeaders: str, body: str) -> NoteHttpResponse
+```
+
+Route public health, webview shell, App Mode, static assets, and auth login/logout endpoints.
+
+Parameters:
+- `ctx`: Active NoteServerContext.
+- `method`: HTTP method.
+- `reqPath`: Request path.
+- `rawHeaders`: Raw HTTP header block.
+- `body`: Request body string.
+
+Returns: Matched NoteHttpResponse or routePass().
+
+### `routeNotebookAndInspect`
+
+```up
+func routeNotebookAndInspect(ctx: NoteServerContext, method: str, reqPath: str, body: str) -> NoteHttpResponse
+```
+
+Route notebook metadata, execution mode, persistence, variables, DAG, profiler, and SSE event stream endpoints.
+
+Parameters:
+- `ctx`: Active NoteServerContext.
+- `method`: HTTP method.
+- `reqPath`: Request path.
+- `body`: Request body string.
+
+Returns: Matched NoteHttpResponse or routePass().
+
+### `routeSnapshots`
+
+```up
+func routeSnapshots(ctx: NoteServerContext, method: str, reqPath: str, body: str) -> NoteHttpResponse
+```
+
+Route snapshot history capture, listing, cell-level diff, and point-in-time restore endpoints.
+
+Parameters:
+- `ctx`: Active NoteServerContext.
+- `method`: HTTP method.
+- `reqPath`: Request path.
+- `body`: Request body string.
+
+Returns: Matched NoteHttpResponse or routePass().
+
+### `routeExports`
+
+```up
+func routeExports(ctx: NoteServerContext, method: str, reqPath: str, body: str) -> NoteHttpResponse
+```
+
+Route notebook export (HTML, App Mode HTML, Markdown, .up script, .ipynb, .upnb) and .ipynb import endpoints.
+
+Parameters:
+- `ctx`: Active NoteServerContext.
+- `method`: HTTP method.
+- `reqPath`: Request path.
+- `body`: Request body string.
+
+Returns: Matched NoteHttpResponse or routePass().
+
+### `routeFilesAndExtensions`
+
+```up
+func routeFilesAndExtensions(ctx: NoteServerContext, method: str, reqPath: str, body: str) -> NoteHttpResponse
+```
+
+Route workspace file explorer listing, reading, creation, deletion, renaming, and extension asset endpoints.
+
+Parameters:
+- `ctx`: Active NoteServerContext.
+- `method`: HTTP method.
+- `reqPath`: Request path.
+- `body`: Request body string.
+
+Returns: Matched NoteHttpResponse or routePass().
+
+### `routeCellCrud`
+
+```up
+func routeCellCrud(ctx: NoteServerContext, method: str, reqPath: str, body: str) -> NoteHttpResponse
+```
+
+Route cell CRUD endpoints (/api/cell/add, update, delete, move).
+
+Parameters:
+- `ctx`: Active NoteServerContext.
+- `method`: HTTP method.
+- `reqPath`: Request path.
+- `body`: Request body string.
+
+Returns: Matched NoteHttpResponse or routePass().
+
+### `routeKernelAndWidgets`
+
+```up
+func routeKernelAndWidgets(ctx: NoteServerContext, method: str, reqPath: str, body: str) -> NoteHttpResponse
+```
+
+Route kernel execution, reactive widgets, cache control, interrupt, and embedded console endpoints.
+
+Parameters:
+- `ctx`: Active NoteServerContext.
+- `method`: HTTP method.
+- `reqPath`: Request path.
+- `body`: Request body string.
+
+Returns: Matched NoteHttpResponse or routePass().
+
+<a id="server"></a>
+## Interactive HTTP Server
+
+CSRF/Auth-guarded HTTP dispatcher, blocking TCP accept loop, and Studio/App Mode server entry points.
 
 ### `routeNoteContext`
 
@@ -3000,13 +4831,13 @@ Returns: Complete HTML shell loading Gilroy fonts, UpLight CSS, and /assets/upno
 func routeNoteContext(ctx: NoteServerContext, method: str, reqPath: str, rawHeaders: str, body: str) -> NoteHttpResponse
 ```
 
-Route an incoming HTTP request with authentication, uptrans live webview assets, SSE stream, profiling, DAG, file explorer CRUD, extensions host, cell CRUD, console REPL, and reactive widgets.
+Route an incoming HTTP request through auth/CSRF guards and modular REST/HTML/export/kernel sub-routers.
 
 Parameters:
 - `ctx`: Active NoteServerContext.
 - `method`: HTTP verb ("GET" or "POST").
-- `reqPath`: Request path (for example "/", "/assets/upnote-app.js", "/api/notebook", "/api/extensions").
-- `rawHeaders`: Raw HTTP header block for bearer/cookie extraction.
+- `reqPath`: Request path.
+- `rawHeaders`: Raw HTTP header block for auth, Origin, and CSRF checks.
 - `body`: Request body string.
 
 Returns: NoteHttpResponse ready to serialize.
@@ -3014,7 +4845,7 @@ Returns: NoteHttpResponse ready to serialize.
 ### `routeNoteRequest`
 
 ```up
-func routeNoteRequest(nb: Notebook, method: str, path: str, body: str) -> NoteHttpResponse
+func routeNoteRequest(nb: Notebook, method: str, reqPath: str, body: str) -> NoteHttpResponse
 ```
 
 Route an unauthenticated HTTP method, path, and body against a Notebook (compatibility wrapper).
@@ -3022,7 +4853,7 @@ Route an unauthenticated HTTP method, path, and body against a Notebook (compati
 Parameters:
 - `nb`: Live Notebook instance.
 - `method`: HTTP verb ("GET" or "POST").
-- `path`: Request path.
+- `reqPath`: Request path.
 - `body`: Request body string.
 
 Returns: NoteHttpResponse ready to serialize.
@@ -3068,19 +4899,53 @@ Parameters:
 
 Returns: Declared Content-Length in bytes.
 
+### `serveContextLoop`
+
+```up
+func serveContextLoop(ctx: NoteServerContext, port: int, maxRequests: int) -> int
+```
+
+Serve a configured NoteServerContext over HTTP on 127.0.0.1:port for maxRequests (0 runs indefinitely).
+
+Parameters:
+- `ctx`: Preconfigured NoteServerContext.
+- `port`: TCP port to bind (0 selects an ephemeral OS port).
+- `maxRequests`: Stop after serving this many requests (0 runs forever).
+
+Returns: Bound port number.
+
 ### `serveNotebookSession`
 
 ```up
 func serveNotebookSession(nb: Notebook, activePath: str, rootDir: str, port: int, password: str, token: str, maxRequests: int) -> int
 ```
 
-Serve a Notebook over HTTP with active file path tracking, optional password/token authentication, and workspace explorer.
+Serve a Notebook over HTTP with active file path tracking, optional auth, and workspace explorer.
 
 Parameters:
 - `nb`: Live Notebook instance.
 - `activePath`: Workspace-relative path of the initially opened notebook.
 - `rootDir`: Workspace directory root.
 - `port`: TCP port to bind (0 selects an ephemeral OS port).
+- `password`: Optional workspace password.
+- `token`: Optional static API bearer token.
+- `maxRequests`: Stop after serving this many requests (0 runs forever).
+
+Returns: Bound port number.
+
+### `serveAppSession`
+
+```up
+func serveAppSession(nb: Notebook, activePath: str, rootDir: str, port: int, password: str, token: str, maxRequests: int) -> int
+```
+
+Serve a Notebook in App Mode (hiding code cells and serving an interactive widget/output dashboard at "/").
+
+Parameters:
+- `nb`: Live Notebook instance.
+- `activePath`: Workspace-relative path of the notebook.
+- `rootDir`: Workspace directory root.
+- `port`: TCP port to bind.
 - `password`: Optional workspace password.
 - `token`: Optional static API bearer token.
 - `maxRequests`: Stop after serving this many requests (0 runs forever).
@@ -3123,13 +4988,13 @@ Returns: Bound port number.
 ### `serveNotebookFile`
 
 ```up
-func serveNotebookFile(path: str, port: int, maxRequests: int) -> int
+func serveNotebookFile(filePath: str, port: int, maxRequests: int) -> int
 ```
 
 Load a .upnb file from disk and serve it over HTTP on 127.0.0.1:port.
 
 Parameters:
-- `path`: Path to a .upnb notebook file.
+- `filePath`: Path to a .upnb notebook file.
 - `port`: TCP port to bind.
 - `maxRequests`: Stop after serving this many requests (0 runs forever).
 
@@ -3159,6 +5024,84 @@ func upnoteHelpText() -> str
 Return concise CLI usage help text.
 
 Returns: Multi-line help string.
+
+### `cliCheck`
+
+```up
+func cliCheck(args: List<str>) -> int
+```
+
+Handle "upnote check <file.upnb>" validating reactive DAG acyclicity and global multi-definition conflicts.
+
+Parameters:
+- `args`: Full CLI argv list.
+
+Returns: Exit code (0 when valid, 1 on cycle or missing path).
+
+### `cliRunOrProfile`
+
+```up
+func cliRunOrProfile(args: List<str>) -> int
+```
+
+Handle "upnote run" and "upnote profile" subcommands, including App Mode ("upnote run --app <file.upnb>").
+
+Parameters:
+- `args`: Full CLI argv list.
+
+Returns: Exit code.
+
+### `cliExport`
+
+```up
+func cliExport(args: List<str>) -> int
+```
+
+Handle "upnote export" converting a notebook to HTML, App Mode HTML, Markdown, .up script, .ipynb, or Git-friendly pretty .upnb.
+
+Parameters:
+- `args`: Full CLI argv list.
+
+Returns: Exit code.
+
+### `cliServe`
+
+```up
+func cliServe(args: List<str>) -> int
+```
+
+Handle "upnote serve" launching Studio or App Mode HTTP server.
+
+Parameters:
+- `args`: Full CLI argv list.
+
+Returns: Exit code.
+
+### `cliExt`
+
+```up
+func cliExt(args: List<str>) -> int
+```
+
+Handle "upnote ext" subcommands (list, init, validate, enable, disable).
+
+Parameters:
+- `args`: Full CLI argv list.
+
+Returns: Exit code.
+
+### `cliMisc`
+
+```up
+func cliMisc(args: List<str>) -> int
+```
+
+Handle "upnote repl", "render", and "import" subcommands.
+
+Parameters:
+- `args`: Full CLI argv list.
+
+Returns: Exit code.
 
 ### `runCli`
 

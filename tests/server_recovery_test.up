@@ -6,7 +6,8 @@ import os
 import time
 import { Cell, Notebook } from model
 import { AuthConfig } from auth
-import { NoteServerContext, handleRawHttp, routeNoteContext } from server
+import { NoteServerContext } from server_html
+import { handleRawHttp, routeNoteContext } from server
 
 test "server_recovery: malformed HTTP and invalid JSON payloads recover cleanly with 400" {
     nb = Notebook("Server Recovery", "test")

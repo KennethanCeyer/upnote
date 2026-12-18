@@ -1,4 +1,4 @@
-# upnote: Password and token authentication security layer for HTTP server and console sessions
+# upnote: Password, bearer token, session cookie, and CSRF/Origin protection for HTTP server and console sessions
 
 import crypto
 import time
@@ -80,6 +80,15 @@ func hashPasswordWithSalt(password: str, salt: str) -> str {
     return crypto.sha256(salt + ":" + password)
 }
 
+## Derive a deterministic CSRF token bound to a session token.
+##
+## @param sessionToken Active session cookie token.
+## @return Hex SHA-256 CSRF token.
+func csrfTokenForSession(sessionToken: str) -> str {
+    if len(sessionToken) == 0 { return "" }
+    return crypto.sha256("upnote_csrf_v1:" + sessionToken)
+}
+
 ## Compare two strings in constant time to avoid timing side channels during token verification.
 ##
 ## @param a First string.
@@ -106,31 +115,78 @@ func authTail(s: str, off: int) -> str {
     return sb.str()
 }
 
-## Extract an authentication token from HTTP headers (Authorization Bearer or upnote_session Cookie).
+## Extract the trimmed value of a named HTTP header (case-insensitive) from a raw header block.
+##
+## @param rawHeaders Raw HTTP header block above the blank line.
+## @param headerName Lowercase header name without trailing colon (for example "origin" or "x-upnote-csrf").
+## @return Header value or empty string when absent.
+func extractHeaderValue(rawHeaders: str, headerName: str) -> str {
+    prefix = headerName.toLower() + ":"
+    lines = rawHeaders.split("\n")
+    for i in range(len(lines)) {
+        ln = lines[i].replace("\r", "").trim()
+        if ln.toLower().startsWith(prefix) {
+            return authTail(ln, len(prefix)).trim()
+        }
+    }
+    return ""
+}
+
+## Extract the upnote_session cookie token from raw HTTP headers, or empty string if absent.
+##
+## @param rawHeaders Raw HTTP header block.
+## @return Session cookie value or empty string.
+func extractSessionCookie(rawHeaders: str) -> str {
+    cookieStr = extractHeaderValue(rawHeaders, "cookie")
+    if len(cookieStr) == 0 { return "" }
+    parts = cookieStr.split(";")
+    for p in range(len(parts)) {
+        kv = parts[p].trim()
+        if kv.startsWith("upnote_session=") {
+            return authTail(kv, 15).trim()
+        }
+    }
+    return ""
+}
+
+## Extract an authentication token from HTTP headers (Authorization Bearer, X-UpNote-Token, or upnote_session Cookie).
 ##
 ## @param rawHeaders Raw HTTP header block above the blank line.
 ## @return Extracted token string or empty string when absent.
 func extractAuthToken(rawHeaders: str) -> str {
-    lines = rawHeaders.split("\n")
-    for i in range(len(lines)) {
-        ln = lines[i].replace("\r", "").trim()
-        low = ln.toLower()
-        if low.startsWith("authorization: bearer ") {
-            return authTail(ln, 22).trim()
-        }
-        if low.startsWith("x-upnote-token:") {
-            return authTail(ln, 15).trim()
-        }
-        if low.startsWith("cookie:") {
-            cookieStr = authTail(ln, 7)
-            parts = cookieStr.split(";")
-            for p in range(len(parts)) {
-                kv = parts[p].trim()
-                if kv.startsWith("upnote_session=") {
-                    return authTail(kv, 15).trim()
-                }
-            }
-        }
+    authHdr = extractHeaderValue(rawHeaders, "authorization")
+    if authHdr.toLower().startsWith("bearer ") {
+        return authTail(authHdr, 7).trim()
     }
-    return ""
+    tokHdr = extractHeaderValue(rawHeaders, "x-upnote-token")
+    if len(tokHdr) > 0 { return tokHdr }
+    return extractSessionCookie(rawHeaders)
+}
+
+## Verify Origin and CSRF token requirements for mutating HTTP requests.
+##
+## @param auth Active AuthConfig.
+## @param method HTTP method string (e.g. "GET", "POST").
+## @param rawHeaders Raw HTTP header block.
+## @return True when the request passes Origin and CSRF verification.
+func isCsrfSafeRequest(auth: AuthConfig, method: str, rawHeaders: str) -> bool {
+    if method == "GET" || method == "HEAD" || method == "OPTIONS" { return true }
+    origin = extractHeaderValue(rawHeaders, "origin").toLower()
+    if len(origin) > 0 {
+        host = extractHeaderValue(rawHeaders, "host").toLower()
+        localOk = origin.startsWith("http://127.0.0.1") || origin.startsWith("http://localhost") || origin.startsWith("https://127.0.0.1") || origin.startsWith("https://localhost")
+        hostOk = len(host) > 0 && (origin == "http://" + host || origin == "https://" + host)
+        if !localOk && !hostOk { return false }
+    }
+    if !auth.enabled { return true }
+    # Explicit API bearer / header token requests are exempt from cookie CSRF checks
+    if len(extractHeaderValue(rawHeaders, "authorization")) > 0 { return true }
+    if len(extractHeaderValue(rawHeaders, "x-upnote-token")) > 0 { return true }
+    cookieTok = extractSessionCookie(rawHeaders)
+    if len(cookieTok) > 0 {
+        csrfHdr = extractHeaderValue(rawHeaders, "x-upnote-csrf")
+        expected = csrfTokenForSession(cookieTok)
+        return constantTimeEqual(csrfHdr, expected)
+    }
+    return true
 }

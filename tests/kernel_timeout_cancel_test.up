@@ -41,20 +41,31 @@ test "kernel_timeout_cancel: cooperative interrupt marker lifecycle and cancelle
     assert(!isKernelInterrupted(cancelPath))
 }
 
-test "kernel_timeout_cancel: per-cell timeout terminates long-running cell cleanly" {
-    nb = Notebook("Timeout Test", "test")
-    _ = nb.addCell(Cell("slow", "code", "t0 = time.nowMs()\nwhile time.nowMs() - t0 < 2500 {}\nprint(\"done\")"))
+test "kernel_timeout_cancel: per-cell timeout terminates infinite-loop cell and kernel recovers cleanly afterwards" {
+    nb = Notebook("Timeout Recovery", "test")
+    _ = nb.addCell(Cell("slow", "code", "while true {}\nprint(\"never\")"))
 
     summ = runNotebookWithOptions(nb, 300, "")
     assertEq(summ.cellsExecuted, 1)
     assertEq(summ.cellsFailed, 1)
     assertEq(nb.cells[0].status, "timeout")
+    assertEq(nb.cells[0].contentHash, "")
+
+    # Repair the infinite-loop cell and add a downstream cell; kernel must recover cleanly!
+    _ = nb.updateCellSource("slow", "recovered_val = 84\nprint(\"recovered=\" + str(recovered_val))")
+    _ = nb.addCell(Cell("after", "code", "final_val = recovered_val / 2\nprint(\"final=\" + str(final_val))"))
+    sRec = runNotebook(nb)
+    assertEq(sRec.cellsFailed, 0)
+    assertEq(nb.cells[0].status, "ok")
+    assertEq(nb.cells[1].status, "ok")
+    assert(nb.cells[0].outputs[0].data.contains("recovered=84"))
+    assert(nb.cells[1].outputs[0].data.contains("final=42"))
 }
 
-test "kernel_timeout_cancel: parallel UpFlow wave isolates failing cell from healthy sibling" {
+test "kernel_timeout_cancel: parallel UpFlow wave isolates failing cell from healthy sibling with zero state pollution" {
     nb = Notebook("Parallel Isolation", "test")
     _ = nb.addCell(Cell("good_a", "code", "a = 21 * 2\nprint(\"ok_a=\" + str(a))"))
-    _ = nb.addCell(Cell("bad_b", "code", "throw Error(\"boom\")"))
+    _ = nb.addCell(Cell("bad_b", "code", "poison = 999\nthrow Error(\"boom\")"))
     _ = nb.addCell(Cell("good_c", "code", "c = 100 + 23\nprint(\"ok_c=\" + str(c))"))
 
     summ = runNotebook(nb)
@@ -62,7 +73,17 @@ test "kernel_timeout_cancel: parallel UpFlow wave isolates failing cell from hea
     assertEq(summ.cellsFailed, 1)
     assertEq(nb.cells[0].status, "ok")
     assertEq(nb.cells[1].status, "error")
+    assertEq(nb.cells[1].contentHash, "")
     assertEq(nb.cells[2].status, "ok")
     assert(nb.cells[0].outputs[0].data.contains("ok_a=42"))
     assert(nb.cells[2].outputs[0].data.contains("ok_c=123"))
+
+    # Adding a clean cell after crash executes cleanly with no state contamination from bad_b
+    _ = nb.addCell(Cell("clean_d", "code", "d = a + c\nprint(\"clean_d=\" + str(d))"))
+    _ = nb.updateCellSource("bad_b", "poison = 1\nprint(\"healed\")")
+    sNext = runNotebook(nb)
+    assertEq(sNext.cellsFailed, 0)
+    assertEq(nb.cells[1].status, "ok")
+    assertEq(nb.cells[3].status, "ok")
+    assert(nb.cells[3].outputs[0].data.contains("clean_d=165"))
 }

@@ -1,0 +1,577 @@
+# upnote Live Studio: Code/SQL syntax view, Markdown (KaTeX math + Mermaid SVG + inline up.plot), rich outputs, and cell cards
+
+func highlightCodeLineDom(line, langId) {
+    const frag = document.createDocumentFragment()
+    if (!line) {
+        frag.appendChild(document.createTextNode(" "))
+        return frag
+    }
+    const hl = findSyntaxHighlighter(langId || "up")
+    if (hl && typeof hl.tokenizeLine === "function") {
+        try {
+            const toks = hl.tokenizeLine(line) || []
+            for (let i = 0; i < toks.length; i++) {
+                const t = toks[i]
+                const text = String(t.text == null ? "" : t.text)
+                if (t.token) {
+                    frag.appendChild(domEl("span", { className: `hl-${String(t.token).replace(/[^a-z0-9_-]/gi, "")}`, textContent: text }))
+                } else {
+                    frag.appendChild(document.createTextNode(text))
+                }
+            }
+            return frag
+        } catch (e) {}
+    }
+    frag.appendChild(document.createTextNode(line))
+    return frag
+}
+
+func renderCodeViewDom(cellId, src, langId) {
+    const lines = String(src || "").split("\n")
+    const wrap = domEl("div", {
+        className: "code-view",
+        role: "button",
+        tabindex: "0",
+        "aria-label": `Edit cell ${cellId}`,
+        onClick: (ev) => { ev.stopPropagation(); window.upnoteStartEdit(cellId) },
+        onKeydown: (ev) => { if (ev.key === "Enter") { ev.preventDefault(); window.upnoteStartEdit(cellId) } }
+    })
+    for (let i = 0; i < lines.length; i++) {
+        const ct = domEl("span", { className: "ct" })
+        ct.appendChild(highlightCodeLineDom(lines[i], langId))
+        wrap.appendChild(domEl("div", { className: "cl" }, [
+            domEl("span", { className: "ln", textContent: String(i + 1) }),
+            ct
+        ]))
+    }
+    return wrap
+}
+
+func formatMathText(raw) {
+    return String(raw || "").trim()
+        .replaceAll("\\alpha", "α").replaceAll("\\beta", "β").replaceAll("\\gamma", "γ")
+        .replaceAll("\\delta", "δ").replaceAll("\\epsilon", "ε").replaceAll("\\lambda", "λ")
+        .replaceAll("\\mu", "μ").replaceAll("\\sigma", "σ").replaceAll("\\Sigma", "Σ")
+        .replaceAll("\\pi", "π").replaceAll("\\theta", "θ").replaceAll("\\omega", "ω")
+        .replaceAll("\\sum", "∑").replaceAll("\\int", "∫").replaceAll("\\prod", "∏")
+        .replaceAll("\\infty", "∞").replaceAll("\\pm", "±").replaceAll("\\times", "×")
+        .replaceAll("\\cdot", "·").replaceAll("\\leq", "≤").replaceAll("\\geq", "≥")
+        .replaceAll("\\neq", "≠").replaceAll("\\approx", "≈").replaceAll("\\to", "→")
+        .replaceAll("\\sqrt", "√")
+}
+
+func renderMathDom(raw, displayMode) {
+    const cls = displayMode ? "un-math-block katex-display" : "un-math-inline katex"
+    return domEl(displayMode ? "div" : "span", { className: cls, role: "math", textContent: formatMathText(raw) })
+}
+
+func renderMermaidSvgDom(src) {
+    const lines = String(src || "").split("\n")
+    const nodes = []
+    const idxMap = {}
+    const edges = []
+    for (let i = 0; i < lines.length; i++) {
+        const ln = lines[i].trim()
+        if (!ln || ln.startsWith("graph ") || ln.startsWith("flowchart ") || ln.startsWith("%%")) { continue }
+        const parts = ln.includes("-->") ? ln.split("-->") : (ln.includes("->") ? ln.split("->") : null)
+        if (parts && parts.length >= 2) {
+            const a = parts[0].trim()
+            const b = parts[1].trim()
+            if (idxMap[a] == null) { idxMap[a] = nodes.length; nodes.push(a) }
+            if (idxMap[b] == null) { idxMap[b] = nodes.length; nodes.push(b) }
+            edges.push([idxMap[a], idxMap[b]])
+        }
+    }
+    if (nodes.length === 0) {
+        return domEl("pre", { className: "un-out-text", textContent: String(src || "") })
+    }
+    const w = Math.max(420, nodes.length * 155 + 40)
+    const svg = svgEl("svg", {
+        class: "un-mermaid-svg",
+        viewBox: `0 0 ${w} 112`,
+        width: "100%",
+        height: "112",
+        role: "img",
+        "aria-label": "Mermaid diagram"
+    })
+    for (let i = 0; i < edges.length; i++) {
+        const x1 = 20 + edges[i][0] * 155 + 120
+        const x2 = 20 + edges[i][1] * 155
+        svg.appendChild(svgEl("line", { x1, y1: 56, x2, y2: 56, stroke: "currentColor", "stroke-width": 1.5 }))
+    }
+    for (let i = 0; i < nodes.length; i++) {
+        const x = 20 + i * 155
+        svg.appendChild(svgEl("rect", { x, y: 34, width: 120, height: 44, rx: 6, fill: "none", stroke: "currentColor", "stroke-width": 1.5 }))
+        svg.appendChild(svgEl("text", { x: x + 60, y: 60, "text-anchor": "middle", "font-size": 12, fill: "currentColor" }, [nodes[i]]))
+    }
+    return domEl("div", { className: "un-mermaid-wrap" }, [svg])
+}
+
+func appendInlineMdNodes(parent, raw) {
+    const s = String(raw || "")
+    const re = /(\*\*[^*]+\*\*|`[^`]+`|\$[^$]+\$)/g
+    let last = 0
+    let m = re.exec(s)
+    while (m) {
+        if (m.index > last) { parent.appendChild(document.createTextNode(s.slice(last, m.index))) }
+        const tok = m[0]
+        if (tok.startsWith("**") && tok.endsWith("**")) {
+            parent.appendChild(domEl("strong", { textContent: tok.slice(2, -2) }))
+        } else if (tok.startsWith("`") && tok.endsWith("`")) {
+            parent.appendChild(domEl("code", { textContent: tok.slice(1, -1) }))
+        } else if (tok.startsWith("$") && tok.endsWith("$")) {
+            parent.appendChild(renderMathDom(tok.slice(1, -1), false))
+        }
+        last = m.index + tok.length
+        m = re.exec(s)
+    }
+    if (last < s.length) { parent.appendChild(document.createTextNode(s.slice(last))) }
+}
+
+func renderMarkdownViewDom(cellId, src) {
+    const lines = String(src || "").split("\n")
+    const wrap = domEl("div", {
+        className: "md-view",
+        role: "button",
+        tabindex: "0",
+        "aria-label": `Edit markdown cell ${cellId}`,
+        onClick: (ev) => { ev.stopPropagation(); window.upnoteStartEdit(cellId) },
+        onKeydown: (ev) => { if (ev.key === "Enter") { ev.preventDefault(); window.upnoteStartEdit(cellId) } }
+    })
+    let inFence = false
+    let fenceLang = ""
+    let fenceLines = []
+    let inMath = false
+    let mathLines = []
+    for (let i = 0; i < lines.length; i++) {
+        const raw = lines[i]
+        const tr = raw.trim()
+        if (inMath) {
+            if (tr === "$$") { wrap.appendChild(renderMathDom(mathLines.join("\n"), true)); inMath = false; mathLines = [] }
+            else { mathLines.push(raw) }
+            continue
+        }
+        if (inFence) {
+            if (tr.startsWith("```")) {
+                const block = fenceLines.join("\n")
+                if (fenceLang === "mermaid") { wrap.appendChild(renderMermaidSvgDom(block)) }
+                else if (fenceLang === "up.plot" || fenceLang === "plot") {
+                    try { wrap.appendChild(renderDeclarativePlotSvgDom(JSON.parse(block))) }
+                    catch (e) { wrap.appendChild(domEl("pre", { className: "un-out-text", textContent: block })) }
+                } else {
+                    wrap.appendChild(domEl("pre", { className: "md-code-block", textContent: block }))
+                }
+                inFence = false; fenceLang = ""; fenceLines = []
+            } else {
+                fenceLines.push(raw)
+            }
+            continue
+        }
+        if (tr === "$$") { inMath = true; mathLines = []; continue }
+        if (tr.startsWith("$$") && tr.endsWith("$$") && tr.length > 4) { wrap.appendChild(renderMathDom(tr.slice(2, -2), true)); continue }
+        if (tr.startsWith("```")) { inFence = true; fenceLang = tr.slice(3).trim().toLowerCase(); fenceLines = []; continue }
+        if (!tr) { continue }
+        if (tr.startsWith("### ")) { const el = domEl("h3"); appendInlineMdNodes(el, tr.slice(4)); wrap.appendChild(el) }
+        else if (tr.startsWith("## ")) { const el = domEl("h2"); appendInlineMdNodes(el, tr.slice(3)); wrap.appendChild(el) }
+        else if (tr.startsWith("# ")) { const el = domEl("h1"); appendInlineMdNodes(el, tr.slice(2)); wrap.appendChild(el) }
+        else if (tr.startsWith("- ") || tr.startsWith("* ")) { const el = domEl("div", { className: "md-li" }); appendInlineMdNodes(el, tr.slice(2)); wrap.appendChild(el) }
+        else { const el = domEl("p"); appendInlineMdNodes(el, tr); wrap.appendChild(el) }
+    }
+    return wrap
+}
+
+func renderDataTableDom(cellId, rawJson) {
+    let obj = null
+    try { obj = typeof rawJson === "string" ? JSON.parse(rawJson) : rawJson } catch (e) {
+        return domEl("pre", { className: "un-out-text", textContent: String(rawJson || "") })
+    }
+    const cols = obj.columns || []
+    const allRows = obj.rows || []
+    const st = tableSortState[cellId] || { col: null, asc: true, filter: "" }
+    const tbody = domEl("tbody", {})
+    const statSpan = domEl("span", { className: "un-tbl-stat" })
+
+    const repaintRows = () => {
+        const q = (st.filter || "").toLowerCase()
+        let rows = allRows.filter((r) => !q || cols.some((c) => String(r[c.name] == null ? "" : r[c.name]).toLowerCase().includes(q)))
+        if (st.col) {
+            rows = rows.slice().sort((a, b) => {
+                const av = a[st.col]
+                const bv = b[st.col]
+                if (typeof av === "number" && typeof bv === "number") { return st.asc ? av - bv : bv - av }
+                return st.asc ? String(av == null ? "" : av).localeCompare(String(bv == null ? "" : bv)) : String(bv == null ? "" : bv).localeCompare(String(av == null ? "" : av))
+            })
+        }
+        const colMax = {}
+        for (let c = 0; c < cols.length; c++) {
+            const cn = cols[c].name
+            let mx = 0
+            for (let r = 0; r < rows.length; r++) {
+                const v = rows[r][cn]
+                if (typeof v === "number" && Math.abs(v) > mx) { mx = Math.abs(v) }
+            }
+            if (mx > 0) { colMax[cn] = mx }
+        }
+        clearNode(tbody)
+        const shown = Math.min(rows.length, 60)
+        for (let r = 0; r < shown; r++) {
+            const row = rows[r]
+            const tr = domEl("tr", {})
+            for (let c = 0; c < cols.length; c++) {
+                const cn = cols[c].name
+                const v = row[cn]
+                const txt = typeof v === "number" ? (Number.isInteger(v) ? String(v) : v.toFixed(3)) : String(v == null ? "" : v)
+                if (typeof v === "number" && colMax[cn]) {
+                    const pct = Math.max(2, Math.min(100, Math.round((Math.abs(v) / colMax[cn]) * 100)))
+                    tr.appendChild(domEl("td", { className: "un-td-num" }, [
+                        domEl("div", { className: "un-num-bar-wrap" }, [
+                            domEl("div", { className: "un-num-bar", style: { width: `${pct}%` } }),
+                            domEl("span", { textContent: txt })
+                        ])
+                    ]))
+                } else {
+                    tr.appendChild(domEl("td", { textContent: txt }))
+                }
+            }
+            tbody.appendChild(tr)
+        }
+        statSpan.textContent = `${rows.length} rows  /  ${cols.length} cols`
+    }
+
+    const theadRow = domEl("tr", {})
+    for (let c = 0; c < cols.length; c++) {
+        const cn = cols[c].name
+        const dt = cols[c].dtype || ""
+        const arrow = st.col === cn ? (st.asc ? " ↑" : " ↓") : ""
+        theadRow.appendChild(domEl("th", {
+            className: "un-th-sort",
+            onClick: () => {
+                if (st.col === cn) { st.asc = !st.asc } else { st.col = cn; st.asc = true }
+                tableSortState[cellId] = st
+                renderCells()
+            }
+        }, [
+            domEl("span", { textContent: `${cn}${arrow}` }),
+            dt ? domEl("span", { className: "un-dtype", textContent: ` ${dt}` }) : null
+        ]))
+    }
+    const searchInp = domEl("input", {
+        type: "search",
+        className: "un-tbl-search",
+        "aria-label": `Filter table in cell ${cellId}`,
+        placeholder: "Filter rows...",
+        value: st.filter || "",
+        onInput: (ev) => {
+            st.filter = ev.target.value || ""
+            tableSortState[cellId] = st
+            repaintRows()
+        }
+    })
+    repaintRows()
+    return domEl("div", { className: "un-data-wrap" }, [
+        domEl("div", { className: "un-tbl-bar" }, [
+            searchInp,
+            domEl("div", { className: "un-tbl-meta" }, [
+                statSpan,
+                domEl("button", {
+                    type: "button",
+                    className: "un-tbl-btn",
+                    title: "Download CSV",
+                    onClick: () => window.upnoteDownloadCsv(cellId)
+                }, [iconEl("ri-download-2-line"), " CSV"])
+            ])
+        ]),
+        domEl("div", { className: "un-tbl-scroll" }, [
+            domEl("table", { className: "un-data-tbl" }, [domEl("thead", {}, [theadRow]), tbody])
+        ])
+    ])
+}
+
+func renderNumTensorDom(rawJson) {
+    let obj = null
+    try { obj = typeof rawJson === "string" ? JSON.parse(rawJson) : rawJson } catch (e) {
+        return domEl("pre", { className: "un-out-text", textContent: String(rawJson || "") })
+    }
+    const title = obj.title || "up.num Tensor"
+    const dtype = obj.dtype || "f64"
+    const shape = Array.isArray(obj.shape) ? obj.shape.join(" x ") : (obj.shape || "")
+    const flat = []
+    if (Array.isArray(obj.matrix)) {
+        for (let r = 0; r < obj.matrix.length; r++) {
+            for (let c = 0; c < obj.matrix[r].length; c++) { flat.push(Number(obj.matrix[r][c])) }
+        }
+    } else if (Array.isArray(obj.values)) {
+        for (let i = 0; i < obj.values.length; i++) { flat.push(Number(obj.values[i])) }
+    }
+    const card = domEl("div", { className: "un-eco-card" }, [
+        domEl("div", { className: "un-eco-hdr" }, [
+            domEl("span", { textContent: title }),
+            domEl("span", { className: "un-eco-badge", textContent: `${dtype}${shape ? ` [${shape}]` : ""}` })
+        ])
+    ])
+    if (obj.svg) {
+        const s = domEl("div", { className: "un-rich-svg" })
+        s.appendChild(sanitizeHtmlToFragment(obj.svg))
+        card.appendChild(s)
+    } else if (Array.isArray(obj.matrix) && obj.matrix.length > 0) {
+        const mn = arrMin(flat)
+        const mx = arrMax(flat)
+        const span = mx - mn || 1
+        const cols = obj.matrix[0].length
+        const grid = domEl("div", { className: "un-matrix-grid", style: { gridTemplateColumns: `repeat(${cols}, minmax(44px, 1fr))` } })
+        for (let r = 0; r < Math.min(obj.matrix.length, 12); r++) {
+            for (let c = 0; c < Math.min(cols, 12); c++) {
+                const v = Number(obj.matrix[r][c])
+                const norm = (v - mn) / span
+                grid.appendChild(domEl("div", {
+                    className: norm > 0.58 ? "un-mcell inv" : "un-mcell",
+                    style: { background: `rgba(128,128,128,${(0.08 + norm * 0.72).toFixed(2)})` },
+                    title: `[${r},${c}] = ${v}`,
+                    textContent: Number.isInteger(v) ? String(v) : v.toFixed(2)
+                }))
+            }
+        }
+        card.appendChild(domEl("div", { className: "un-matrix-wrap" }, [grid]))
+    }
+    if (flat.length > 0) {
+        const mn = arrMin(flat)
+        const mx = arrMax(flat)
+        const sum = flat.reduce((a, b) => a + b, 0)
+        card.appendChild(domEl("div", {
+            className: "un-eco-stats",
+            textContent: `n=${flat.length}  min=${mn.toFixed(3)}  max=${mx.toFixed(3)}  mean=${(sum / flat.length).toFixed(3)}`
+        }))
+    }
+    return card
+}
+
+func renderDeclarativePlotSvgDom(obj) {
+    const series = Array.isArray(obj.series) ? obj.series : []
+    const pts = series.length > 0 ? (series[0].values || series[0].y || []) : (obj.values || [])
+    if (!Array.isArray(pts) || pts.length === 0) { return domEl("pre", { className: "un-out-text", textContent: JSON.stringify(obj) }) }
+    const W = 540
+    const H = 180
+    const padL = 42
+    const padR = 16
+    const padT = 18
+    const padB = 26
+    const pw = W - padL - padR
+    const ph = H - padT - padB
+    const mn = arrMin(pts)
+    const mx = arrMax(pts)
+    const span = mx - mn || 1
+    const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, width: "100%", class: "un-plot-svg", role: "img", "aria-label": obj.title || "up.plot chart" })
+    svg.appendChild(svgEl("line", { x1: padL, y1: padT, x2: padL, y2: padT + ph, stroke: "var(--border)" }))
+    svg.appendChild(svgEl("line", { x1: padL, y1: padT + ph, x2: padL + pw, y2: padT + ph, stroke: "var(--border)" }))
+    const coords = []
+    for (let i = 0; i < pts.length; i++) {
+        const x = padL + (pts.length === 1 ? pw / 2 : (i / (pts.length - 1)) * pw)
+        const y = padT + ph - ((pts[i] - mn) / span) * ph
+        coords.push(`${x.toFixed(1)},${y.toFixed(1)}`)
+    }
+    svg.appendChild(svgEl("polyline", { fill: "none", stroke: "var(--fg)", "stroke-width": 2, points: coords.join(" ") }))
+    svg.appendChild(svgEl("text", { x: padL - 6, y: padT + 4, "text-anchor": "end", "font-size": 10, fill: "var(--muted)" }, [mx.toFixed(2)]))
+    svg.appendChild(svgEl("text", { x: padL - 6, y: padT + ph, "text-anchor": "end", "font-size": 10, fill: "var(--muted)" }, [mn.toFixed(2)]))
+    return svg
+}
+
+func renderPlotDom(cellId, rawJson) {
+    let obj = null
+    try { obj = typeof rawJson === "string" ? JSON.parse(rawJson) : rawJson } catch (e) {
+        return domEl("pre", { className: "un-out-text", textContent: String(rawJson || "") })
+    }
+    const card = domEl("div", { className: "un-plot-card" }, [
+        domEl("div", { className: "un-eco-hdr" }, [
+            domEl("span", { textContent: obj.title || "up.plot Figure" }),
+            domEl("button", { type: "button", className: "un-tbl-btn", title: "Download SVG", onClick: () => window.upnoteDownloadSvg(cellId) }, [iconEl("ri-download-2-line"), " SVG"])
+        ])
+    ])
+    const body = domEl("div", { className: "un-rich-plot" })
+    if (obj.svg) { body.appendChild(sanitizeHtmlToFragment(obj.svg)) }
+    else { body.appendChild(renderDeclarativePlotSvgDom(obj)) }
+    card.appendChild(body)
+    return card
+}
+
+func renderAudioWaveBars(arr) {
+    const W = 520
+    const H = 64
+    const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, width: "100%", height: "64", role: "img", "aria-label": "Audio waveform" })
+    const step = W / Math.max(1, arr.length)
+    for (let i = 0; i < arr.length; i++) {
+        const amp = Math.min(1, Math.abs(Number(arr[i]) || 0))
+        const h = Math.max(2, amp * (H - 8))
+        svg.appendChild(svgEl("rect", { x: (i * step).toFixed(1), y: ((H - h) / 2).toFixed(1), width: Math.max(1.5, step - 1.2).toFixed(1), height: h.toFixed(1), rx: 1, fill: "var(--fg)" }))
+    }
+    return svg
+}
+
+func renderOutputDom(cellId, o) {
+    const renderer = findMimeRenderer(o.mime)
+    if (renderer && typeof renderer.render === "function") {
+        try {
+            const out = renderer.render(o.data, getHostHelpers(), { cellId, mime: o.mime })
+            if (out instanceof Node) { return out }
+            const wrap = domEl("div", { className: "un-ext-out" })
+            wrap.appendChild(sanitizeHtmlToFragment(String(out == null ? "" : out)))
+            return wrap
+        } catch (e) {}
+    }
+    return domEl("pre", { className: "un-out-text", textContent: String(o.data || "") })
+}
+
+func renderExtCellActionsDom(cell) {
+    const exts = getEnabledExtensions()
+    const btns = []
+    for (let i = 0; i < exts.length; i++) {
+        const ex = exts[i]
+        for (let a = 0; a < ex.cellActions.length; a++) {
+            const act = ex.cellActions[a]
+            const eid = ex.id
+            const aIdx = a
+            btns.push(domEl("button", {
+                type: "button",
+                className: "icon-btn-xs",
+                title: act.title || act.id,
+                "aria-label": act.title || act.id,
+                onClick: (ev) => { ev.stopPropagation(); window.upnoteRunExtCellAction(eid, aIdx, cell.id) }
+            }, [iconEl(act.icon || "ri-puzzle-line")]))
+        }
+    }
+    return btns
+}
+
+func renderEmptyStateDom() {
+    return domEl("div", { className: "empty-state" }, [
+        domEl("div", { className: "empty-icon" }, [iconEl("ri-booklet-line")]),
+        domEl("h2", { className: "empty-title", textContent: "Start Your Reactive Notebook" }),
+        domEl("p", { className: "empty-sub", textContent: "Add code, SQL, markdown, or interactive widget cells. Press Shift+Enter to run reactive waves." }),
+        domEl("div", { className: "empty-actions" }, [
+            domEl("button", { type: "button", className: "btn btn-primary", onClick: () => window.upnoteLoadStarter() }, [iconEl("ri-sparkling-line"), " Load Starter Example"]),
+            domEl("button", { type: "button", className: "btn", onClick: () => window.upnoteAddCell("code") }, [iconEl("ri-code-s-slash-line"), " Code Cell"]),
+            domEl("button", { type: "button", className: "btn", onClick: () => window.upnoteAddCell("sql") }, [iconEl("ri-database-2-line"), " SQL Cell"]),
+            domEl("button", { type: "button", className: "btn", onClick: () => window.upnoteAddCell("control") }, [iconEl("ri-equalizer-line"), " Control Widget"])
+        ])
+    ])
+}
+
+func renderSingleCellCard(c, i, total, nbNeighbors) {
+    const isSel = selectedCellId === c.id
+    const isRunning = !!runningCells[c.id]
+    const isEditing = !!editingCells[c.id]
+    const isExec = c.kind === "code" || c.kind === "sql" || c.kind === "control"
+    const execIdx = isRunning ? "[*]" : (c.status === "error" || c.status === "timeout" ? "[!]" : (c.execCount > 0 ? `[${c.execCount}]` : "[ ]"))
+    const durStr = isRunning ? `${Math.max(1, Date.now() - (runningStartMs[c.id] || Date.now()))} ms` : (c.cacheHit ? "cached" : fmtDuration(c.wallUs || (c.durationMs * 1000)))
+    const lang = c.kind === "sql" ? "sql" : (c.language || "up")
+
+    const dagCls = nbNeighbors.upstream.has(c.id) ? " dag-upstream" : (nbNeighbors.downstream.has(c.id) ? " dag-downstream" : "")
+    const statusCls = c.status === "error" || c.status === "timeout" ? " cell-error" : (c.status === "stale" ? " cell-stale" : "")
+    const cls = `cell${isSel ? " selected" : ""}${isRunning ? " running" : ""}${statusCls}${dagCls}`
+
+    const gutterChildren = []
+    if (isExec) {
+        gutterChildren.push(isRunning
+            ? domEl("button", { type: "button", className: "gutter-play gutter-stop", title: "Interrupt execution", "aria-label": `Interrupt cell ${c.id}`, onClick: (ev) => { ev.stopPropagation(); window.upnoteInterruptKernel() } }, [iconEl("ri-stop-fill")])
+            : domEl("button", { type: "button", className: "gutter-play", title: `Run ${c.id} (Shift+Enter)`, "aria-label": `Run cell ${c.id}`, onClick: (ev) => { ev.stopPropagation(); window.upnoteRunCell(c.id, false) } }, [iconEl("ri-play-fill")]))
+        gutterChildren.push(domEl("span", { className: `exec-idx${isRunning ? " spin" : ""}`, textContent: execIdx }))
+    } else {
+        gutterChildren.push(domEl("span", { className: "md-gutter-icon" }, [iconEl("ri-markdown-line")]))
+    }
+
+    const metaLeft = [domEl("span", { className: "cell-id", textContent: c.id })]
+    if (c.kind === "sql") {
+        metaLeft.push(domEl("span", { className: "cell-kind-tag cell-kind-sql", textContent: "SQL" }))
+    } else if (c.kind === "code") {
+        const langSel = domEl("select", { className: "lang-select", "aria-label": `Language for cell ${c.id}`, onClick: (ev) => ev.stopPropagation(), onChange: (ev) => window.upnoteChangeCellLang(c.id, ev.target.value) })
+        const langs = getAvailableLanguages()
+        for (let li = 0; li < langs.length; li++) {
+            langSel.appendChild(domEl("option", { value: langs[li], selected: langs[li] === lang, textContent: langs[li] }))
+        }
+        metaLeft.push(langSel)
+    } else {
+        metaLeft.push(domEl("span", { className: "cell-kind-tag", textContent: c.kind }))
+    }
+    if (c.status === "stale") { metaLeft.push(domEl("span", { className: "cell-stale-badge", textContent: "stale" })) }
+    if (durStr) {
+        metaLeft.push(domEl("span", { className: isRunning ? "cell-dur cell-elapsed-live" : "cell-dur", "data-cell": c.id }, [iconEl(isRunning ? "ri-loader-4-line" : "ri-time-line"), ` ${durStr}`]))
+    }
+    if (c.waveIndex >= 0 && isExec) { metaLeft.push(domEl("span", { className: "cell-wave", textContent: `w${c.waveIndex}` })) }
+
+    const actChildren = renderExtCellActionsDom(c)
+    if (c.kind !== "control") {
+        actChildren.push(domEl("button", { type: "button", className: "icon-btn-xs", title: "Edit source", "aria-label": `Edit cell ${c.id}`, onClick: (ev) => { ev.stopPropagation(); window.upnoteStartEdit(c.id) } }, [iconEl("ri-edit-line")]))
+    }
+    actChildren.push(
+        domEl("button", { type: "button", className: "icon-btn-xs", title: "Move up", "aria-label": `Move cell ${c.id} up`, onClick: (ev) => { ev.stopPropagation(); window.upnoteMoveCell(c.id, Math.max(0, i - 1)) } }, [iconEl("ri-arrow-up-s-line")]),
+        domEl("button", { type: "button", className: "icon-btn-xs", title: "Move down", "aria-label": `Move cell ${c.id} down`, onClick: (ev) => { ev.stopPropagation(); window.upnoteMoveCell(c.id, Math.min(total - 1, i + 1)) } }, [iconEl("ri-arrow-down-s-line")]),
+        domEl("button", { type: "button", className: "icon-btn-xs", title: "Delete cell", "aria-label": `Delete cell ${c.id}`, onClick: (ev) => { ev.stopPropagation(); window.upnoteDeleteCell(c.id) } }, [iconEl("ri-delete-bin-line")])
+    )
+
+    let bodyNode = null
+    if (c.kind === "control" && c.widget) {
+        bodyNode = renderWidgetDom(c)
+    } else if (isEditing) {
+        const lineCount = Math.max(3, String(c.source || "").split("\n").length + 1)
+        bodyNode = domEl("textarea", {
+            className: "cell-editor",
+            "data-cell": c.id,
+            "aria-label": `Source editor for cell ${c.id}`,
+            rows: String(lineCount),
+            spellcheck: "false",
+            value: c.source || "",
+            onClick: (ev) => ev.stopPropagation(),
+            onFocus: () => setMode("edit"),
+            onKeydown: (ev) => window.upnoteEditorKey(ev, c.id, ev.target),
+            onBlur: (ev) => window.upnoteFinishEdit(c.id, ev.target.value)
+        })
+    } else if (c.kind === "markdown") {
+        bodyNode = renderMarkdownViewDom(c.id, c.source)
+    } else {
+        bodyNode = renderCodeViewDom(c.id, c.source, lang)
+    }
+
+    const bodyChildren = [
+        domEl("div", { className: "cell-meta" }, [
+            domEl("div", { className: "cell-meta-left" }, metaLeft),
+            domEl("div", { className: "cell-actions" }, actChildren)
+        ]),
+        domEl("div", { className: "cell-source-wrap" }, [bodyNode])
+    ]
+    if (c.outputs && c.outputs.length > 0 && c.kind !== "control") {
+        const outBox = domEl("div", { className: "cell-out" })
+        for (let oi = 0; oi < c.outputs.length; oi++) { outBox.appendChild(renderOutputDom(c.id, c.outputs[oi])) }
+        bodyChildren.push(outBox)
+    }
+    return domEl("article", {
+        className: cls,
+        "data-id": c.id,
+        "data-kind": c.kind,
+        onClick: () => window.upnoteSelectCell(c.id)
+    }, [
+        domEl("div", { className: "cell-shell" }, [
+            domEl("div", { className: "cell-gutter" }, gutterChildren),
+            domEl("div", { className: "cell-body" }, bodyChildren)
+        ])
+    ])
+}
+
+func renderCells() {
+    const el = document.getElementById("cellList")
+    if (!el || !currentNotebook) { return }
+    clearNode(el)
+    const cells = currentNotebook.cells || []
+    if (cells.length === 0) {
+        el.appendChild(renderEmptyStateDom())
+        return
+    }
+    const nbNeighbors = getDagNeighbors(selectedCellId)
+    for (let i = 0; i < cells.length; i++) {
+        el.appendChild(renderSingleCellCard(cells[i], i, cells.length, nbNeighbors))
+    }
+    el.appendChild(domEl("div", { className: "cell-add-strip" }, [
+        domEl("button", { type: "button", className: "add-strip-btn", onClick: () => window.upnoteAddCell("code") }, [iconEl("ri-code-s-slash-line"), " Code"]),
+        domEl("button", { type: "button", className: "add-strip-btn", onClick: () => window.upnoteAddCell("sql") }, [iconEl("ri-database-2-line"), " SQL"]),
+        domEl("button", { type: "button", className: "add-strip-btn", onClick: () => window.upnoteAddCell("markdown") }, [iconEl("ri-markdown-line"), " Markdown"]),
+        domEl("button", { type: "button", className: "add-strip-btn", onClick: () => window.upnoteAddCell("control") }, [iconEl("ri-equalizer-line"), " Control"])
+    ]))
+}

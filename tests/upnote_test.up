@@ -4,14 +4,16 @@ import file
 import path
 import net
 import time
-import { Cell, CellOutput, Notebook, WidgetSpec, createStarterNotebook, findIndexById, htmlEscape, isIdentStart, isUpKeyword, jsonEscape, parseIpynbJson, parseUpnbJson, readNotebook, writeNotebook } from model
+import { Cell, CellOutput, Notebook, WidgetSpec, createStarterNotebook, findIndexById, htmlEscape, isIdentStart, isUpKeyword, jsonEscape, parseUpnbJson, writeNotebook } from model
+import { parseIpynbJson, readNotebook, toIpynbJson } from ipynb
 import { buildNotebookDag, dagToJson, reactiveDownstream, transitiveUpstream } from dag
 import { buildNotebookProfile, formatMemoryBytes, profileToJson, renderProfileTimeline } from profiler
 import { binCacheKey, binCacheStatsJson, clearBinCache, executeCodeCell, hexEncodeArg, parseRichOutputs, resolveBinCacheDir, runNotebook, runNotebookFresh, runReactiveFromCell, runReactiveWidget, runReactiveWidgets, runSingleCell, widgetDeclLine, widgetParamDeclLine } from kernel
 import { detectTerminalProtocol, encodeIterm2Osc1337, encodeKittyBase64, encodeSixelWaveform, renderAudioWaveformBars, renderBrailleChart, renderRichTerminalNotebook, renderTerminalAudioOutput, renderTerminalCellOutput, renderTerminalImageOutput, renderTerminalPlotJson, renderTerminalTableJson } from terminal
 import { exportHtml, exportMarkdown, exportUpScript, renderTerminalNotebook } from export
 import { liveFontsCss, liveWebUiCss, liveWebUiJs } from webui_assets
-import { NoteServerContext, handleRawHttp, parseHttpContentLength, routeNoteContext, routeNoteRequest, serveNotebookFile } from server
+import { NoteServerContext } from server_html
+import { handleRawHttp, parseHttpContentLength, routeNoteContext, routeNoteRequest, serveNotebookFile } from server
 import { runCli, upnoteHelpText, upnoteVersion } from cli
 import { AuthConfig, extractAuthToken } from auth
 import { createWorkspaceDir, createWorkspaceNotebook, deleteWorkspaceEntry, isSafeWorkspaceRelPath, listWorkspaceEntries, listWorkspaceJson, readWorkspaceFile, renameWorkspaceEntry, writeWorkspaceFile } from files

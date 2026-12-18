@@ -1,7 +1,7 @@
 # upnote: Rich ecosystem visualizers (up.data, up.num, up.audio, up.image, up.ml, up.plot), syntax highlighting, and upterm OSC 7770 bridge
 
 import json
-import { CellOutput, htmlEscape, isIdentChar, isUpKeyword, noteJsonEscape } from model
+import { CellOutput, htmlEscape, isIdentChar, isUpKeyword, noteJsonEscape, sliceBytes } from model
 
 ## Escape HTML special characters for visualizer markup.
 ##
@@ -25,6 +25,52 @@ func isUpKeyword(tok: str) -> bool {
 ## @return True when letter, digit, or underscore.
 func visIsIdent(b: int) -> bool {
     return b.isIdentChar()
+}
+
+## Sanitize untrusted HTML/SVG fragments by stripping script/iframe/object tags, inline event handlers, and javascript: URIs.
+##
+## @param raw Raw HTML or SVG string.
+## @return Sanitized HTML/SVG string safe for static export rendering.
+func sanitizeExportMarkup(raw: str) -> str {
+    out = raw
+    # Strip <script ...>...</script> and <iframe ...>...</iframe> blocks case-insensitively
+    tags = ["script", "iframe", "object", "embed", "foreignobject"]
+    for ti in range(len(tags)) {
+        tag = tags[ti]
+        guard = 0
+        while guard < 64 {
+            guard += 1
+            low = out.toLower()
+            openPos = low.indexOf("<" + tag)
+            if openPos < 0 { break }
+            closeTag = "</" + tag + ">"
+            closePos = low.indexOf(closeTag)
+            if closePos > openPos {
+                before = out.sliceBytes(0, openPos)
+                afterStart = closePos + len(closeTag)
+                after = out.sliceBytes(afterStart, len(out) - afterStart)
+                out = before + after
+            } else {
+                gt = low.indexOf(">")
+                if gt > openPos {
+                    out = out.sliceBytes(0, openPos) + out.sliceBytes(gt + 1, len(out) - gt - 1)
+                } else {
+                    out = out.sliceBytes(0, openPos)
+                }
+            }
+        }
+    }
+    # Neutralize javascript: URIs and inline on* event attributes
+    out = out.replace("javascript:", "blocked:")
+    out = out.replace("JAVASCRIPT:", "blocked:")
+    out = out.replace("JavaScript:", "blocked:")
+    evNames = ["onerror=", "onload=", "onclick=", "onmouseover=", "onfocus=", "oninput=", "onchange=", "onsubmit=", "onanimationstart="]
+    for ei in range(len(evNames)) {
+        ev = evNames[ei]
+        out = out.replace(ev, "data-blocked-ev=")
+        out = out.replace(ev.toUpper(), "data-blocked-ev=")
+    }
+    return out
 }
 
 ## Highlight this up source code string into UpLight semantic HTML spans.
@@ -57,9 +103,7 @@ func highlightUpHtml(code: str) -> str {
         while i < n {
             b = ln.byteAt(i)
             if b == 35 {
-                seg = StrBuf()
-                seg.append(ln.readN(i, n - i))
-                out.append("<span class=\"tok-com\">" + visEscapeHtml(seg.str()) + "</span>")
+                out.append("<span class=\"tok-com\">" + visEscapeHtml(ln.sliceBytes(i, n - i)) + "</span>")
                 break
             }
             if b == 34 || b == 39 {
@@ -72,37 +116,25 @@ func highlightUpHtml(code: str) -> str {
                     i += 1
                     if c == q { break }
                 }
-                seg = StrBuf()
-                seg.append(ln.readN(start, i - start))
-                out.append("<span class=\"tok-str\">" + visEscapeHtml(seg.str()) + "</span>")
+                out.append("<span class=\"tok-str\">" + visEscapeHtml(ln.sliceBytes(start, i - start)) + "</span>")
                 continue
             }
             if b >= 48 && b <= 57 {
                 start = i
                 while i < n && ((ln.byteAt(i) >= 48 && ln.byteAt(i) <= 57) || ln.byteAt(i) == 46) { i += 1 }
-                seg = StrBuf()
-                seg.append(ln.readN(start, i - start))
-                out.append("<span class=\"tok-num\">" + visEscapeHtml(seg.str()) + "</span>")
+                out.append("<span class=\"tok-num\">" + visEscapeHtml(ln.sliceBytes(start, i - start)) + "</span>")
                 continue
             }
             if (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 95 {
                 start = i
                 while i < n && visIsIdent(ln.byteAt(i)) { i += 1 }
-                seg = StrBuf()
-                seg.append(ln.readN(start, i - start))
-                tok = seg.str()
-                if isUpKeyword(tok) {
-                    out.append("<span class=\"tok-kw\">" + visEscapeHtml(tok) + "</span>")
-                } else if i < n && ln.byteAt(i) == 40 {
-                    out.append("<span class=\"tok-fn\">" + visEscapeHtml(tok) + "</span>")
-                } else {
-                    out.append(visEscapeHtml(tok))
-                }
+                tok = ln.sliceBytes(start, i - start)
+                if isUpKeyword(tok) { out.append("<span class=\"tok-kw\">" + visEscapeHtml(tok) + "</span>") }
+                else if i < n && ln.byteAt(i) == 40 { out.append("<span class=\"tok-fn\">" + visEscapeHtml(tok) + "</span>") }
+                else { out.append(visEscapeHtml(tok)) }
                 continue
             }
-            seg = StrBuf()
-            seg.append(ln.readN(i, 1))
-            out.append(visEscapeHtml(seg.str()))
+            out.append(visEscapeHtml(ln.sliceBytes(i, 1)))
             i += 1
         }
     }
@@ -126,12 +158,7 @@ func highlightUpAnsi(code: str, ansi: bool) -> str {
         i = 0
         while i < n {
             b = ln.byteAt(i)
-            if b == 35 {
-                out.append(esc + "[90m")
-                out.append(ln.readN(i, n - i))
-                out.append(esc + "[0m")
-                break
-            }
+            if b == 35 { out.append(esc + "[90m" + ln.sliceBytes(i, n - i) + esc + "[0m"); break }
             if b == 34 || b == 39 {
                 q = b
                 start = i
@@ -142,32 +169,22 @@ func highlightUpAnsi(code: str, ansi: bool) -> str {
                     i += 1
                     if c == q { break }
                 }
-                out.append(esc + "[32m")
-                out.append(ln.readN(start, i - start))
-                out.append(esc + "[0m")
+                out.append(esc + "[32m" + ln.sliceBytes(start, i - start) + esc + "[0m")
                 continue
             }
             if b >= 48 && b <= 57 {
                 start = i
                 while i < n && ((ln.byteAt(i) >= 48 && ln.byteAt(i) <= 57) || ln.byteAt(i) == 46) { i += 1 }
-                out.append(esc + "[33m")
-                out.append(ln.readN(start, i - start))
-                out.append(esc + "[0m")
+                out.append(esc + "[33m" + ln.sliceBytes(start, i - start) + esc + "[0m")
                 continue
             }
             if (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 95 {
                 start = i
                 while i < n && visIsIdent(ln.byteAt(i)) { i += 1 }
-                seg = StrBuf()
-                seg.append(ln.readN(start, i - start))
-                tok = seg.str()
-                if isUpKeyword(tok) {
-                    out.append(esc + "[1;36m" + tok + esc + "[0m")
-                } else if i < n && ln.byteAt(i) == 40 {
-                    out.append(esc + "[34m" + tok + esc + "[0m")
-                } else {
-                    out.append(tok)
-                }
+                tok = ln.sliceBytes(start, i - start)
+                if isUpKeyword(tok) { out.append(esc + "[1;36m" + tok + esc + "[0m") }
+                else if i < n && ln.byteAt(i) == 40 { out.append(esc + "[34m" + tok + esc + "[0m") }
+                else { out.append(tok) }
                 continue
             }
             out.append(ln.readN(i, 1))
@@ -177,14 +194,121 @@ func highlightUpAnsi(code: str, ansi: bool) -> str {
     return out.str()
 }
 
-## Render any rich CellOutput (up.plot, up.data, up.num, up.audio, up.image, up.ml, SVG, PNG, HTML, text) into web-grade HTML.
+## Render an application/vnd.up.table+json payload into an HTML table fragment.
+##
+## @param rawJson JSON table payload.
+## @return HTML table string or empty string on parse failure.
+func renderTableOutputHtml(rawJson: str) -> str {
+    try {
+        obj = json.parse(rawJson)
+        if !obj.has("columns") { return "" }
+        sb = StrBuf()
+        sb.append("<div class=\"un-rich-table-wrap\"><table class=\"un-rich-table\"><thead><tr>")
+        cols = obj.get("columns")
+        for c in range(cols.len()) {
+            co = cols.at(c)
+            dt = ""
+            if co.has("dtype") { dt = " <span class=\"un-dtype\">" + visEscapeHtml("" + co.get("dtype").asStr()) + "</span>" }
+            sb.append("<th>" + visEscapeHtml("" + co.get("name").asStr()) + dt + "</th>")
+        }
+        sb.append("</tr></thead><tbody>")
+        if obj.has("rows") {
+            rows = obj.get("rows")
+            maxR = min(50, rows.len())
+            for r in range(maxR) {
+                row = rows.at(r)
+                sb.append("<tr>")
+                for c in range(cols.len()) {
+                    cn = "" + cols.at(c).get("name").asStr()
+                    val = ""
+                    if row.has(cn) {
+                        v = row.get(cn)
+                        vk = v.kind()
+                        if vk == "string" { val = "" + v.asStr() }
+                        else if vk == "int" { val = str(v.asInt()) }
+                        else if vk == "float" || vk == "number" { val = formatFloat(v.asFloat(), 4) }
+                        else if vk == "bool" { if v.asBool() { val = "true" } else { val = "false" } }
+                    }
+                    sb.append("<td>" + visEscapeHtml(val) + "</td>")
+                }
+                sb.append("</tr>")
+            }
+        }
+        sb.append("</tbody></table></div>")
+        return sb.str()
+    } catch e { return "" }
+}
+
+## Render a single metric card HTML block from a parsed metric JSON object.
+##
+## @param it Parsed JSON metric object.
+## @return HTML metric card markup.
+func renderSingleMetricCardHtml(it: Json) -> str {
+    lbl = "Metric"
+    val = "-"
+    delta = ""
+    if it.has("label") { lbl = "" + it.get("label").asStr() }
+    if it.has("value") {
+        vk = it.get("value").kind()
+        if vk == "string" { val = "" + it.get("value").asStr() }
+        else if vk == "int" { val = str(it.get("value").asInt()) }
+        else if vk == "float" || vk == "number" { val = formatFloat(it.get("value").asFloat(), 3) }
+    }
+    if it.has("delta") { delta = "" + it.get("delta").asStr() }
+    sb = StrBuf()
+    sb.append("<div class=\"un-metric-card\"><div class=\"un-metric-lbl\">" + visEscapeHtml(lbl) + "</div><div class=\"un-metric-val\">" + visEscapeHtml(val) + "</div>")
+    if len(delta) > 0 { sb.append("<div class=\"un-metric-delta\">" + visEscapeHtml(delta) + "</div>") }
+    sb.append("</div>")
+    return sb.str()
+}
+
+## Render an application/vnd.upnote.metric+json payload into KPI card grid HTML.
+##
+## @param rawJson JSON metric payload.
+## @return HTML metric grid string or empty string on parse failure.
+func renderMetricOutputHtml(rawJson: str) -> str {
+    try {
+        obj = json.parse(rawJson)
+        sb = StrBuf()
+        sb.append("<div class=\"un-metric-grid\">")
+        if obj.has("metrics") && obj.get("metrics").kind() == "array" {
+            arr = obj.get("metrics")
+            for mi in range(arr.len()) { sb.append(renderSingleMetricCardHtml(arr.at(mi))) }
+        } else {
+            sb.append(renderSingleMetricCardHtml(obj))
+        }
+        sb.append("</div>")
+        return sb.str()
+    } catch e { return "" }
+}
+
+## Render an ecosystem visualizer JSON card (tensor, audio, image, ml) into sanitized HTML.
+##
+## @param mime MIME type tag.
+## @param rawJson JSON payload string.
+## @return HTML card string or empty string on failure.
+func renderEcoCardHtml(mime: str, rawJson: str) -> str {
+    try {
+        obj = json.parse(rawJson)
+        sb = StrBuf()
+        sb.append("<div class=\"un-eco-card\" data-mime=\"" + visEscapeHtml(mime) + "\">")
+        if obj.has("title") { sb.append("<div class=\"un-eco-hdr\">" + visEscapeHtml("" + obj.get("title").asStr()) + "</div>") }
+        if obj.has("svg") { sb.append("<div class=\"un-rich-svg\">" + sanitizeExportMarkup(obj.get("svg").asStr()) + "</div>") }
+        if obj.has("summary") { sb.append("<div class=\"un-eco-meta\">" + visEscapeHtml("" + obj.get("summary").asStr()) + "</div>") }
+        else if obj.has("dtype") { sb.append("<div class=\"un-eco-meta\">dtype=" + visEscapeHtml("" + obj.get("dtype").asStr()) + "</div>") }
+        sb.append("</div>")
+        return sb.str()
+    } catch e { return "" }
+}
+
+## Render any rich CellOutput (up.plot, up.data, up.num, up.audio, up.image, up.ml, SVG, PNG, HTML, text) into sanitized HTML.
 ##
 ## @param out CellOutput MIME record.
 ## @return Rendered HTML fragment string.
 func renderCellOutputHtml(out: CellOutput) -> str {
     m = out.mime
     if m == "image/svg+xml" || m == "text/html" {
-        return "<div class=\"un-rich-svg\">" + out.data + "</div>"
+        return "<div class=\"un-rich-svg\">" + sanitizeExportMarkup(out.data) + "</div>"
     }
     if m == "image/png" || m == "image/webp" || m == "image/jpeg" {
         srcUrl = out.data
@@ -195,110 +319,27 @@ func renderCellOutputHtml(out: CellOutput) -> str {
     }
     if m == "audio/wav" || m == "audio/ogg" || m == "audio/mpeg" {
         srcUrl = out.data
-        if !srcUrl.startsWith("data:") && !srcUrl.startsWith("http://") && !srcUrl.startsWith("https://") && !srcUrl.endsWith(".wav") && !srcUrl.endsWith(".ogg") && !srcUrl.endsWith(".mp3") {
-            srcUrl = "data:" + m + ";base64," + srcUrl
-        }
+        if !srcUrl.startsWith("data:") && !srcUrl.startsWith("http://") && !srcUrl.startsWith("https://") { srcUrl = "data:" + m + ";base64," + srcUrl }
         return "<audio controls class=\"un-rich-audio\" src=\"" + visEscapeHtml(srcUrl) + "\" style=\"width:100%\"></audio>"
     }
     if m == "video/mp4" || m == "video/webm" {
         srcUrl = out.data
-        if !srcUrl.startsWith("data:") && !srcUrl.startsWith("http://") && !srcUrl.startsWith("https://") && !srcUrl.endsWith(".mp4") && !srcUrl.endsWith(".webm") {
-            srcUrl = "data:" + m + ";base64," + srcUrl
-        }
+        if !srcUrl.startsWith("data:") && !srcUrl.startsWith("http://") && !srcUrl.startsWith("https://") { srcUrl = "data:" + m + ";base64," + srcUrl }
         return "<video controls class=\"un-rich-video\" src=\"" + visEscapeHtml(srcUrl) + "\" style=\"max-width:100%;border-radius:6px\"></video>"
     }
     if m == "application/vnd.up.plot+json" {
         try {
             obj = json.parse(out.data)
-            if obj.has("svg") {
-                return "<div class=\"un-rich-plot\">" + obj.get("svg").asStr() + "</div>"
-            }
+            if obj.has("svg") { return "<div class=\"un-rich-plot\">" + sanitizeExportMarkup(obj.get("svg").asStr()) + "</div>" }
         } catch e {}
     }
-    if m == "application/vnd.up.table+json" {
-        try {
-            obj = json.parse(out.data)
-            if obj.has("columns") {
-                sb = StrBuf()
-                sb.append("<div class=\"un-rich-table-wrap\"><table class=\"un-rich-table\"><thead><tr>")
-                cols = obj.get("columns")
-                for c in range(cols.len()) {
-                    co = cols.at(c)
-                    dt = ""
-                    if co.has("dtype") { dt = " <span class=\"un-dtype\">" + visEscapeHtml("" + co.get("dtype").asStr()) + "</span>" }
-                    sb.append("<th>" + visEscapeHtml("" + co.get("name").asStr()) + dt + "</th>")
-                }
-                sb.append("</tr></thead><tbody>")
-                if obj.has("rows") {
-                    rows = obj.get("rows")
-                    maxR = min(50, rows.len())
-                    for r in range(maxR) {
-                        row = rows.at(r)
-                        sb.append("<tr>")
-                        for c in range(cols.len()) {
-                            cn = "" + cols.at(c).get("name").asStr()
-                            val = ""
-                            if row.has(cn) {
-                                v = row.get(cn)
-                                vk = v.kind()
-                                if vk == "string" { val = "" + v.asStr() }
-                                else if vk == "int" { val = str(v.asInt()) }
-                                else if vk == "float" || vk == "number" { val = formatFloat(v.asFloat(), 4) }
-                                else if vk == "bool" { if v.asBool() { val = "true" } else { val = "false" } }
-                            }
-                            sb.append("<td>" + visEscapeHtml(val) + "</td>")
-                        }
-                        sb.append("</tr>")
-                    }
-                }
-                sb.append("</tbody></table></div>")
-                return sb.str()
-            }
-        } catch e {}
+    if m == "application/vnd.up.table+json" || m == "application/vnd.up.data+json" {
+        tbl = renderTableOutputHtml(out.data)
+        if len(tbl) > 0 { return tbl }
     }
     if m == "application/vnd.upnote.metric+json" {
-        try {
-            obj = json.parse(out.data)
-            sb = StrBuf()
-            sb.append("<div class=\"un-metric-grid\">")
-            if obj.has("metrics") && obj.get("metrics").kind() == "array" {
-                arr = obj.get("metrics")
-                for mi in range(arr.len()) {
-                    it = arr.at(mi)
-                    lbl = "Metric"
-                    val = "-"
-                    delta = ""
-                    if it.has("label") { lbl = "" + it.get("label").asStr() }
-                    if it.has("value") {
-                        vk = it.get("value").kind()
-                        if vk == "string" { val = "" + it.get("value").asStr() }
-                        else if vk == "int" { val = str(it.get("value").asInt()) }
-                        else if vk == "float" || vk == "number" { val = formatFloat(it.get("value").asFloat(), 3) }
-                    }
-                    if it.has("delta") { delta = "" + it.get("delta").asStr() }
-                    sb.append("<div class=\"un-metric-card\"><div class=\"un-metric-lbl\">" + visEscapeHtml(lbl) + "</div><div class=\"un-metric-val\">" + visEscapeHtml(val) + "</div>")
-                    if len(delta) > 0 { sb.append("<div class=\"un-metric-delta\">" + visEscapeHtml(delta) + "</div>") }
-                    sb.append("</div>")
-                }
-            } else {
-                lbl = "Metric"
-                val = "-"
-                delta = ""
-                if obj.has("label") { lbl = "" + obj.get("label").asStr() }
-                if obj.has("value") {
-                    vk = obj.get("value").kind()
-                    if vk == "string" { val = "" + obj.get("value").asStr() }
-                    else if vk == "int" { val = str(obj.get("value").asInt()) }
-                    else if vk == "float" || vk == "number" { val = formatFloat(obj.get("value").asFloat(), 3) }
-                }
-                if obj.has("delta") { delta = "" + obj.get("delta").asStr() }
-                sb.append("<div class=\"un-metric-card\"><div class=\"un-metric-lbl\">" + visEscapeHtml(lbl) + "</div><div class=\"un-metric-val\">" + visEscapeHtml(val) + "</div>")
-                if len(delta) > 0 { sb.append("<div class=\"un-metric-delta\">" + visEscapeHtml(delta) + "</div>") }
-                sb.append("</div>")
-            }
-            sb.append("</div>")
-            return sb.str()
-        } catch e {}
+        mc = renderMetricOutputHtml(out.data)
+        if len(mc) > 0 { return mc }
     }
     if m == "text/markdown" || m == "application/vnd.up.markdown+text" {
         mdLines = out.data.split("\n")
@@ -306,18 +347,10 @@ func renderCellOutputHtml(out: CellOutput) -> str {
         sb.append("<div class=\"un-rich-md\">")
         for li in range(len(mdLines)) {
             ln = mdLines[li].trim()
-            if ln.startsWith("### ") {
-                seg = StrBuf(); seg.append(ln.readN(4, len(ln) - 4))
-                sb.append("<h4>" + visEscapeHtml(seg.str()) + "</h4>")
-            } else if ln.startsWith("## ") {
-                seg = StrBuf(); seg.append(ln.readN(3, len(ln) - 3))
-                sb.append("<h3>" + visEscapeHtml(seg.str()) + "</h3>")
-            } else if ln.startsWith("# ") {
-                seg = StrBuf(); seg.append(ln.readN(2, len(ln) - 2))
-                sb.append("<h2>" + visEscapeHtml(seg.str()) + "</h2>")
-            } else if len(ln) > 0 {
-                sb.append("<p>" + visEscapeHtml(ln) + "</p>")
-            }
+            if ln.startsWith("### ") { sb.append("<h4>" + visEscapeHtml(ln.sliceBytes(4, len(ln) - 4)) + "</h4>") }
+            else if ln.startsWith("## ") { sb.append("<h3>" + visEscapeHtml(ln.sliceBytes(3, len(ln) - 3)) + "</h3>") }
+            else if ln.startsWith("# ") { sb.append("<h2>" + visEscapeHtml(ln.sliceBytes(2, len(ln) - 2)) + "</h2>") }
+            else if len(ln) > 0 { sb.append("<p>" + visEscapeHtml(ln) + "</p>") }
         }
         sb.append("</div>")
         return sb.str()
@@ -326,24 +359,8 @@ func renderCellOutputHtml(out: CellOutput) -> str {
         return "<div class=\"un-json-card\"><pre class=\"un-out-text\">" + visEscapeHtml(out.data) + "</pre></div>"
     }
     if m == "application/vnd.up.tensor+json" || m == "application/vnd.up.audio+json" || m == "application/vnd.up.image+json" || m == "application/vnd.up.ml+json" {
-        try {
-            obj = json.parse(out.data)
-            sb = StrBuf()
-            sb.append("<div class=\"un-eco-card\" data-mime=\"" + visEscapeHtml(m) + "\">")
-            if obj.has("title") {
-                sb.append("<div class=\"un-eco-hdr\">" + visEscapeHtml("" + obj.get("title").asStr()) + "</div>")
-            }
-            if obj.has("svg") {
-                sb.append("<div class=\"un-rich-svg\">" + obj.get("svg").asStr() + "</div>")
-            }
-            if obj.has("summary") {
-                sb.append("<div class=\"un-eco-meta\">" + visEscapeHtml("" + obj.get("summary").asStr()) + "</div>")
-            } else if obj.has("dtype") {
-                sb.append("<div class=\"un-eco-meta\">dtype=" + visEscapeHtml("" + obj.get("dtype").asStr()) + "</div>")
-            }
-            sb.append("</div>")
-            return sb.str()
-        } catch e {}
+        ec = renderEcoCardHtml(m, out.data)
+        if len(ec) > 0 { return ec }
     }
     return "<pre class=\"un-out-text\">" + visEscapeHtml(out.data) + "</pre>"
 }

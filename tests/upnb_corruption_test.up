@@ -4,7 +4,8 @@ import file
 import path
 import os
 import time
-import { Cell, Notebook, parseIpynbJson, parseUpnbJson, readNotebookRecover, recoverUpnbJson, writeNotebook } from model
+import { Cell, Notebook, parseUpnbJson, recoverUpnbJson, writeNotebook } from model
+import { parseIpynbJson, readNotebookRecover } from ipynb
 
 test "upnb_corruption: strict parser rejects invalid JSON and non-object roots" {
     badInputs = ["", "not json at all", "[1, 2, 3]", "\"just a string\"", "42", "{\"title\":"]

@@ -1,0 +1,114 @@
+# Native reactive SQL cell engine tests (DDL/DML, WHERE, LIKE, JOIN, GROUP BY aggregates, ORDER BY, LIMIT/OFFSET, $var bindings)
+
+import { Cell, Notebook } from model
+import { sliderWidget, textWidget } from widgets
+import { runNotebook, runReactiveWidget } from kernel
+import { SqlTable, interpolateSqlVars, parseUpDataTable, sqlIsNumeric, sqlLikeMatch, sqlSplitComma } from sql_table
+import { buildNotebookDag } from dag
+
+test "sql_cells: SqlTable JSON roundtrip, parameter interpolation, LIKE, and numeric helpers" {
+    assert(sqlIsNumeric("42"))
+    assert(sqlIsNumeric("-3.14"))
+    assert(!sqlIsNumeric("abc"))
+    assert(!sqlIsNumeric("1.2.3"))
+    assert(sqlLikeMatch("us-east-1", "us%"))
+    assert(sqlLikeMatch("us-east-1", "%east%"))
+    assert(sqlLikeMatch("us-east-1", "%1"))
+    assert(!sqlLikeMatch("eu-west-1", "us%"))
+
+    parts = sqlSplitComma("a, COUNT(id) AS cnt, 'hello, world'")
+    assertEq(len(parts), 3)
+    assertEq(parts[0], "a")
+    assertEq(parts[2], "'hello, world'")
+
+    vars = Map<str, str>()
+    vars.set("min_ms", "25")
+    vars.set("env", "prod")
+    vars.set("pat", "us%")
+    q = interpolateSqlVars("SELECT * FROM logs WHERE ms >= $min_ms AND env = :env AND reg LIKE {{pat}} AND note != '$min_ms'", vars)
+    assert(q.contains("ms >= 25"))
+    assert(q.contains("env = 'prod'"))
+    assert(q.contains("reg LIKE 'us%'"))
+    assert(q.contains("note != '$min_ms'"))
+
+    t = SqlTable("demo", ["id", "name", "score", "ok"], ["int", "str", "float", "bool"], [["1", "alpha", "9.5", "true"], ["2", "beta", "8.0", "false"]])
+    j = t.toUpDataJson()
+    t2 = parseUpDataTable("demo", j)
+    assertEq(len(t2.columns), 4)
+    assertEq(len(t2.rows), 2)
+    assertEq(t2.colIndex("score"), 2)
+    assertEq(t2.colIndex("demo.name"), 1)
+}
+
+test "sql_cells: reactive SQL pipeline with CREATE/INSERT, upstream up.data table, JOIN, GROUP BY aggregates, ORDER BY, LIMIT, and widget $var" {
+    nb = Notebook("SQL Analytics", "test")
+    _ = nb.addCell(Cell("w_min", "control", "").withWidget(sliderWidget("min_rev", "Min Revenue", 0.0, 500.0, 10.0, 100.0)))
+    _ = nb.addCell(Cell("w_reg", "control", "").withWidget(textWidget("reg_pat", "Region LIKE", "%")))
+    _ = nb.addCell(Cell("sql_seed", "sql", """-- @into orders
+CREATE TABLE orders (id INT, region TEXT, revenue REAL);
+INSERT INTO orders VALUES (1, 'us-east', 250.0);
+INSERT INTO orders VALUES (2, 'us-east', 150.0);
+INSERT INTO orders VALUES (3, 'eu-west', 320.0);
+INSERT INTO orders VALUES (4, 'ap-south', 80.0);
+SELECT * FROM orders ORDER BY id ASC;
+"""))
+    _ = nb.addCell(Cell("sql_regions", "sql", """-- @into regions
+CREATE TABLE regions (region TEXT, tier TEXT);
+INSERT INTO regions VALUES ('us-east', 'gold');
+INSERT INTO regions VALUES ('eu-west', 'gold');
+INSERT INTO regions VALUES ('ap-south', 'silver');
+SELECT * FROM regions;
+"""))
+    _ = nb.addCell(Cell("sql_agg", "sql", """-- @into summary
+SELECT region, COUNT(id) AS cnt, SUM(revenue) AS total_rev, AVG(revenue) AS avg_rev, MIN(revenue) AS min_r, MAX(revenue) AS max_r
+FROM orders
+WHERE revenue >= $min_rev AND region LIKE $reg_pat
+GROUP BY region
+ORDER BY total_rev DESC
+LIMIT 2 OFFSET 0
+"""))
+    _ = nb.addCell(Cell("sql_join", "sql", """SELECT orders.id, orders.region, regions.tier, orders.revenue
+FROM orders
+INNER JOIN regions ON orders.region = regions.region
+WHERE revenue >= $min_rev
+ORDER BY revenue DESC
+"""))
+    _ = nb.addCell(Cell("c_indep", "code", "x = 123\nprint(x)"))
+
+    plan = buildNotebookDag(nb)
+    assert(!plan.hasCycle)
+    # sql_agg depends on w_min, w_reg, sql_seed
+    assert(len(plan.deps[4]) >= 3)
+
+    s1 = runNotebook(nb)
+    assertEq(s1.cellsFailed, 0)
+    assertEq(nb.cells[4].status, "ok")
+    assertEq(nb.cells[4].outputs[0].mime, "application/vnd.up.table+json")
+    aggTbl = parseUpDataTable("summary", nb.cells[4].outputs[0].data)
+    assertEq(len(aggTbl.rows), 2)
+    # us-east total 400.0 > eu-west 320.0
+    assertEq(aggTbl.rows[0][0], "us-east")
+    assertEq(aggTbl.rows[0][1], "2")
+    assert(aggTbl.rows[0][2].startsWith("400"))
+
+    joinTbl = parseUpDataTable("j", nb.cells[5].outputs[0].data)
+    assertEq(len(joinTbl.rows), 3)
+    assertEq(joinTbl.rows[0][2], "gold")
+
+    indepBefore = nb.cells[6].execCount
+    # Raising min_rev to 300 leaves only eu-west (320.0); c_indep must NOT re-run!
+    s2 = runReactiveWidget(nb, "min_rev", "300.0")
+    assertEq(s2.cellsFailed, 0)
+    assertEq(nb.cells[6].execCount, indepBefore)
+    aggTbl2 = parseUpDataTable("summary", nb.cells[4].outputs[0].data)
+    assertEq(len(aggTbl2.rows), 1)
+    assertEq(aggTbl2.rows[0][0], "eu-west")
+
+    # Bad SQL query produces graceful error status without crashing kernel
+    nbErr = Notebook("SQL Error", "test")
+    _ = nbErr.addCell(Cell("bad_sql", "sql", "SELECT * FROM nonexistent_table"))
+    sErr = runNotebook(nbErr)
+    assertEq(sErr.cellsFailed, 1)
+    assertEq(nbErr.cells[0].status, "error")
+    assert(nbErr.cells[0].outputs[0].data.contains("SQL Error"))
+}

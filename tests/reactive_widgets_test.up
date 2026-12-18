@@ -1,0 +1,108 @@
+# Reactive bidirectional widgets (8+ kinds), selective downstream execution isolation, Auto vs Lazy mode, and memoization tests
+
+import { Cell, Notebook } from model
+import { WidgetRegistry, buttonWidget, dateRangeWidget, numberWidget, rangeWidget, selectWidget, sliderWidget, tableWidget, tabsWidget, textWidget, toggleWidget } from widgets
+import { runNotebook, runReactiveWidget, runReactiveWidgets } from kernel
+
+test "reactive_widgets: slider update re-executes ONLY dependent downstream cell exactly once and skips unrelated cell" {
+    nb = Notebook("Reactive Isolation", "test")
+    _ = nb.addCell(Cell("w_gain", "control", "").withWidget(sliderWidget("gain", "Gain", 1.0, 20.0, 1.0, 2.0)))
+    _ = nb.addCell(Cell("c_dep", "code", "scaled = gain * 10.0\nprint(\"scaled=\" + formatFloat(scaled, 1))"))
+    _ = nb.addCell(Cell("c_dep2", "code", "final_v = scaled + 5.0\nprint(\"final=\" + formatFloat(final_v, 1))"))
+    _ = nb.addCell(Cell("c_indep", "code", "unrelated = 777\nprint(\"unrelated=\" + str(unrelated))"))
+
+    s1 = runNotebook(nb)
+    assertEq(s1.cellsFailed, 0)
+    assertEq(s1.cellsExecuted, 4)
+    assert(nb.cells[1].outputs[0].data.contains("scaled=20.0"))
+    assert(nb.cells[2].outputs[0].data.contains("final=25.0"))
+    assert(nb.cells[3].outputs[0].data.contains("unrelated=777"))
+
+    indepCountBefore = nb.cells[3].execCount
+    dep1CountBefore = nb.cells[1].execCount
+    dep2CountBefore = nb.cells[2].execCount
+
+    # Second run with no changes must hit content-hash memoization cache (0 executed)
+    sCache = runNotebook(nb)
+    assertEq(sCache.cellsExecuted, 0)
+    assertEq(sCache.cellsCached, 4)
+
+    # Mutate slider gain -> ONLY w_gain, c_dep, c_dep2 run (3 cells), c_indep NEVER runs!
+    s2 = runReactiveWidget(nb, "gain", "6.0")
+    assertEq(s2.cellsFailed, 0)
+    assertEq(s2.cellsExecuted, 3)
+    assert(nb.cells[1].outputs[0].data.contains("scaled=60.0"))
+    assert(nb.cells[2].outputs[0].data.contains("final=65.0"))
+    assert(nb.cells[1].execCount > dep1CountBefore)
+    assert(nb.cells[2].execCount > dep2CountBefore)
+    assertEq(nb.cells[3].execCount, indepCountBefore)
+}
+
+test "reactive_widgets: Auto vs Lazy execution mode switches between automatic rerun and stale marking" {
+    nb = Notebook("Lazy Mode", "test")
+    _ = nb.addCell(Cell("w_n", "control", "").withWidget(numberWidget("count", "Count", 1.0, 100.0, 1.0, 3.0)))
+    _ = nb.addCell(Cell("c_use", "code", "doubled = count * 2.0\nprint(\"doubled=\" + formatFloat(doubled, 1))"))
+
+    _ = runNotebook(nb)
+    assert(nb.cells[1].outputs[0].data.contains("doubled=6.0"))
+
+    # Switch to Lazy mode: widget update updates value and marks downstream stale without running
+    assert(nb.setExecutionMode("lazy"))
+    assert(!nb.setExecutionMode("bogus"))
+    sLazy = runReactiveWidget(nb, "count", "15.0")
+    assertEq(sLazy.cellsExecuted, 0)
+    assertEq(nb.cells[0].widget.value, "15.0")
+    assertEq(nb.cells[1].status, "stale")
+    assert(nb.cells[1].outputs[0].data.contains("doubled=6.0"))
+
+    # Explicit runNotebook executes the stale cells with the new value
+    sFlush = runNotebook(nb)
+    assertEq(sFlush.cellsFailed, 0)
+    assertEq(nb.cells[1].status, "ok")
+    assert(nb.cells[1].outputs[0].data.contains("doubled=30.0"))
+
+    # Switch back to Auto mode: immediate reactive re-execution resumes
+    assert(nb.setExecutionMode("auto"))
+    sAuto = runReactiveWidget(nb, "count", "20.0")
+    assertEq(sAuto.cellsFailed, 0)
+    assert(nb.cells[1].outputs[0].data.contains("doubled=40.0"))
+}
+
+test "reactive_widgets: all 8+ widget kinds (slider, number, text, dropdown, checkbox, dateRange, tabs, table, button) bind and render cleanly" {
+    nb = Notebook("All Widgets", "test")
+    _ = nb.addCell(Cell("w1", "control", "").withWidget(textWidget("label_txt", "Label", "alpha")))
+    _ = nb.addCell(Cell("w2", "control", "").withWidget(selectWidget("env_opt", "Environment", ["dev", "staging", "prod"], "staging")))
+    _ = nb.addCell(Cell("w3", "control", "").withWidget(toggleWidget("is_live", "Live", true)))
+    _ = nb.addCell(Cell("w4", "control", "").withWidget(dateRangeWidget("period", "Window", "2026-01-01", "2026-03-31")))
+    _ = nb.addCell(Cell("w5", "control", "").withWidget(tabsWidget("view_tab", "View", ["Summary", "Metrics", "Raw"], "Metrics")))
+    rows = ["{\"name\":\"srv-a\",\"ms\":12}", "{\"name\":\"srv-b\",\"ms\":45}"]
+    _ = nb.addCell(Cell("w6", "control", "").withWidget(tableWidget("sel_srv", "Servers", rows, 1)))
+    _ = nb.addCell(Cell("w7", "control", "").withWidget(buttonWidget("clicks", "Trigger")))
+    _ = nb.addCell(Cell("c_out", "code", "print(label_txt + \"|\" + env_opt + \"|\" + str(is_live) + \"|\" + period_start + \"->\" + period_end + \"|\" + view_tab + \"|\" + str(sel_srv_index) + \"|\" + sel_srv_row + \"|\" + str(clicks))"))
+
+    s1 = runNotebook(nb)
+    assertEq(s1.cellsFailed, 0)
+    out1 = nb.cells[7].outputs[0].data
+    assert(out1.contains("alpha|staging|true|2026-01-01->2026-03-31|Metrics|1|"))
+    assert(out1.contains("srv-b"))
+
+    # Batch-update dateRange, tabs, table row selection, and button click
+    s2 = runReactiveWidgets(nb, ["period", "view_tab", "sel_srv", "clicks"], ["2026-04-01..2026-06-30", "Raw", "0", "click"])
+    assertEq(s2.cellsFailed, 0)
+    out2 = nb.cells[7].outputs[0].data
+    assert(out2.contains("2026-04-01->2026-06-30|Raw|0|"))
+    assert(out2.contains("srv-a"))
+    assert(out2.contains("|1"))
+
+    # Verify HTML rendering across all widget types
+    reg = WidgetRegistry()
+    for i in range(7) {
+        h = reg.renderWidgetHtml(nb.cells[i].widget)
+        assert(h.contains("class=\"un-widget\""))
+    }
+    assert(reg.renderWidgetHtml(rangeWidget("r", "R", 0.0, 10.0, 1.0, 2.0, 8.0)).contains("un-range-input"))
+    assert(reg.renderWidgetHtml(numberWidget("n", "N", 0.0, 10.0, 1.0, 4.0)).contains("type=\"number\""))
+    assert(reg.renderWidgetHtml(dateRangeWidget("d", "D", "2026-01-01", "2026-02-01")).contains("type=\"date\""))
+    assert(reg.renderWidgetHtml(tabsWidget("t", "T", ["A", "B"], "A")).contains("un-tabs-strip"))
+    assert(reg.renderWidgetHtml(tableWidget("tb", "TB", rows, 0)).contains("un-wtable"))
+}

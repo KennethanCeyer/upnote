@@ -1,0 +1,451 @@
+# upnote: Native cell binary cache, parameterized widget codegen, source builder, and stdout/telemetry parsers
+
+import crypto
+import file
+import os
+import path
+import { Cell, CellOutput, Notebook, WidgetSpec, noteJsonEscape, sliceBytes } from model
+
+## Parsed internal profiling marker extracted from an instrumented cell binary.
+class CellProfMarker {
+    found: bool
+    execUs: int
+    cpuUs: int
+    peakRssBytes: int
+    allocCount: int
+
+    ## Construct a CellProfMarker.
+    ##
+    ## @param found True when a UPNOTE_PROF line was found.
+    ## @param execUs In-process execution duration in microseconds.
+    ## @param cpuUs In-process CPU time in microseconds.
+    ## @param peakRssBytes Resident set size in bytes at end of cell execution.
+    ## @param allocCount Runtime heap allocation delta during execution.
+    func init(found: bool, execUs: int, cpuUs: int, peakRssBytes: int, allocCount: int) {
+        this.found = found
+        this.execUs = execUs
+        this.cpuUs = cpuUs
+        this.peakRssBytes = peakRssBytes
+        this.allocCount = allocCount
+    }
+}
+
+## Hex-encode a UTF-8 string into lowercase ASCII hex digits for shell-safe cross-platform widget argument transport.
+##
+## @param s Raw string value.
+## @return Lowercase hexadecimal string containing only [0-9a-f].
+func kcHexEncodeArg(s: str) -> str {
+    digits = "0123456789abcdef"
+    sb = StrBuf()
+    for i in range(len(s)) {
+        b = s.byteAt(i)
+        hi = (b / 16) % 16
+        lo = b % 16
+        sb.append(digits.readN(hi, 1))
+        sb.append(digits.readN(lo, 1))
+    }
+    return sb.str()
+}
+
+## Format a widget control binding as typed up variable declaration(s) for static export and direct injection.
+##
+## @param w WidgetSpec descriptor.
+## @return One or more lines of valid up code declaring the bound variable(s).
+func kcWidgetDeclLine(w: WidgetSpec) -> str {
+    if w.kind == "slider" || w.kind == "number" {
+        return w.varName + " = " + formatFloat(w.value.toFloat(), 6)
+    }
+    if w.kind == "range" {
+        lo = w.minVal
+        hi = w.maxVal
+        sep = w.value.indexOf("..")
+        if sep > 0 {
+            lo = w.value.sliceBytes(0, sep).trim().toFloat()
+            hi = w.value.sliceBytes(sep + 2, len(w.value) - sep - 2).trim().toFloat()
+        } else {
+            comma = w.value.indexOf(",")
+            if comma > 0 {
+                lo = w.value.sliceBytes(0, comma).trim().toFloat()
+                hi = w.value.sliceBytes(comma + 1, len(w.value) - comma - 1).trim().toFloat()
+            }
+        }
+        return w.varName + "_min = " + formatFloat(lo, 6) + "\n" + w.varName + "_max = " + formatFloat(hi, 6) + "\n" + w.varName + " = \"" + formatFloat(lo, 4) + ".." + formatFloat(hi, 4) + "\""
+    }
+    if w.kind == "dateRange" {
+        dStart = ""
+        dEnd = ""
+        sep = w.value.indexOf("..")
+        if sep > 0 {
+            dStart = w.value.sliceBytes(0, sep).trim()
+            dEnd = w.value.sliceBytes(sep + 2, len(w.value) - sep - 2).trim()
+        }
+        return w.varName + "_start = \"" + noteJsonEscape(dStart) + "\"\n" + w.varName + "_end = \"" + noteJsonEscape(dEnd) + "\"\n" + w.varName + " = \"" + noteJsonEscape(w.value) + "\""
+    }
+    if w.kind == "table" {
+        idx = 0
+        if len(w.value.trim()) > 0 { idx = w.value.trim().toInt() }
+        rowJson = "{}"
+        if idx >= 0 && idx < len(w.options) { rowJson = w.options[idx] }
+        return w.varName + "_index = " + str(idx) + "\n" + w.varName + "_row = \"" + noteJsonEscape(rowJson) + "\"\n" + w.varName + " = \"" + noteJsonEscape(rowJson) + "\""
+    }
+    if w.kind == "checkbox" || w.kind == "toggle" {
+        low = w.value.trim().toLower()
+        if low == "true" || low == "1" { return w.varName + " = true" }
+        return w.varName + " = false"
+    }
+    if w.kind == "button" {
+        cnt = 0
+        if len(w.value.trim()) > 0 { cnt = w.value.trim().toInt() }
+        return w.varName + " = " + str(cnt)
+    }
+    return w.varName + " = \"" + noteJsonEscape(w.value) + "\""
+}
+
+## Format a widget control binding as a value-invariant parameterized declaration reading UPW:<varName>=<hex> args at runtime.
+##
+## @param w WidgetSpec descriptor.
+## @return One or more lines of valid up code binding the widget variable(s) from runtime args.
+func kcWidgetParamDeclLine(w: WidgetSpec) -> str {
+    vn = w.varName
+    if w.kind == "slider" || w.kind == "number" {
+        return "__uw_" + vn + " = __upnote_widget_arg(\"" + vn + "\", \"0.0\")\n" + vn + " = __uw_" + vn + ".toFloat()"
+    }
+    if w.kind == "range" {
+        loStr = formatFloat(w.minVal, 6)
+        hiStr = formatFloat(w.maxVal, 6)
+        defRange = formatFloat(w.minVal, 4) + ".." + formatFloat(w.maxVal, 4)
+        return "__uw_" + vn + " = __upnote_widget_arg(\"" + vn + "\", \"" + defRange + "\")\n" + vn + "_min = " + loStr + "\n" + vn + "_max = " + hiStr + "\n__uw_s_" + vn + " = __uw_" + vn + ".indexOf(\"..\")\nif __uw_s_" + vn + " > 0 {\n    " + vn + "_min = __uw_" + vn + ".slice(0, __uw_s_" + vn + ").trim().toFloat()\n    " + vn + "_max = __uw_" + vn + ".slice(__uw_s_" + vn + " + 2, len(__uw_" + vn + ")).trim().toFloat()\n} else {\n    __uw_c_" + vn + " = __uw_" + vn + ".indexOf(\",\")\n    if __uw_c_" + vn + " > 0 {\n        " + vn + "_min = __uw_" + vn + ".slice(0, __uw_c_" + vn + ").trim().toFloat()\n        " + vn + "_max = __uw_" + vn + ".slice(__uw_c_" + vn + " + 1, len(__uw_" + vn + ")).trim().toFloat()\n    }\n}\n" + vn + " = formatFloat(" + vn + "_min, 4) + \"..\" + formatFloat(" + vn + "_max, 4)"
+    }
+    if w.kind == "dateRange" {
+        return "__uw_" + vn + " = __upnote_widget_arg(\"" + vn + "\", \"..\")\n" + vn + "_start = \"\"\n" + vn + "_end = \"\"\n__uw_d_" + vn + " = __uw_" + vn + ".indexOf(\"..\")\nif __uw_d_" + vn + " > 0 {\n    " + vn + "_start = __uw_" + vn + ".slice(0, __uw_d_" + vn + ").trim()\n    " + vn + "_end = __uw_" + vn + ".slice(__uw_d_" + vn + " + 2, len(__uw_" + vn + ")).trim()\n}\n" + vn + " = __uw_" + vn
+    }
+    if w.kind == "table" {
+        return "__uw_" + vn + "_idx = __upnote_widget_arg(\"" + vn + "\", \"0\").trim()\n" + vn + "_index = 0\nif len(__uw_" + vn + "_idx) > 0 { " + vn + "_index = __uw_" + vn + "_idx.toInt() }\n" + vn + "_row = __upnote_widget_arg(\"" + vn + "_row\", \"{}\")\n" + vn + " = " + vn + "_row"
+    }
+    if w.kind == "checkbox" || w.kind == "toggle" {
+        return "__uw_" + vn + " = __upnote_widget_arg(\"" + vn + "\", \"false\").trim().toLower()\n" + vn + " = __uw_" + vn + " == \"true\" || __uw_" + vn + " == \"1\""
+    }
+    if w.kind == "button" {
+        return "__uw_" + vn + " = __upnote_widget_arg(\"" + vn + "\", \"0\").trim()\n" + vn + " = 0\nif len(__uw_" + vn + ") > 0 { " + vn + " = __uw_" + vn + ".toInt() }"
+    }
+    return vn + " = __upnote_widget_arg(\"" + vn + "\", \"\")"
+}
+
+## Resolve the directory used for persistent content-addressed native cell binary caching.
+##
+## @return Path to the binary cache directory.
+func kcResolveBinCacheDir() -> str {
+    custom = os.env("UPNOTE_CACHE_DIR")
+    if len(custom) > 0 { return custom }
+    return path.join(file.tempDir(), "upnote_bincache")
+}
+
+## Compute a content-addressed SHA-256 cache key for a compiled parameterized cell binary.
+##
+## @param upBin Compiler path or identifier.
+## @param src Complete generated .up source code for the cell.
+## @return 32-character hex cache key.
+func kcBinCacheKey(upBin: str, src: str) -> str {
+    h = crypto.sha256("upnote-bin-v2|" + upBin + "|" + src)
+    return h.sliceBytes(0, 32)
+}
+
+## Return JSON statistics about the native cell binary cache (directory, entry count, and total bytes).
+##
+## @return JSON object string describing current cache occupancy.
+func kcBinCacheStatsJson() -> str {
+    dir = kcResolveBinCacheDir()
+    entries = 0
+    totalBytes = 0
+    if file.exists(dir) && file.isDir(dir) {
+        files = file.listDir(dir)
+        for i in range(len(files)) {
+            fn = files[i]
+            if fn.startsWith("upnote_cbin_") && !fn.endsWith(".tmp") {
+                fp = path.join(dir, fn)
+                entries += 1
+                totalBytes += file.size(fp)
+            }
+        }
+    }
+    return "{\"dir\":\"" + noteJsonEscape(dir) + "\",\"entries\":" + str(entries) + ",\"bytes\":" + str(totalBytes) + "}"
+}
+
+## Remove all cached native cell binaries from the binary cache directory.
+##
+## @return Number of cached binary files removed.
+func kcClearBinCache() -> int {
+    dir = kcResolveBinCacheDir()
+    removed = 0
+    if !file.exists(dir) || !file.isDir(dir) { return 0 }
+    files = file.listDir(dir)
+    for i in range(len(files)) {
+        fn = files[i]
+        if fn.startsWith("upnote_cbin_") {
+            fp = path.join(dir, fn)
+            if file.exists(fp) && !file.isDir(fp) {
+                _ = file.remove(fp)
+                removed += 1
+            }
+        }
+    }
+    return removed
+}
+
+## Parse raw stdout lines from a cell execution into rich MIME CellOutput entries, stripping hidden UPNOTE_PROF markers.
+##
+## @param rawOut Combined stdout text captured from cell execution.
+## @return List of parsed CellOutput entries.
+func kcParseRichOutputs(rawOut: str) -> List<CellOutput> {
+    outs = List<CellOutput>()
+    plain = StrBuf()
+    lines = rawOut.split("\n")
+    for i in range(len(lines)) {
+        ln = lines[i].replace("\r", "")
+        if ln.startsWith("UPNOTE_PROF:") { continue }
+        if ln.startsWith("UPNOTE_MIME:") {
+            rest = ln.sliceBytes(12, len(ln) - 12)
+            colon = rest.indexOf(":")
+            if colon > 0 {
+                mime = rest.sliceBytes(0, colon)
+                payload = rest.sliceBytes(colon + 1, len(rest) - colon - 1)
+                outs.push(CellOutput(mime, payload))
+                continue
+            }
+        }
+        if len(ln) > 0 {
+            if len(plain.str()) > 0 { plain.append("\n") }
+            plain.append(ln)
+        }
+    }
+    pt = plain.str()
+    if len(pt) > 0 {
+        finalOuts = [CellOutput("text/plain", pt)]
+        for i in range(len(outs)) { finalOuts.push(outs[i]) }
+        return finalOuts
+    }
+    return outs
+}
+
+## Extract the UPNOTE_PROF telemetry marker from raw cell stdout.
+##
+## @param rawOut Raw captured output string.
+## @return Parsed CellProfMarker record.
+func kcParseProfMarker(rawOut: str) -> CellProfMarker {
+    lines = rawOut.split("\n")
+    for i in range(len(lines)) {
+        ln = lines[i].replace("\r", "").trim()
+        if ln.startsWith("UPNOTE_PROF:") {
+            rest = ln.sliceBytes(12, len(ln) - 12)
+            parts = rest.split(":")
+            if len(parts) >= 4 {
+                return CellProfMarker(true, parts[0].toInt(), parts[1].toInt(), parts[2].toInt(), parts[3].toInt())
+            }
+        }
+    }
+    return CellProfMarker(false, 0, 0, 0, 0)
+}
+
+## Resolve the up compiler executable path for notebook cell evaluation.
+##
+## @return Path or command name for up.
+func kcResolveUpCompiler() -> str {
+    envBin = os.env("UP_BIN")
+    if len(envBin) > 0 { return envBin }
+    return "up"
+}
+
+## Return the embedded runtime widget-arg decoder helper snippet injected into parameterized cell sources.
+##
+## @return Up source code snippet defining __upnote_widget_arg.
+func widgetArgRuntimeSnippet() -> str {
+    return """
+func __upnote_hex_nib(c: int) -> int {
+    if c >= 48 && c <= 57 { return c - 48 }
+    if c >= 97 && c <= 102 { return c - 87 }
+    if c >= 65 && c <= 70 { return c - 55 }
+    return 0
+}
+
+func __upnote_hex_decode(h: str) -> str {
+    sb = StrBuf()
+    i = 0
+    while i + 1 < len(h) {
+        sb.appendByte(__upnote_hex_nib(h.byteAt(i)) * 16 + __upnote_hex_nib(h.byteAt(i + 1)))
+        i += 2
+    }
+    return sb.str()
+}
+
+func __upnote_widget_arg(name: str, fallback: str) -> str {
+    prefix = "UPW:" + name + "="
+    argv = os.args()
+    for ai in range(len(argv)) {
+        a = argv[ai]
+        if a.startsWith(prefix) {
+            return __upnote_hex_decode(a.slice(len(prefix), len(a)))
+        }
+    }
+    return fallback
+}
+"""
+}
+
+## Return the embedded CPU microsecond telemetry helper snippet injected into instrumented cell sources.
+##
+## @return Up source code snippet defining __upnote_cpu_us.
+func cpuProfRuntimeSnippet() -> str {
+    return """
+func __upnote_cpu_us(fallbackUs: int) -> int {
+    if file.exists("/proc/self/stat") {
+        st = file.readAll("/proc/self/stat")
+        rp = st.indexOf(") ")
+        if rp > 0 {
+            tail = st.slice(rp + 2, len(st)).split(" ")
+            if len(tail) > 13 {
+                ticks = tail[11].toInt() + tail[12].toInt()
+                if ticks > 0 { return ticks * 10000 }
+            }
+        }
+    }
+    return fallbackUs
+}
+
+"""
+}
+
+## Build the complete instrumented .up source file for a single code cell and its exact upstream prelude.
+##
+## @param preludeImports Import lines collected from transitive upstream cells.
+## @param preludeTopDecls Top-level func/class/struct/enum/const declarations from upstream cells.
+## @param preludeBody Variable and widget statements from upstream cells.
+## @param cell Target Cell to evaluate.
+## @return Complete compilable .up source string with UPNOTE_PROF instrumentation and widget arg decoding.
+func kcBuildCellSource(preludeImports: List<str>, preludeTopDecls: List<str>, preludeBody: List<str>, cell: Cell) -> str {
+    sb = StrBuf()
+    seenImp = Map<str, bool>()
+    baseImps = ["import time", "import os", "import file"]
+    for bi in range(len(baseImps)) {
+        seenImp.set(baseImps[bi], true)
+        sb.append(baseImps[bi] + "\n")
+    }
+    for i in range(len(preludeImports)) {
+        imp = preludeImports[i]
+        if !seenImp.has(imp) { seenImp.set(imp, true); sb.append(imp + "\n") }
+    }
+    cellLines = cell.source.split("\n")
+    cellTopDecls = List<str>()
+    cellBody = List<str>()
+    inTopBlock = false
+    topDepth = 0
+    for i in range(len(cellLines)) {
+        ln = cellLines[i]
+        tr = ln.trim()
+        if !inTopBlock && tr.startsWith("import ") {
+            if !seenImp.has(tr) { seenImp.set(tr, true); sb.append(tr + "\n") }
+            continue
+        }
+        if !inTopBlock && (tr.startsWith("func ") || tr.startsWith("class ") || tr.startsWith("struct ") || tr.startsWith("enum ")) {
+            inTopBlock = true
+            topDepth = 0
+        }
+        if inTopBlock {
+            cellTopDecls.push(ln)
+            for ci in range(len(ln)) {
+                ch = ln.byteAt(ci)
+                if ch == 123 { topDepth += 1 }
+                else if ch == 125 { topDepth -= 1 }
+            }
+            if topDepth <= 0 && tr.endsWith("}") { inTopBlock = false }
+        } else {
+            cellBody.push(ln)
+        }
+    }
+    needsWidgetHelper = false
+    for i in range(len(preludeBody)) {
+        if preludeBody[i].contains("__upnote_widget_arg(") { needsWidgetHelper = true; break }
+    }
+    if needsWidgetHelper { sb.append(widgetArgRuntimeSnippet()) }
+    sb.append(cpuProfRuntimeSnippet())
+    for i in range(len(preludeTopDecls)) { sb.append(preludeTopDecls[i] + "\n") }
+    for i in range(len(cellTopDecls)) { sb.append(cellTopDecls[i] + "\n") }
+    sb.append("\nfunc main() {\n    __un_t0 = time.nowUs()\n    __un_m0 = memLive()\n    __un_f0 = memFreed()\n")
+    for i in range(len(preludeBody)) { sb.append("    " + preludeBody[i] + "\n") }
+    for i in range(len(cellBody)) { sb.append("    " + cellBody[i] + "\n") }
+    sb.append("""    __un_exec_us = time.nowUs() - __un_t0
+    __un_cpu_us = __upnote_cpu_us(__un_exec_us)
+    __un_rss = os.rssBytes()
+    __un_allocs = (memLive() - __un_m0) + (memFreed() - __un_f0)
+    if __un_allocs < 0 { __un_allocs = 0 }
+    print("UPNOTE_PROF:" + str(__un_exec_us) + ":" + str(__un_cpu_us) + ":" + str(__un_rss) + ":" + str(__un_allocs))
+}
+""")
+    return sb.str()
+}
+
+## Collect imports, top-level declarations, and non-print body lines from an upstream cell with optional widget parameterization.
+##
+## @param cell Upstream Cell instance.
+## @param imports Accumulator for import statements.
+## @param topDecls Accumulator for top-level func/class/struct/enum definitions.
+## @param body Accumulator for variable and widget binding statements.
+## @param parameterized When true, emit value-invariant widget declarations reading runtime UPW args.
+func kcCollectUpstreamPreludeMode(cell: Cell, imports: List<str>, topDecls: List<str>, body: List<str>, parameterized: bool) -> nil {
+    if cell.kind == "control" && cell.hasWidget {
+        decl = kcWidgetDeclLine(cell.widget)
+        if parameterized { decl = kcWidgetParamDeclLine(cell.widget) }
+        dlns = decl.split("\n")
+        for di in range(len(dlns)) {
+            if len(dlns[di].trim()) > 0 { body.push(dlns[di]) }
+        }
+        return
+    }
+    if cell.kind != "code" { return }
+    lns = cell.source.split("\n")
+    inTopBlock = false
+    topDepth = 0
+    for li in range(len(lns)) {
+        raw = lns[li]
+        tr = raw.trim()
+        if !inTopBlock && tr.startsWith("import ") { imports.push(tr); continue }
+        if !inTopBlock && (tr.startsWith("func ") || tr.startsWith("class ") || tr.startsWith("struct ") || tr.startsWith("enum ")) {
+            inTopBlock = true
+            topDepth = 0
+        }
+        if inTopBlock {
+            topDecls.push(raw)
+            for ci in range(len(raw)) {
+                ch = raw.byteAt(ci)
+                if ch == 123 { topDepth += 1 }
+                else if ch == 125 { topDepth -= 1 }
+            }
+            if topDepth <= 0 && tr.endsWith("}") { inTopBlock = false }
+        } else if len(tr) > 0 && !tr.startsWith("print(") && !tr.startsWith("#") {
+            body.push(raw)
+        }
+    }
+}
+
+## Build the shell-safe runtime widget argument string for all control cells in an upstream dependency list.
+##
+## @param nb Notebook containing the cells.
+## @param ups Transitive upstream cell indices.
+## @return Leading-space argument string of " UPW:<var>=<hex>" pairs (empty when no upstream widgets).
+func kcBuildWidgetArgString(nb: Notebook, ups: List<int>) -> str {
+    sb = StrBuf()
+    for ui in range(len(ups)) {
+        uc = nb.cells[ups[ui]]
+        if uc.kind == "control" && uc.hasWidget {
+            w = uc.widget
+            sb.append(" UPW:" + w.varName + "=" + kcHexEncodeArg(w.value))
+            if w.kind == "table" {
+                idx = 0
+                if len(w.value.trim()) > 0 { idx = w.value.trim().toInt() }
+                rowJson = "{}"
+                if idx >= 0 && idx < len(w.options) { rowJson = w.options[idx] }
+                sb.append(" UPW:" + w.varName + "_row=" + kcHexEncodeArg(rowJson))
+            }
+        }
+    }
+    return sb.str()
+}

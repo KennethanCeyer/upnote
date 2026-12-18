@@ -1,0 +1,221 @@
+# upnote Live Studio: Marimo/Observable-style bidirectional reactive UI widgets (slider, number, text, dropdown, checkbox, dateRange, tabs, interactive selectable table, button)
+
+func renderTableWidgetDom(w) {
+    const varName = w.varName
+    const opts = Array.isArray(w.options) ? w.options : []
+    const parsedRows = []
+    const colSet = []
+    for (let i = 0; i < opts.length; i++) {
+        try {
+            const obj = typeof opts[i] === "string" ? JSON.parse(opts[i]) : opts[i]
+            parsedRows.push({ _idx: i, data: obj })
+            const ks = Object.keys(obj || {})
+            for (let k = 0; k < ks.length; k++) {
+                if (!colSet.includes(ks[k])) { colSet.push(ks[k]) }
+            }
+        } catch (e) {
+            parsedRows.push({ _idx: i, data: { value: String(opts[i]) } })
+            if (!colSet.includes("value")) { colSet.push("value") }
+        }
+    }
+    const selIdx = Number(w.value || 0)
+    const stateKey = `wtbl_${varName}`
+    const st = tableSortState[stateKey] || { col: null, asc: true, filter: "" }
+    const page = tablePageState[stateKey] || 0
+    const pageSize = 5
+
+    const tbody = domEl("tbody", {})
+    const pagerInfo = domEl("span", { className: "un-tbl-stat" })
+    const prevBtn = domEl("button", { type: "button", className: "un-tbl-btn", textContent: "Prev" })
+    const nextBtn = domEl("button", { type: "button", className: "un-tbl-btn", textContent: "Next" })
+
+    const repaint = (curPage) => {
+        const q = (st.filter || "").toLowerCase()
+        let view = parsedRows.filter((r) => !q || colSet.some((c) => String(r.data[c] == null ? "" : r.data[c]).toLowerCase().includes(q)))
+        if (st.col) {
+            view = view.slice().sort((a, b) => {
+                const av = a.data[st.col]
+                const bv = b.data[st.col]
+                if (typeof av === "number" && typeof bv === "number") { return st.asc ? av - bv : bv - av }
+                return st.asc ? String(av == null ? "" : av).localeCompare(String(bv == null ? "" : bv)) : String(bv == null ? "" : bv).localeCompare(String(av == null ? "" : av))
+            })
+        }
+        const totalPages = Math.max(1, Math.ceil(view.length / pageSize))
+        const clamped = Math.max(0, Math.min(curPage, totalPages - 1))
+        tablePageState[stateKey] = clamped
+        const slice = view.slice(clamped * pageSize, (clamped + 1) * pageSize)
+        clearNode(tbody)
+        for (let r = 0; r < slice.length; r++) {
+            const item = slice[r]
+            const isSel = item._idx === selIdx
+            const tr = domEl("tr", {
+                className: isSel ? "wtbl-row selected" : "wtbl-row",
+                "aria-selected": isSel ? "true" : "false",
+                onClick: () => window.upnoteSetWidget(varName, String(item._idx))
+            })
+            tr.appendChild(domEl("td", { className: "wtbl-sel-cell", textContent: isSel ? "●" : "○" }))
+            for (let c = 0; c < colSet.length; c++) {
+                const v = item.data[colSet[c]]
+                tr.appendChild(domEl("td", { textContent: v == null ? "" : String(v) }))
+            }
+            tbody.appendChild(tr)
+        }
+        pagerInfo.textContent = `Row ${selIdx} selected  /  Page ${clamped + 1}/${totalPages} (${view.length} rows)`
+        prevBtn.disabled = clamped <= 0
+        nextBtn.disabled = clamped + 1 >= totalPages
+    }
+
+    prevBtn.addEventListener("click", () => repaint((tablePageState[stateKey] || 0) - 1))
+    nextBtn.addEventListener("click", () => repaint((tablePageState[stateKey] || 0) + 1))
+
+    const theadRow = domEl("tr", {}, [domEl("th", { textContent: "" })])
+    for (let c = 0; c < colSet.length; c++) {
+        const cname = colSet[c]
+        const arrow = st.col === cname ? (st.asc ? " ↑" : " ↓") : ""
+        theadRow.appendChild(domEl("th", {
+            className: "un-th-sort",
+            textContent: `${cname}${arrow}`,
+            onClick: () => {
+                if (st.col === cname) { st.asc = !st.asc } else { st.col = cname; st.asc = true }
+                tableSortState[stateKey] = st
+                repaint(0)
+            }
+        }))
+    }
+    const filterInp = domEl("input", {
+        type: "search",
+        className: "un-tbl-search",
+        "aria-label": `Filter ${w.label} table`,
+        placeholder: "Filter rows...",
+        value: st.filter || "",
+        onInput: (ev) => {
+            st.filter = ev.target.value || ""
+            tableSortState[stateKey] = st
+            repaint(0)
+        }
+    })
+    repaint(page)
+    return domEl("div", { className: "un-wtable-wrap" }, [
+        domEl("div", { className: "un-tbl-bar" }, [filterInp, pagerInfo, domEl("div", { className: "un-pager-btns" }, [prevBtn, nextBtn])]),
+        domEl("div", { className: "un-tbl-scroll" }, [
+            domEl("table", { className: "un-data-tbl un-wtable-tbl" }, [domEl("thead", {}, [theadRow]), tbody])
+        ])
+    ])
+}
+
+func renderWidgetControlBody(w) {
+    const v = w.varName
+    if (w.kind === "slider") {
+        const valSpan = domEl("span", { className: "widget-val", textContent: String(w.value) })
+        const rng = domEl("input", {
+            type: "range",
+            "aria-label": `${w.label} slider`,
+            min: w.min, max: w.max, step: w.step, value: w.value,
+            onInput: (ev) => window.upnoteWidgetInput(v, ev.target.value, valSpan)
+        })
+        return [domEl("div", { className: "widget-control" }, [rng, valSpan])]
+    }
+    if (w.kind === "number") {
+        const numInp = domEl("input", {
+            type: "number",
+            className: "widget-num-in",
+            "aria-label": `${w.label} number`,
+            min: w.min, max: w.max, step: w.step, value: w.value,
+            onChange: (ev) => window.upnoteSetWidget(v, ev.target.value)
+        })
+        return [domEl("div", { className: "widget-control" }, [numInp])]
+    }
+    if (w.kind === "range") {
+        const parts = String(w.value || "").split("..")
+        const lo = parts[0] || String(w.min)
+        const hi = parts[1] || String(w.max)
+        const loIn = domEl("input", { type: "number", className: "range-in", "aria-label": `${w.label} minimum`, value: lo })
+        const hiIn = domEl("input", { type: "number", className: "range-in", "aria-label": `${w.label} maximum`, value: hi })
+        loIn.addEventListener("change", () => window.upnoteRangeUpdate(v, loIn.value, hiIn.value))
+        hiIn.addEventListener("change", () => window.upnoteRangeUpdate(v, loIn.value, hiIn.value))
+        return [domEl("div", { className: "widget-control" }, [loIn, domEl("span", { className: "range-sep", textContent: "to" }), hiIn])]
+    }
+    if (w.kind === "dateRange") {
+        const parts = String(w.value || "").split("..")
+        const dStart = (parts[0] || "2026-01-01").trim()
+        const dEnd = (parts[1] || "2026-12-31").trim()
+        const sIn = domEl("input", { type: "date", className: "date-in", "aria-label": `${w.label} start date`, value: dStart })
+        const eIn = domEl("input", { type: "date", className: "date-in", "aria-label": `${w.label} end date`, value: dEnd })
+        sIn.addEventListener("change", () => window.upnoteRangeUpdate(v, sIn.value, eIn.value))
+        eIn.addEventListener("change", () => window.upnoteRangeUpdate(v, sIn.value, eIn.value))
+        return [domEl("div", { className: "widget-control" }, [sIn, domEl("span", { className: "range-sep", textContent: "to" }), eIn])]
+    }
+    if (w.kind === "tabs") {
+        const strip = domEl("div", { className: "widget-tabs", role: "tablist", "aria-label": w.label })
+        const opts = w.options || []
+        for (let i = 0; i < opts.length; i++) {
+            const o = opts[i]
+            const active = o === w.value
+            strip.appendChild(domEl("button", {
+                type: "button",
+                role: "tab",
+                "aria-selected": active ? "true" : "false",
+                className: active ? "widget-tab active" : "widget-tab",
+                textContent: o,
+                onClick: () => window.upnoteSetWidget(v, o)
+            }))
+        }
+        return [domEl("div", { className: "widget-control" }, [strip])]
+    }
+    if (w.kind === "select" || w.kind === "dropdown") {
+        const sel = domEl("select", {
+            "aria-label": w.label,
+            onChange: (ev) => window.upnoteSetWidget(v, ev.target.value)
+        })
+        const opts = w.options || []
+        for (let i = 0; i < opts.length; i++) {
+            sel.appendChild(domEl("option", { value: opts[i], selected: opts[i] === w.value, textContent: opts[i] }))
+        }
+        return [domEl("div", { className: "widget-control" }, [sel])]
+    }
+    if (w.kind === "checkbox" || w.kind === "toggle") {
+        const isChecked = String(w.value) === "true"
+        const chk = domEl("input", {
+            type: "checkbox",
+            "aria-label": w.label,
+            checked: isChecked,
+            onChange: (ev) => window.upnoteSetWidget(v, ev.target.checked ? "true" : "false")
+        })
+        return [domEl("div", { className: "widget-control" }, [
+            domEl("label", { className: "chk-wrap" }, [chk, domEl("span", { textContent: isChecked ? "True" : "False" })])
+        ])]
+    }
+    if (w.kind === "table") {
+        return [renderTableWidgetDom(w)]
+    }
+    if (w.kind === "button") {
+        const btn = domEl("button", {
+            type: "button",
+            className: "btn btn-sm",
+            onClick: () => window.upnoteSetWidget(v, "click")
+        }, [iconEl("ri-cursor-line"), ` ${w.label} (${w.value || "0"})`])
+        return [domEl("div", { className: "widget-control" }, [btn])]
+    }
+    const txtIn = domEl("input", {
+        type: "text",
+        "aria-label": w.label,
+        value: w.value || "",
+        onChange: (ev) => window.upnoteSetWidget(v, ev.target.value)
+    })
+    return [domEl("div", { className: "widget-control" }, [txtIn])]
+}
+
+func renderWidgetDom(c) {
+    const w = c.widget
+    if (!w) { return domEl("div") }
+    const cls = w.kind === "table" ? "widget-box widget-box-table" : "widget-box"
+    const box = domEl("div", { className: cls, "data-widget-kind": w.kind, "data-widget-var": w.varName }, [
+        domEl("div", { className: "widget-lbl" }, [
+            domEl("span", { className: "widget-name", textContent: w.label }),
+            domEl("code", { className: "widget-var", textContent: w.varName })
+        ])
+    ])
+    const bodyNodes = renderWidgetControlBody(w)
+    for (let i = 0; i < bodyNodes.length; i++) { box.appendChild(bodyNodes[i]) }
+    return box
+}

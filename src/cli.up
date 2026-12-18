@@ -1,14 +1,15 @@
-# upnote: Command-line dispatcher for init, run, profile, repl, render, export, import, check, serve, and version
+# upnote: Command-line dispatcher for init, run (--app), profile, repl, render, export, import, check, serve, ext, cache, and version
 
 import file
 import os
-import { createStarterNotebook, parseIpynbJson, readNotebook, writeNotebook } from model
+import { createStarterNotebook, writeNotebook, writeNotebookPretty } from model
+import { parseIpynbJson, readNotebook, serializeIpynbJson } from ipynb
 import { buildNotebookDag, dagSubstr } from dag
 import { buildNotebookProfile, formatDurationUs, formatMemoryBytes, profileToJson, renderProfileTimeline } from profiler
 import { KernelEvent, RunSummary, binCacheStatsJson, clearBinCache, runNotebook, runNotebookFresh, runReactiveFromCell, runReactiveWidget, runReactiveWidgets } from kernel
-import { exportHtml, exportMarkdown, exportUpScript } from export
+import { exportAppHtml, exportHtml, exportMarkdown, exportUpScript } from export
 import { renderRichTerminalNotebook } from terminal
-import { serveNotebookSession } from server
+import { serveAppSession, serveNotebookSession } from server
 import { discoverWorkspaceExtensions, scaffoldExtension, toggleExtensionEnabled, validateExtensionManifest } from extensions
 import { ReplSession } from repl
 
@@ -27,22 +28,281 @@ func upnoteHelpText() -> str {
 
 Usage:
   upnote init [file.upnb]                                       Create a starter interactive notebook
-  upnote run <file.upnb> [--save] [--profile] [--no-cache]      Execute notebook in parallel reactive DAG waves
-                         [--render] [--cell id] [--set k=v]
+  upnote run <file.upnb> [--app] [--port 8888] [--save]         Execute notebook in reactive DAG waves or launch App Mode
+                         [--profile] [--no-cache] [--render] [--cell id] [--set k=v]
   upnote profile <file.upnb> [--json] [--no-color] [--no-cache] Run notebook and render profiling timeline
   upnote repl [file.upnb] [--cmd "..."]                         Interactive cell-by-cell console REPL
   upnote render <file.upnb> [--protocol auto|kitty|iterm2|sixel|unicode] [--no-color] [--profile]
-  upnote export <file.upnb> --to <html|md|up|ipynb> [-o file]   Export notebook to target format
+  upnote export <file.upnb> --to <html|app|md|up|ipynb|pretty> [-o file]
   upnote import <file.ipynb> [-o file.upnb]                     Convert Jupyter .ipynb to native .upnb
-  upnote check <file.upnb>                                      Validate schema and reactive DAG
-  upnote serve <file.upnb> [--port 8888] [--password p]         Launch uptrans live interactive webview server
-  upnote ext list [--root dir]                                  List discovered third-party studio extensions
-  upnote ext init <id> [--name "Title"] [--root dir]            Scaffold a third-party extension in .upnote/extensions
-  upnote ext validate <id> [--root dir]                         Validate an extension manifest and referenced assets
-  upnote ext enable|disable <id> [--root dir]                   Persist extension enabled state in extension.json
-  upnote cache [stats|clear]                                    Inspect or clear cached parameterized native cell binaries
+  upnote check <file.upnb>                                      Validate schema, multi-defs, and reactive DAG
+  upnote serve <file.upnb> [--app] [--port 8888] [--password p] Launch live Studio or App Mode server
+  upnote ext <list|init|validate|enable|disable> [id]           Manage third-party studio extensions
+  upnote cache [stats|clear]                                    Inspect or clear cached native cell binaries
   upnote version                                                Print version
 """
+}
+
+## Handle "upnote check <file.upnb>" validating reactive DAG acyclicity and global multi-definition conflicts.
+##
+## @param args Full CLI argv list.
+## @return Exit code (0 when valid, 1 on cycle or missing path).
+func cliCheck(args: List<str>) -> int {
+    if len(args) < 2 { print("upnote check: missing notebook path"); return 1 }
+    nb = readNotebook(args[1])
+    plan = buildNotebookDag(nb)
+    if plan.hasCycle {
+        print("error: circular dependency detected in " + args[1])
+        return 1
+    }
+    if plan.hasMultiDef {
+        for mi in range(len(plan.multiDefs)) {
+            md = plan.multiDefs[mi]
+            print("warning: symbol '" + md.symbol + "' defined in multiple cells")
+        }
+    }
+    print("ok: " + args[1] + " (" + str(len(nb.cells)) + " cells, " + str(len(plan.waves)) + " reactive waves)")
+    return 0
+}
+
+## Handle "upnote run" and "upnote profile" subcommands, including App Mode ("upnote run --app <file.upnb>").
+##
+## @param args Full CLI argv list.
+## @return Exit code.
+func cliRunOrProfile(args: List<str>) -> int {
+    cmd = args[0]
+    nbPath = ""
+    appMode = false
+    port = 8888
+    saveOut = false
+    showProfile = cmd == "profile"
+    noCache = false
+    asJson = false
+    ansi = true
+    doRender = false
+    proto = "auto"
+    targetCell = ""
+    setVars = List<str>()
+    setVals = List<str>()
+    i = 1
+    while i < len(args) {
+        a = args[i]
+        if a == "--app" { appMode = true; i += 1 }
+        else if a == "--port" && i + 1 < len(args) { port = args[i + 1].toInt(); i += 2 }
+        else if a == "--save" { saveOut = true; i += 1 }
+        else if a == "--profile" { showProfile = true; i += 1 }
+        else if a == "--no-cache" { noCache = true; i += 1 }
+        else if a == "--json" { asJson = true; i += 1 }
+        else if a == "--no-color" { ansi = false; i += 1 }
+        else if a == "--render" { doRender = true; i += 1 }
+        else if a == "--protocol" && i + 1 < len(args) { proto = args[i + 1]; i += 2 }
+        else if a == "--cell" && i + 1 < len(args) { targetCell = args[i + 1]; i += 2 }
+        else if a == "--set" && i + 1 < len(args) {
+            kv = args[i + 1]
+            eq = kv.indexOf("=")
+            if eq > 0 {
+                setVars.push(dagSubstr(kv, 0, eq))
+                setVals.push(dagSubstr(kv, eq + 1, len(kv) - eq - 1))
+            }
+            i += 2
+        } else if !a.startsWith("--") && len(nbPath) == 0 {
+            nbPath = a
+            i += 1
+        } else {
+            i += 1
+        }
+    }
+    if len(nbPath) == 0 { print("upnote " + cmd + ": missing notebook path"); return 1 }
+    nb = readNotebook(nbPath)
+    if appMode {
+        _ = runNotebook(nb)
+        print("upnote app serving " + nbPath + " at http://127.0.0.1:" + str(port))
+        _ = serveAppSession(nb, nbPath, ".", port, os.env("UPNOTE_PASSWORD"), os.env("UPNOTE_TOKEN"), 0)
+        return 0
+    }
+    summ = RunSummary(0, 0, 0, 0, 0, 0, 1.0, 0, List<KernelEvent>())
+    if len(setVars) == 1 { summ = runReactiveWidget(nb, setVars[0], setVals[0]) }
+    else if len(setVars) > 1 { summ = runReactiveWidgets(nb, setVars, setVals) }
+    else if len(targetCell) > 0 { summ = runReactiveFromCell(nb, targetCell) }
+    else if noCache { summ = runNotebookFresh(nb) }
+    else { summ = runNotebook(nb) }
+    if saveOut { writeNotebook(nbPath, nb) }
+    if asJson {
+        print(profileToJson(buildNotebookProfile(nb, buildNotebookDag(nb), summ.totalWallUs)))
+    } else {
+        print("ran " + str(summ.cellsExecuted) + " cells (" + str(summ.cellsCached) + " cached, " + str(summ.cellsFailed) + " failed) in " + formatDurationUs(summ.totalWallUs) + " across " + str(summ.waves) + " waves (" + formatFloat(summ.parallelSpeedup, 2) + "x speedup, peak RSS " + formatMemoryBytes(summ.peakRssBytes) + ")")
+        if doRender { print(renderRichTerminalNotebook(nb, proto, ansi, false)) }
+        if showProfile { print(renderProfileTimeline(buildNotebookProfile(nb, buildNotebookDag(nb), summ.totalWallUs), ansi)) }
+    }
+    if summ.cellsFailed > 0 { return 1 }
+    return 0
+}
+
+## Handle "upnote export" converting a notebook to HTML, App Mode HTML, Markdown, .up script, .ipynb, or Git-friendly pretty .upnb.
+##
+## @param args Full CLI argv list.
+## @return Exit code.
+func cliExport(args: List<str>) -> int {
+    if len(args) < 2 { print("upnote export: missing notebook path"); return 1 }
+    nb = readNotebook(args[1])
+    fmt = "html"
+    outFile = ""
+    i = 2
+    while i < len(args) {
+        if args[i] == "--to" && i + 1 < len(args) { fmt = args[i + 1]; i += 2 }
+        else if args[i] == "-o" && i + 1 < len(args) { outFile = args[i + 1]; i += 2 }
+        else { i += 1 }
+    }
+    payload = ""
+    if fmt == "html" { payload = exportHtml(nb) }
+    else if fmt == "app" { payload = exportAppHtml(nb) }
+    else if fmt == "md" { payload = exportMarkdown(nb) }
+    else if fmt == "up" { payload = exportUpScript(nb) }
+    else if fmt == "ipynb" { payload = serializeIpynbJson(nb) }
+    else if fmt == "pretty" || fmt == "upnb" { payload = nb.toUpnbJsonPretty() }
+    else { print("upnote export: unsupported format " + fmt); return 1 }
+    if len(outFile) > 0 {
+        _ = file.writeAll(outFile, payload)
+        print("exported " + outFile + " (" + fmt + ")")
+    } else {
+        print(payload)
+    }
+    return 0
+}
+
+## Handle "upnote serve" launching Studio or App Mode HTTP server.
+##
+## @param args Full CLI argv list.
+## @return Exit code.
+func cliServe(args: List<str>) -> int {
+    if len(args) < 2 { print("upnote serve: missing notebook path"); return 1 }
+    nbPath = args[1]
+    nb = readNotebook(nbPath)
+    port = 8888
+    pw = os.env("UPNOTE_PASSWORD")
+    tok = os.env("UPNOTE_TOKEN")
+    rootDir = "."
+    appMode = false
+    i = 2
+    while i < len(args) {
+        if args[i] == "--port" && i + 1 < len(args) { port = args[i + 1].toInt(); i += 2 }
+        else if args[i] == "--password" && i + 1 < len(args) { pw = args[i + 1]; i += 2 }
+        else if args[i] == "--token" && i + 1 < len(args) { tok = args[i + 1]; i += 2 }
+        else if args[i] == "--root" && i + 1 < len(args) { rootDir = args[i + 1]; i += 2 }
+        else if args[i] == "--app" { appMode = true; i += 1 }
+        else { i += 1 }
+    }
+    if appMode {
+        print("upnote app serving " + nbPath + " at http://127.0.0.1:" + str(port))
+        _ = serveAppSession(nb, nbPath, rootDir, port, pw, tok, 0)
+        return 0
+    }
+    print("upnote serving " + nbPath + " at http://127.0.0.1:" + str(port))
+    _ = serveNotebookSession(nb, nbPath, rootDir, port, pw, tok, 0)
+    return 0
+}
+
+## Handle "upnote ext" subcommands (list, init, validate, enable, disable).
+##
+## @param args Full CLI argv list.
+## @return Exit code.
+func cliExt(args: List<str>) -> int {
+    if len(args) < 2 { print("upnote ext: expected subcommand (list | init | validate | enable | disable)"); return 1 }
+    sub = args[1]
+    rootDir = "."
+    if sub == "list" {
+        i = 2
+        while i < len(args) {
+            if args[i] == "--root" && i + 1 < len(args) { rootDir = args[i + 1]; i += 2 }
+            else { i += 1 }
+        }
+        exts = discoverWorkspaceExtensions(rootDir)
+        if len(exts) == 0 { print("no workspace extensions found under " + rootDir + "/.upnote/extensions"); return 0 }
+        for ei in range(len(exts)) {
+            ex = exts[ei]
+            print(ex.id + " (" + ex.version + ", " + ex.source + ") - " + ex.name + ": " + ex.description)
+        }
+        return 0
+    }
+    if len(args) < 3 { print("upnote ext " + sub + ": missing extension id"); return 1 }
+    extId = args[2]
+    extName = extId
+    i = 3
+    while i < len(args) {
+        if args[i] == "--name" && i + 1 < len(args) { extName = args[i + 1]; i += 2 }
+        else if args[i] == "--root" && i + 1 < len(args) { rootDir = args[i + 1]; i += 2 }
+        else { i += 1 }
+    }
+    if sub == "init" {
+        print("scaffolded extension at " + scaffoldExtension(rootDir, extId, extName))
+        return 0
+    }
+    if sub == "validate" {
+        issues = validateExtensionManifest(rootDir, extId)
+        if len(issues) == 0 { print("ok: extension '" + extId + "' manifest and assets valid"); return 0 }
+        for ii in range(len(issues)) { print("error: " + issues[ii]) }
+        return 1
+    }
+    if sub == "enable" || sub == "disable" {
+        if toggleExtensionEnabled(rootDir, extId, sub == "enable") { print("extension '" + extId + "' " + sub + "d"); return 0 }
+        print("upnote ext " + sub + ": extension not found: " + extId)
+        return 1
+    }
+    print("upnote ext: unknown subcommand '" + sub + "'")
+    return 1
+}
+
+## Handle "upnote repl", "render", and "import" subcommands.
+##
+## @param args Full CLI argv list.
+## @return Exit code.
+func cliMisc(args: List<str>) -> int {
+    cmd = args[0]
+    if cmd == "repl" {
+        nbPath = "notebook.upnb"
+        nb = createStarterNotebook("Interactive REPL")
+        oneCmd = ""
+        i = 1
+        while i < len(args) {
+            if args[i] == "--cmd" && i + 1 < len(args) { oneCmd = args[i + 1]; i += 2 }
+            else if !args[i].startsWith("--") {
+                nbPath = args[i]
+                if file.exists(nbPath) { nb = readNotebook(nbPath) }
+                i += 1
+            } else { i += 1 }
+        }
+        sess = ReplSession(nb, nbPath, ".")
+        if len(oneCmd) > 0 { print(sess.evalLine(oneCmd)); return 0 }
+        print("upnote repl ready (" + nbPath + "). Use --cmd for non-interactive evaluation or :help.")
+        return 0
+    }
+    if cmd == "render" {
+        if len(args) < 2 { print("upnote render: missing notebook path"); return 1 }
+        ansi = true; showProf = false; proto = "auto"; i = 2
+        while i < len(args) {
+            if args[i] == "--no-color" { ansi = false; i += 1 }
+            else if args[i] == "--profile" { showProf = true; i += 1 }
+            else if args[i] == "--protocol" && i + 1 < len(args) { proto = args[i + 1]; i += 2 }
+            else { i += 1 }
+        }
+        print(renderRichTerminalNotebook(readNotebook(args[1]), proto, ansi, showProf))
+        return 0
+    }
+    if cmd == "import" {
+        if len(args) < 2 { print("upnote import: missing .ipynb path"); return 1 }
+        outFile = ""; i = 2
+        while i < len(args) {
+            if args[i] == "-o" && i + 1 < len(args) { outFile = args[i + 1]; i += 2 }
+            else { i += 1 }
+        }
+        nb = parseIpynbJson(file.readAll(args[1]))
+        if len(outFile) > 0 {
+            writeNotebookPretty(outFile, nb)
+            print("imported " + outFile + " (" + str(len(nb.cells)) + " cells)")
+        } else { print(nb.toUpnbJson()) }
+        return 0
+    }
+    return 1
 }
 
 ## Execute a CLI invocation given argv (excluding program name) and return an exit status code.
@@ -55,315 +315,25 @@ func runCli(args: List<str>) -> int {
         return 0
     }
     cmd = args[0]
-    if cmd == "version" || cmd == "--version" || cmd == "-v" {
-        print("upnote " + upnoteVersion())
-        return 0
-    }
+    if cmd == "version" || cmd == "--version" || cmd == "-v" { print("upnote " + upnoteVersion()); return 0 }
     if cmd == "init" {
         target = "notebook.upnb"
         if len(args) >= 2 { target = args[1] }
-        nb = createStarterNotebook("Quickstart Notebook")
-        writeNotebook(target, nb)
+        writeNotebookPretty(target, createStarterNotebook("Quickstart Notebook"))
         print("created " + target)
         return 0
     }
-    if cmd == "check" {
-        if len(args) < 2 { print("upnote check: missing notebook path"); return 1 }
-        nb = readNotebook(args[1])
-        plan = buildNotebookDag(nb)
-        if plan.hasCycle {
-            print("error: circular dependency detected in " + args[1])
-            return 1
-        }
-        print("ok: " + args[1] + " (" + str(len(nb.cells)) + " cells, " + str(len(plan.waves)) + " reactive waves)")
-        return 0
-    }
-    if cmd == "run" || cmd == "profile" {
-        if len(args) < 2 { print("upnote " + cmd + ": missing notebook path"); return 1 }
-        nbPath = args[1]
-        saveOut = false
-        showProfile = cmd == "profile"
-        noCache = false
-        asJson = false
-        ansi = true
-        doRender = false
-        proto = "auto"
-        targetCell = ""
-        setVars = List<str>()
-        setVals = List<str>()
-        i = 2
-        while i < len(args) {
-            if args[i] == "--save" { saveOut = true; i += 1 }
-            else if args[i] == "--profile" { showProfile = true; i += 1 }
-            else if args[i] == "--no-cache" { noCache = true; i += 1 }
-            else if args[i] == "--json" { asJson = true; i += 1 }
-            else if args[i] == "--no-color" { ansi = false; i += 1 }
-            else if args[i] == "--render" { doRender = true; i += 1 }
-            else if args[i] == "--protocol" && i + 1 < len(args) { proto = args[i + 1]; i += 2 }
-            else if args[i] == "--cell" && i + 1 < len(args) { targetCell = args[i + 1]; i += 2 }
-            else if args[i] == "--set" && i + 1 < len(args) {
-                kv = args[i + 1]
-                eq = kv.indexOf("=")
-                if eq > 0 {
-                    setVars.push(dagSubstr(kv, 0, eq))
-                    setVals.push(dagSubstr(kv, eq + 1, len(kv) - eq - 1))
-                }
-                i += 2
-            } else {
-                i += 1
-            }
-        }
-        nb = readNotebook(nbPath)
-        summ = RunSummary(0, 0, 0, 0, 0, 0, 1.0, 0, List<KernelEvent>())
-        if len(setVars) == 1 {
-            summ = runReactiveWidget(nb, setVars[0], setVals[0])
-        } else if len(setVars) > 1 {
-            summ = runReactiveWidgets(nb, setVars, setVals)
-        } else if len(targetCell) > 0 {
-            summ = runReactiveFromCell(nb, targetCell)
-        } else if noCache {
-            summ = runNotebookFresh(nb)
-        } else {
-            summ = runNotebook(nb)
-        }
-        if saveOut { writeNotebook(nbPath, nb) }
-        if asJson {
-            plan = buildNotebookDag(nb)
-            prof = buildNotebookProfile(nb, plan, summ.totalWallUs)
-            print(profileToJson(prof))
-        } else {
-            print("ran " + str(summ.cellsExecuted) + " cells (" + str(summ.cellsCached) + " cached, " + str(summ.cellsFailed) + " failed) in " + formatDurationUs(summ.totalWallUs) + " across " + str(summ.waves) + " waves (" + formatFloat(summ.parallelSpeedup, 2) + "x speedup, peak RSS " + formatMemoryBytes(summ.peakRssBytes) + ")")
-            if doRender {
-                print(renderRichTerminalNotebook(nb, proto, ansi, false))
-            }
-            if showProfile {
-                plan = buildNotebookDag(nb)
-                prof = buildNotebookProfile(nb, plan, summ.totalWallUs)
-                print(renderProfileTimeline(prof, ansi))
-            }
-        }
-        if summ.cellsFailed > 0 { return 1 }
-        return 0
-    }
-    if cmd == "repl" {
-        nbPath = "notebook.upnb"
-        nb = createStarterNotebook("Interactive REPL")
-        oneCmd = ""
-        i = 1
-        while i < len(args) {
-            if args[i] == "--cmd" && i + 1 < len(args) {
-                oneCmd = args[i + 1]
-                i += 2
-            } else if !args[i].startsWith("--") {
-                nbPath = args[i]
-                if file.exists(nbPath) { nb = readNotebook(nbPath) }
-                i += 1
-            } else {
-                i += 1
-            }
-        }
-        sess = ReplSession(nb, nbPath, ".")
-        if len(oneCmd) > 0 {
-            print(sess.evalLine(oneCmd))
-            return 0
-        }
-        print("upnote repl ready (" + nbPath + "). Use --cmd for non-interactive evaluation or :help.")
-        return 0
-    }
-    if cmd == "render" {
-        if len(args) < 2 { print("upnote render: missing notebook path"); return 1 }
-        ansi = true
-        showProf = false
-        proto = "auto"
-        i = 2
-        while i < len(args) {
-            if args[i] == "--no-color" { ansi = false; i += 1 }
-            else if args[i] == "--profile" { showProf = true; i += 1 }
-            else if args[i] == "--protocol" && i + 1 < len(args) { proto = args[i + 1]; i += 2 }
-            else { i += 1 }
-        }
-        nb = readNotebook(args[1])
-        print(renderRichTerminalNotebook(nb, proto, ansi, showProf))
-        return 0
-    }
-    if cmd == "import" {
-        if len(args) < 2 { print("upnote import: missing .ipynb path"); return 1 }
-        inPath = args[1]
-        outFile = ""
-        i = 2
-        while i < len(args) {
-            if args[i] == "-o" && i + 1 < len(args) {
-                outFile = args[i + 1]
-                i += 2
-            } else {
-                i += 1
-            }
-        }
-        nb = parseIpynbJson(file.readAll(inPath))
-        if len(outFile) > 0 {
-            writeNotebook(outFile, nb)
-            print("imported " + outFile + " (" + str(len(nb.cells)) + " cells)")
-        } else {
-            print(nb.toUpnbJson())
-        }
-        return 0
-    }
-    if cmd == "export" {
-        if len(args) < 2 { print("upnote export: missing notebook path"); return 1 }
-        nb = readNotebook(args[1])
-        fmt = "html"
-        outFile = ""
-        i = 2
-        while i < len(args) {
-            if args[i] == "--to" && i + 1 < len(args) {
-                fmt = args[i + 1]
-                i += 2
-            } else if args[i] == "-o" && i + 1 < len(args) {
-                outFile = args[i + 1]
-                i += 2
-            } else {
-                i += 1
-            }
-        }
-        payload = ""
-        if fmt == "html" { payload = exportHtml(nb) }
-        else if fmt == "md" { payload = exportMarkdown(nb) }
-        else if fmt == "up" { payload = exportUpScript(nb) }
-        else if fmt == "ipynb" { payload = nb.toIpynbJson() }
-        else { print("upnote export: unsupported format " + fmt); return 1 }
-        if len(outFile) > 0 {
-            _ = file.writeAll(outFile, payload)
-            print("exported " + outFile + " (" + fmt + ")")
-        } else {
-            print(payload)
-        }
-        return 0
-    }
-    if cmd == "serve" {
-        if len(args) < 2 { print("upnote serve: missing notebook path"); return 1 }
-        nb = readNotebook(args[1])
-        port = 8888
-        pw = os.env("UPNOTE_PASSWORD")
-        tok = os.env("UPNOTE_TOKEN")
-        rootDir = "."
-        i = 2
-        while i < len(args) {
-            if args[i] == "--port" && i + 1 < len(args) {
-                port = args[i + 1].toInt()
-                i += 2
-            } else if args[i] == "--password" && i + 1 < len(args) {
-                pw = args[i + 1]
-                i += 2
-            } else if args[i] == "--token" && i + 1 < len(args) {
-                tok = args[i + 1]
-                i += 2
-            } else if args[i] == "--root" && i + 1 < len(args) {
-                rootDir = args[i + 1]
-                i += 2
-            } else {
-                i += 1
-            }
-        }
-        print("upnote serving " + args[1] + " at http://127.0.0.1:" + str(port))
-        _ = serveNotebookSession(nb, args[1], rootDir, port, pw, tok, 0)
-        return 0
-    }
-    if cmd == "ext" {
-        if len(args) < 2 {
-            print("upnote ext: expected subcommand (list | init)")
-            return 1
-        }
-        sub = args[1]
-        rootDir = "."
-        if sub == "list" {
-            i = 2
-            while i < len(args) {
-                if args[i] == "--root" && i + 1 < len(args) { rootDir = args[i + 1]; i += 2 }
-                else { i += 1 }
-            }
-            exts = discoverWorkspaceExtensions(rootDir)
-            if len(exts) == 0 {
-                print("no workspace extensions found under " + rootDir + "/.upnote/extensions")
-                return 0
-            }
-            for ei in range(len(exts)) {
-                ex = exts[ei]
-                print(ex.id + " (" + ex.version + ", " + ex.source + ") - " + ex.name + ": " + ex.description)
-            }
-            return 0
-        }
-        if sub == "init" {
-            if len(args) < 3 {
-                print("upnote ext init: missing extension id")
-                return 1
-            }
-            extId = args[2]
-            extName = extId
-            i = 3
-            while i < len(args) {
-                if args[i] == "--name" && i + 1 < len(args) { extName = args[i + 1]; i += 2 }
-                else if args[i] == "--root" && i + 1 < len(args) { rootDir = args[i + 1]; i += 2 }
-                else { i += 1 }
-            }
-            dir = scaffoldExtension(rootDir, extId, extName)
-            print("scaffolded extension at " + dir)
-            return 0
-        }
-        if sub == "validate" {
-            if len(args) < 3 {
-                print("upnote ext validate: missing extension id")
-                return 1
-            }
-            extId = args[2]
-            i = 3
-            while i < len(args) {
-                if args[i] == "--root" && i + 1 < len(args) { rootDir = args[i + 1]; i += 2 }
-                else { i += 1 }
-            }
-            issues = validateExtensionManifest(rootDir, extId)
-            if len(issues) == 0 {
-                print("ok: extension '" + extId + "' manifest and assets valid")
-                return 0
-            }
-            for ii in range(len(issues)) {
-                print("error: " + issues[ii])
-            }
-            return 1
-        }
-        if sub == "enable" || sub == "disable" {
-            if len(args) < 3 {
-                print("upnote ext " + sub + ": missing extension id")
-                return 1
-            }
-            extId = args[2]
-            i = 3
-            while i < len(args) {
-                if args[i] == "--root" && i + 1 < len(args) { rootDir = args[i + 1]; i += 2 }
-                else { i += 1 }
-            }
-            en = sub == "enable"
-            if toggleExtensionEnabled(rootDir, extId, en) {
-                print("extension '" + extId + "' " + sub + "d")
-                return 0
-            }
-            print("upnote ext " + sub + ": extension not found: " + extId)
-            return 1
-        }
-        print("upnote ext: unknown subcommand '" + sub + "'")
-        return 1
-    }
+    if cmd == "check" { return cliCheck(args) }
+    if cmd == "run" || cmd == "profile" { return cliRunOrProfile(args) }
+    if cmd == "export" { return cliExport(args) }
+    if cmd == "serve" { return cliServe(args) }
+    if cmd == "ext" { return cliExt(args) }
+    if cmd == "repl" || cmd == "render" || cmd == "import" { return cliMisc(args) }
     if cmd == "cache" {
         sub = "stats"
         if len(args) >= 2 { sub = args[1] }
-        if sub == "stats" {
-            print(binCacheStatsJson())
-            return 0
-        }
-        if sub == "clear" {
-            n = clearBinCache()
-            print("cleared " + str(n) + " cached native cell binaries")
-            return 0
-        }
+        if sub == "stats" { print(binCacheStatsJson()); return 0 }
+        if sub == "clear" { print("cleared " + str(clearBinCache()) + " cached native cell binaries"); return 0 }
         print("upnote cache: unknown subcommand '" + sub + "'")
         return 1
     }

@@ -1,0 +1,269 @@
+# upnote: In-memory relational SqlTable codec, up.data JSON bridge, and reactive $var SQL parameter interpolator
+
+import json
+import { isIdentChar, isIdentStart, noteJsonEscape, sliceBytes } from model
+
+## In-memory relational table used by the native upnote SQL engine.
+class SqlTable {
+    name: str
+    columns: List<str>
+    dtypes: List<str>
+    rows: List<List<str>>
+
+    ## Construct a SqlTable.
+    ##
+    ## @param name Table name.
+    ## @param columns Ordered column names.
+    ## @param dtypes Column type tags ("int", "float", "str", or "bool").
+    ## @param rows Row-major stringified cell values.
+    func init(name: str, columns: List<str>, dtypes: List<str>, rows: List<List<str>>) {
+        this.name = name
+        this.columns = columns
+        this.dtypes = dtypes
+        this.rows = rows
+    }
+
+    ## Find the zero-based column index matching name (case-insensitive), or -1 if absent.
+    ##
+    ## @param colName Column identifier (optionally table-qualified "tbl.col").
+    ## @return Zero-based index or -1.
+    func colIndex(colName: str) -> int {
+        target = colName.trim().toLower()
+        dot = target.indexOf(".")
+        shortTarget = target
+        if dot >= 0 { shortTarget = target.sliceBytes(dot + 1, len(target) - dot - 1) }
+        for i in range(len(this.columns)) {
+            cn = this.columns[i].toLower()
+            if cn == target || cn == shortTarget { return i }
+        }
+        return -1
+    }
+
+    ## Serialize this SqlTable to canonical application/vnd.up.table+json format for rich WebUI and export rendering.
+    ##
+    ## @return JSON string matching the up.data table MIME schema.
+    func toUpDataJson() -> str {
+        sb = StrBuf()
+        sb.append("{\"columns\":[")
+        for i in range(len(this.columns)) {
+            if i > 0 { sb.append(",") }
+            dt = "str"
+            if i < len(this.dtypes) { dt = this.dtypes[i] }
+            sb.append("{\"name\":\"" + noteJsonEscape(this.columns[i]) + "\",\"dtype\":\"" + noteJsonEscape(dt) + "\"}")
+        }
+        sb.append("],\"rows\":[")
+        for r in range(len(this.rows)) {
+            if r > 0 { sb.append(",") }
+            sb.append("{")
+            row = this.rows[r]
+            for c in range(len(this.columns)) {
+                if c > 0 { sb.append(",") }
+                val = ""
+                if c < len(row) { val = row[c] }
+                dt = "str"
+                if c < len(this.dtypes) { dt = this.dtypes[c] }
+                sb.append("\"" + noteJsonEscape(this.columns[c]) + "\":")
+                if (dt == "int" || dt == "float") && sqlIsNumeric(val) {
+                    sb.append(val)
+                } else if dt == "bool" && (val == "true" || val == "false") {
+                    sb.append(val)
+                } else {
+                    sb.append("\"" + noteJsonEscape(val) + "\"")
+                }
+            }
+            sb.append("}")
+        }
+        sb.append("]}")
+        return sb.str()
+    }
+}
+
+## Check whether a trimmed string represents a valid integer or decimal number.
+##
+## @param s Candidate string.
+## @return True if numeric.
+func sqlIsNumeric(s: str) -> bool {
+    t = s.trim()
+    if len(t) == 0 { return false }
+    start = 0
+    if t.byteAt(0) == 45 || t.byteAt(0) == 43 { start = 1 }
+    if start >= len(t) { return false }
+    dots = 0
+    for i in range(start, len(t)) {
+        b = t.byteAt(i)
+        if b == 46 {
+            dots += 1
+            if dots > 1 { return false }
+        } else if b < 48 || b > 57 {
+            return false
+        }
+    }
+    return true
+}
+
+## Strip matching single or double quotes around a SQL literal string.
+##
+## @param raw Raw SQL literal token.
+## @return Unquoted value string.
+func sqlUnquote(raw: str) -> str {
+    t = raw.trim()
+    if len(t) >= 2 {
+        a = t.byteAt(0)
+        b = t.byteAt(len(t) - 1)
+        if (a == 39 && b == 39) || (a == 34 && b == 34) {
+            return t.sliceBytes(1, len(t) - 2)
+        }
+    }
+    return t
+}
+
+## Parse an application/vnd.up.table+json payload into a SqlTable.
+##
+## @param name Logical table name.
+## @param rawJson JSON string from an upstream up.data or SQL cell output.
+## @return Parsed SqlTable (empty if invalid).
+func parseUpDataTable(name: str, rawJson: str) -> SqlTable {
+    cols = List<str>()
+    dtypes = List<str>()
+    rows = List<List<str>>()
+    try {
+        obj = json.parse(rawJson)
+        if !obj.isValid() || !obj.has("columns") { return SqlTable(name, cols, dtypes, rows) }
+        jcols = obj.get("columns")
+        for i in range(jcols.len()) {
+            jc = jcols.at(i)
+            cols.push("" + jc.get("name").asStr())
+            dt = "str"
+            if jc.has("dtype") { dt = "" + jc.get("dtype").asStr() }
+            dtypes.push(dt)
+        }
+        if obj.has("rows") {
+            jrows = obj.get("rows")
+            for r in range(jrows.len()) {
+                jr = jrows.at(r)
+                row = List<str>()
+                for c in range(len(cols)) {
+                    cn = cols[c]
+                    vStr = ""
+                    if jr.has(cn) {
+                        jv = jr.get(cn)
+                        vk = jv.kind()
+                        if vk == "string" { vStr = "" + jv.asStr() }
+                        else if vk == "int" { vStr = str(jv.asInt()) }
+                        else if vk == "float" || vk == "number" { vStr = formatFloat(jv.asFloat(), 4) }
+                        else if vk == "bool" { if jv.asBool() { vStr = "true" } else { vStr = "false" } }
+                    }
+                    row.push(vStr)
+                }
+                rows.push(row)
+            }
+        }
+    } catch e {}
+    return SqlTable(name, cols, dtypes, rows)
+}
+
+## Interpolate reactive $var, :var, and {{var}} bindings into a SQL query string using bound parameter map.
+##
+## @param sql Raw SQL query text.
+## @param vars Map of variable names to serialized values from upstream widgets and cells.
+## @return Interpolated SQL string ready for execution.
+func interpolateSqlVars(sql: str, vars: Map<str, str>) -> str {
+    out = StrBuf()
+    lines = sql.split("\n")
+    for li in range(len(lines)) {
+        if li > 0 { out.append("\n") }
+        ln = lines[li]
+        tr = ln.trim()
+        if tr.startsWith("--") { out.append(ln); continue }
+        inQ = false
+        i = 0
+        n = len(ln)
+        while i < n {
+            b = ln.byteAt(i)
+            if inQ {
+                out.append(ln.readN(i, 1))
+                if b == 39 { inQ = false }
+                i += 1
+                continue
+            }
+            if b == 39 { inQ = true; out.append("'"); i += 1; continue }
+            if (b == 36 || b == 58) && i + 1 < n && ln.byteAt(i + 1).isIdentStart() {
+                j = i + 1
+                while j < n && ln.byteAt(j).isIdentChar() { j += 1 }
+                vn = ln.sliceBytes(i + 1, j - i - 1)
+                if vars.has(vn) {
+                    val = vars.get(vn)
+                    if sqlIsNumeric(val) || val == "true" || val == "false" { out.append(val) }
+                    else { out.append("'" + val.replace("'", "''") + "'") }
+                    i = j
+                    continue
+                }
+            }
+            if b == 123 && i + 1 < n && ln.byteAt(i + 1) == 123 {
+                close = ln.indexOf("}}")
+                if close > i + 2 {
+                    vn = ln.sliceBytes(i + 2, close - i - 2).trim()
+                    if vars.has(vn) {
+                        val = vars.get(vn)
+                        if sqlIsNumeric(val) || val == "true" || val == "false" { out.append(val) }
+                        else { out.append("'" + val.replace("'", "''") + "'") }
+                        i = close + 2
+                        continue
+                    }
+                }
+            }
+            out.append(ln.readN(i, 1))
+            i += 1
+        }
+    }
+    return out.str()
+}
+
+## Split a comma-separated SQL clause while respecting single-quoted strings and nested parentheses.
+##
+## @param text Clause text.
+## @return Trimmed comma-separated items.
+func sqlSplitComma(text: str) -> List<str> {
+    out = List<str>()
+    sb = StrBuf()
+    inQ = false
+    depth = 0
+    for i in range(len(text)) {
+        b = text.byteAt(i)
+        if inQ {
+            sb.append(text.readN(i, 1))
+            if b == 39 { inQ = false }
+            continue
+        }
+        if b == 39 { inQ = true; sb.append("'"); continue }
+        if b == 40 { depth += 1; sb.append("("); continue }
+        if b == 41 && depth > 0 { depth -= 1; sb.append(")"); continue }
+        if b == 44 && depth == 0 {
+            out.push(sb.str().trim())
+            sb = StrBuf()
+            continue
+        }
+        sb.append(text.readN(i, 1))
+    }
+    tail = sb.str().trim()
+    if len(tail) > 0 { out.push(tail) }
+    return out
+}
+
+## Evaluate a SQL LIKE pattern using % wildcards (case-insensitive).
+##
+## @param text Candidate string value.
+## @param pat SQL LIKE pattern containing optional % prefix/suffix wildcards.
+## @return True when text matches pat.
+func sqlLikeMatch(text: str, pat: str) -> bool {
+    t = text.toLower()
+    p = pat.toLower()
+    if p == "%" { return true }
+    starts = p.startsWith("%")
+    ends = p.endsWith("%")
+    core = p.replace("%", "")
+    if starts && ends { return t.contains(core) }
+    if starts { return t.endsWith(core) }
+    if ends { return t.startsWith(core) }
+    return t == core
+}

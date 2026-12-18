@@ -1,0 +1,138 @@
+# Security E2E tests: XSS neutralization (HTML/Markdown/SVG/table/widget), auth token & CSRF/Origin enforcement, and path traversal blocking
+
+import file
+import os
+import path
+import time
+import { Cell, CellOutput, Notebook } from model
+import { AuthConfig, csrfTokenForSession, isCsrfSafeRequest } from auth
+import { WidgetRegistry, textWidget } from widgets
+import { renderCellOutputHtml, sanitizeExportMarkup } from visualizers
+import { exportAppHtml, exportHtml } from export
+import { NoteServerContext } from server_html
+import { routeNoteContext } from server
+
+test "security_xss_csrf: XSS payloads in HTML, SVG, Markdown, tables, and widgets are completely neutralized" {
+    # 1. Direct sanitizer removes script, iframe, object, inline event handlers, and javascript: URIs
+    rawXss = "<div onclick=\"alert(1)\"><script>window.__xss=1</script><iframe src=\"https://evil.test\"></iframe><img src=\"x\" onerror=\"alert(2)\" /><a href=\"javascript:alert(3)\">click</a></div>"
+    clean = sanitizeExportMarkup(rawXss)
+    assert(!clean.contains("<script"))
+    assert(!clean.contains("<iframe"))
+    assert(!clean.contains("onerror="))
+    assert(!clean.contains("onclick="))
+    assert(!clean.contains("javascript:"))
+
+    # 2. Cell outputs (text/html, image/svg+xml, up.plot, up.data table)
+    outHtml = renderCellOutputHtml(CellOutput("text/html", "<svg onload=\"alert(1)\"><script>evil()</script><circle r=\"5\"/></svg>"))
+    assert(!outHtml.contains("<script"))
+    assert(!outHtml.contains("onload="))
+    assert(outHtml.contains("<circle"))
+
+    tblOut = renderCellOutputHtml(CellOutput("application/vnd.up.table+json", "{\"columns\":[{\"name\":\"<script>x</script>\",\"dtype\":\"str\"}],\"rows\":[{\"<script>x</script>\":\"<img src=x onerror=alert(1)>\"}]}"))
+    assert(!tblOut.contains("<script>"))
+    assert(!tblOut.contains("<img src=x"))
+    assert(tblOut.contains("&lt;script&gt;"))
+
+    # 3. Markdown, Widget, and full HTML / App Mode exports escape untrusted input
+    nb = Notebook("<script>alert('title')</script>", "sec")
+    _ = nb.addCell(Cell("m1", "markdown", "# <script>alert(1)</script>\n<img src=x onerror=alert(2)>"))
+    _ = nb.addCell(Cell("w1", "control", "").withWidget(textWidget("q", "<b>Label</b>", "\" onfocus=\"alert(1)")))
+    cBad = Cell("c1", "code", "print(1)")
+    _ = cBad.addOutput("text/html", "<script>document.cookie</script><p>safe</p>")
+    _ = nb.addCell(cBad)
+
+    reg = WidgetRegistry()
+    wHtml = reg.renderWidgetHtml(nb.cells[1].widget)
+    assert(!wHtml.contains("<b>Label</b>"))
+    assert(!wHtml.contains("\" onfocus=\""))
+
+    fullHtml = exportHtml(nb)
+    assert(!fullHtml.contains("<script>alert('title')"))
+    assert(!fullHtml.contains("<script>alert(1)"))
+    assert(!fullHtml.contains("<script>document.cookie"))
+    assert(!fullHtml.contains("<img src=x"))
+    assert(fullHtml.contains("&lt;img src=x"))
+
+    appHtml = exportAppHtml(nb)
+    assert(!appHtml.contains("<script>alert('title')"))
+    assert(!appHtml.contains("<script>document.cookie"))
+}
+
+test "security_xss_csrf: auth password, static bearer token, CSRF token, and cross-site Origin enforcement" {
+    nb = Notebook("Auth CSRF", "sec")
+    _ = nb.addCell(Cell("c1", "code", "x = 1"))
+    auth = AuthConfig("super-secret-pw", "static_bearer_xyz")
+    ctx = NoteServerContext(nb, ".", auth)
+
+    # Cross-site Origin header on POST is ALWAYS rejected with 403
+    evilHdr = "Host: 127.0.0.1:8888\r\nOrigin: https://evil-phish.example\r\nAuthorization: Bearer static_bearer_xyz"
+    assert(!isCsrfSafeRequest(auth, "POST", evilHdr))
+    assertEq(routeNoteContext(ctx, "POST", "/api/cell/add", evilHdr, "{\"kind\":\"code\"}").statusCode, 403)
+
+    # Same-origin localhost passes Origin check
+    okOrigin = "Host: 127.0.0.1:8888\r\nOrigin: http://127.0.0.1:8888\r\nAuthorization: Bearer static_bearer_xyz"
+    assert(isCsrfSafeRequest(auth, "POST", okOrigin))
+    assertEq(routeNoteContext(ctx, "POST", "/api/cell/add", okOrigin, "{\"kind\":\"code\",\"source\":\"y = 2\"}").statusCode, 200)
+
+    # Login returns both session token and CSRF token
+    loginRes = routeNoteContext(ctx, "POST", "/api/login", "", "{\"password\":\"super-secret-pw\"}")
+    assertEq(loginRes.statusCode, 200)
+    assert(loginRes.body.contains("\"csrfToken\":\""))
+    assert(loginRes.extraHeaders.contains("SameSite=Strict"))
+
+    # Cookie-only POST without X-UpNote-CSRF is rejected with 403
+    tok = auth.login("super-secret-pw")
+    csrf = csrfTokenForSession(tok)
+    assert(len(csrf) == 64)
+    cookieNoCsrf = "Cookie: upnote_session=" + tok
+    assertEq(routeNoteContext(ctx, "POST", "/api/notebook/mode", cookieNoCsrf, "{\"mode\":\"lazy\"}").statusCode, 403)
+
+    # Cookie POST with wrong CSRF token is rejected with 403
+    cookieBadCsrf = "Cookie: upnote_session=" + tok + "\r\nX-UpNote-CSRF: wrong_token"
+    assertEq(routeNoteContext(ctx, "POST", "/api/notebook/mode", cookieBadCsrf, "{\"mode\":\"lazy\"}").statusCode, 403)
+
+    # Cookie POST with valid CSRF token succeeds with 200
+    cookieGoodCsrf = "Cookie: upnote_session=" + tok + "\r\nX-UpNote-CSRF: " + csrf
+    assertEq(routeNoteContext(ctx, "POST", "/api/notebook/mode", cookieGoodCsrf, "{\"mode\":\"lazy\"}").statusCode, 200)
+    assertEq(ctx.nb.executionMode, "lazy")
+}
+
+test "security_xss_csrf: path traversal blocked across all file, directory, notebook, and extension APIs" {
+    nb = Notebook("Traversal Guard", "sec")
+    tmpDir = path.join(file.tempDir(), "upnote_sec_trav_" + str(os.pid()) + "_" + str(time.nowNs()))
+    _ = file.mkdirAll(tmpDir)
+    ctx = NoteServerContext(nb, tmpDir, AuthConfig("", ""))
+
+    badPaths = [
+        "../etc/passwd",
+        "../../secret.txt",
+        "/etc/passwd",
+        "\\windows\\system32\\cmd.exe",
+        "sub/../../escape.upnb",
+        "C:drive.upnb"
+    ]
+    for i in range(len(badPaths)) {
+        p = badPaths[i]
+        esc = p.replace("\\", "\\\\")
+        assertEq(routeNoteContext(ctx, "POST", "/api/files/read", "", "{\"path\":\"" + esc + "\"}").statusCode, 404)
+        assertEq(routeNoteContext(ctx, "POST", "/api/files/create", "", "{\"path\":\"" + esc + "\",\"kind\":\"file\",\"content\":\"x\"}").statusCode, 400)
+        assertEq(routeNoteContext(ctx, "POST", "/api/dirs/create", "", "{\"path\":\"" + esc + "\"}").statusCode, 400)
+        assertEq(routeNoteContext(ctx, "POST", "/api/files/delete", "", "{\"path\":\"" + esc + "\"}").statusCode, 400)
+        assertEq(routeNoteContext(ctx, "POST", "/api/notebook/open", "", "{\"path\":\"" + esc + "\"}").statusCode, 400)
+        assertEq(routeNoteContext(ctx, "POST", "/api/notebook/save", "", "{\"path\":\"" + esc + "\"}").statusCode, 400)
+    }
+    # Percent-encoded traversal in GET query & extension assets
+    assertEq(routeNoteContext(ctx, "GET", "/api/files?dir=%2e%2e%2f%2e%2e", "", "").statusCode, 400)
+    assertEq(routeNoteContext(ctx, "GET", "/extensions/acme/%2e%2e%2fsecret.js", "", "").statusCode, 404)
+
+    # Compiled WebUI JS bundle contains zero forbidden sinks and includes CSRF & Variable Inspector
+    js = routeNoteContext(ctx, "GET", "/assets/upnote-app.js", "", "").body
+    assert(!js.contains(".innerHTML"))
+    assert(!js.contains("window.confirm("))
+    assert(!js.contains("window.alert("))
+    assert(js.contains("X-UpNote-CSRF"))
+    assert(js.contains("sanitizeDomNode"))
+    assert(js.contains("varInspectorList"))
+
+    _ = file.remove(tmpDir)
+}

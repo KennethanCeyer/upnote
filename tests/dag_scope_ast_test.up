@@ -1,0 +1,262 @@
+# Scope-aware AST dependency analysis tests (45+ scope, shadowing, closure, class, destructuring, SQL, multi-def, and cycle cases)
+
+import { Cell, Notebook, WidgetSpec } from model
+import { analyzeCellScope, analyzeSqlCellScope, analyzeUpCodeScope, tokenizeUpSource } from dag_scope
+import { buildNotebookDag, dagToJson, inspectNotebookVariables, variablesToJson } from dag
+import { dateRangeWidget, rangeWidget, tableWidget } from widgets
+
+func hasStr(list: List<str>, target: str) -> bool {
+    for i in range(len(list)) {
+        if list[i] == target { return true }
+    }
+    return false
+}
+
+test "dag_scope_ast: comments, strings, triple strings, and escapes never create false refs or defs" {
+    # Case 1-5: line comments, double/single/triple strings, escaped quotes
+    src = """
+# fake_comment_var = secret_a + secret_b
+s1 = "secret_c + secret_d"
+s2 = 'secret_e'
+s3 = "escaped \\"secret_f\\" quote"
+s4 = \"\"\"
+multi_line_fake = secret_g
+secret_h + 1
+\"\"\"
+real_val = external_input + 1
+"""
+    info = analyzeUpCodeScope(src)
+    assert(hasStr(info.defs, "s1"))
+    assert(hasStr(info.defs, "s2"))
+    assert(hasStr(info.defs, "s3"))
+    assert(hasStr(info.defs, "s4"))
+    assert(hasStr(info.defs, "real_val"))
+    assert(!hasStr(info.defs, "fake_comment_var"))
+    assert(!hasStr(info.defs, "multi_line_fake"))
+    assert(hasStr(info.refs, "external_input"))
+    assert(!hasStr(info.refs, "secret_a"))
+    assert(!hasStr(info.refs, "secret_b"))
+    assert(!hasStr(info.refs, "secret_c"))
+    assert(!hasStr(info.refs, "secret_d"))
+    assert(!hasStr(info.refs, "secret_e"))
+    assert(!hasStr(info.refs, "secret_f"))
+    assert(!hasStr(info.refs, "secret_g"))
+    assert(!hasStr(info.refs, "secret_h"))
+}
+
+test "dag_scope_ast: function parameters, local vars, shadowing, and closure capture" {
+    # Case 6-14: func params shadow globals; local vars stay local; closures capture outer globals
+    src = """
+func compute(x: int, y: float) -> float {
+    local_tmp = x + y
+    return local_tmp * global_scale
+}
+adder = (a, b) => a + b + outer_bias
+doubler = item => item * outer_mult
+anon = func(p: int) {
+    inner = p + 1
+    return inner + captured_val
+}
+"""
+    info = analyzeUpCodeScope(src)
+    assert(hasStr(info.defs, "compute"))
+    assert(hasStr(info.defs, "adder"))
+    assert(hasStr(info.defs, "doubler"))
+    assert(hasStr(info.defs, "anon"))
+    assert(!hasStr(info.defs, "x"))
+    assert(!hasStr(info.defs, "y"))
+    assert(!hasStr(info.defs, "local_tmp"))
+    assert(!hasStr(info.defs, "inner"))
+    assert(!hasStr(info.refs, "x"))
+    assert(!hasStr(info.refs, "y"))
+    assert(!hasStr(info.refs, "local_tmp"))
+    assert(!hasStr(info.refs, "a"))
+    assert(!hasStr(info.refs, "b"))
+    assert(!hasStr(info.refs, "item"))
+    assert(!hasStr(info.refs, "p"))
+    assert(!hasStr(info.refs, "inner"))
+    assert(hasStr(info.refs, "global_scale"))
+    assert(hasStr(info.refs, "outer_bias"))
+    assert(hasStr(info.refs, "outer_mult"))
+    assert(hasStr(info.refs, "captured_val"))
+}
+
+test "dag_scope_ast: loops, self-shadowing loops, catch variables, and block locals" {
+    # Case 15-22: for loop bindings, 2-var loop, self-shadowing `for items in items`, catch e, if-block local
+    src = """
+for elem in source_list {
+    step_val = elem * factor_a
+}
+for idx, val in pair_list {
+    combined = idx + val + factor_b
+}
+for shadow_x in shadow_x {
+    use_shadow = shadow_x + 1
+}
+try {
+    res = risky_fn()
+} catch err_var {
+    msg = str(err_var) + fallback_msg
+}
+if cond_flag {
+    branch_tmp = 10
+    z = branch_tmp + 2
+}
+"""
+    info = analyzeUpCodeScope(src)
+    assert(hasStr(info.refs, "source_list"))
+    assert(hasStr(info.refs, "factor_a"))
+    assert(hasStr(info.refs, "pair_list"))
+    assert(hasStr(info.refs, "factor_b"))
+    assert(hasStr(info.refs, "shadow_x"))
+    assert(hasStr(info.refs, "risky_fn"))
+    assert(hasStr(info.refs, "fallback_msg"))
+    assert(hasStr(info.refs, "cond_flag"))
+    assert(!hasStr(info.refs, "elem"))
+    assert(!hasStr(info.refs, "step_val"))
+    assert(!hasStr(info.refs, "idx"))
+    assert(!hasStr(info.refs, "val"))
+    assert(!hasStr(info.refs, "combined"))
+    assert(!hasStr(info.refs, "err_var"))
+    assert(!hasStr(info.refs, "branch_tmp"))
+    assert(!hasStr(info.defs, "elem"))
+    assert(!hasStr(info.defs, "step_val"))
+    assert(!hasStr(info.defs, "err_var"))
+    assert(!hasStr(info.defs, "branch_tmp"))
+}
+
+test "dag_scope_ast: destructuring, typed bindings, const/let, imports, classes, enums, and receivers" {
+    # Case 23-33: destructuring [a, b], (c, d), {e, f}, imports, class methods, enum variants, member access vs receiver extensions
+    src = """
+import math
+import json as jmod
+import { sin, cos as cosine } from trig
+const MAX_N: int = 100
+let [first_v, second_v] = pair_src
+(px, py) = point_src
+{ host, port } = cfg_src
+enum Mode { Fast, Safe }
+class Model {
+    weight: float
+    func predict(inp: float) -> float {
+        return this.weight * inp + global_offset
+    }
+}
+func [float].normScore() -> float {
+    return it[0] / global_denom
+}
+val = cfg_obj.x + samples.mean() + samples.push(1)
+"""
+    info = analyzeUpCodeScope(src)
+    assert(hasStr(info.defs, "math"))
+    assert(hasStr(info.defs, "jmod"))
+    assert(hasStr(info.defs, "sin"))
+    assert(hasStr(info.defs, "cosine"))
+    assert(hasStr(info.defs, "MAX_N"))
+    assert(hasStr(info.defs, "first_v"))
+    assert(hasStr(info.defs, "second_v"))
+    assert(hasStr(info.defs, "px"))
+    assert(hasStr(info.defs, "py"))
+    assert(hasStr(info.defs, "host"))
+    assert(hasStr(info.defs, "port"))
+    assert(hasStr(info.defs, "Mode"))
+    assert(hasStr(info.defs, "Model"))
+    assert(hasStr(info.defs, "normScore"))
+    assert(hasStr(info.receiverDefs, "normScore"))
+    assert(hasStr(info.defs, "val"))
+    assert(hasStr(info.refs, "pair_src"))
+    assert(hasStr(info.refs, "point_src"))
+    assert(hasStr(info.refs, "cfg_src"))
+    assert(hasStr(info.refs, "global_offset"))
+    assert(hasStr(info.refs, "global_denom"))
+    assert(hasStr(info.refs, "cfg_obj"))
+    assert(hasStr(info.refs, "samples"))
+    assert(hasStr(info.receiverRefs, "mean"))
+    assert(!hasStr(info.refs, "x"))
+    assert(!hasStr(info.refs, "weight"))
+    assert(!hasStr(info.refs, "inp"))
+    assert(!hasStr(info.refs, "Fast"))
+    assert(!hasStr(info.refs, "Safe"))
+    assert(!hasStr(info.refs, "trig"))
+}
+
+test "dag_scope_ast: DAG precision eliminates false deps, links receiver methods, detects multi-def & cycleNodes, and inspects variables" {
+    # Case 34-41: false dependency elimination across cells + receiver linking + import non-conflict + multi-def + cycle + SQL + widgets
+    nb = Notebook("Scope Precision", "test")
+    _ = nb.addCell(Cell("c_x", "code", "import math\nx = 10"))
+    _ = nb.addCell(Cell("c_shadow", "code", "import math\nfunc f(x: int) -> int {\n    return x * 2\n}\ny = f(5)"))
+    _ = nb.addCell(Cell("c_prop", "code", "obj = cfg\nz = obj.x"))
+    _ = nb.addCell(Cell("c_recv_def", "code", "func [float].customAvg() -> float {\n    return it[0]\n}"))
+    _ = nb.addCell(Cell("c_recv_use", "code", "arr = [1.0, 2.0]\navg = arr.customAvg()"))
+
+    plan = buildNotebookDag(nb)
+    assert(!plan.hasCycle)
+    assert(!plan.hasMultiDef)
+    # c_shadow shadows x via parameter -> MUST NOT depend on c_x!
+    assertEq(len(plan.deps[1]), 0)
+    # c_prop accesses obj.x -> MUST NOT depend on c_x!
+    assertEq(len(plan.deps[2]), 0)
+    # c_recv_use calls arr.customAvg() -> MUST depend on c_recv_def (index 3)!
+    assertEq(len(plan.deps[4]), 1)
+    assertEq(plan.deps[4][0], 3)
+
+    # Variable inspector reports symbols with accurate cell ownership & dependents
+    vars = inspectNotebookVariables(nb, plan)
+    assert(len(vars) >= 6)
+    vJson = variablesToJson(nb, plan)
+    assert(vJson.contains("\"name\":\"customAvg\""))
+    assert(vJson.contains("\"dependents\":[\"c_recv_use\"]"))
+
+    # Case 42-43: Multiple global definition detection
+    nbDup = Notebook("MultiDef", "test")
+    _ = nbDup.addCell(Cell("a", "code", "shared_k = 1"))
+    _ = nbDup.addCell(Cell("b", "code", "shared_k = 2"))
+    _ = nbDup.addCell(Cell("c", "code", "out = shared_k + 3"))
+    planDup = buildNotebookDag(nbDup)
+    assert(!planDup.hasCycle)
+    assert(planDup.hasMultiDef)
+    assertEq(len(planDup.multiDefs), 1)
+    assertEq(planDup.multiDefs[0].symbol, "shared_k")
+    assertEq(len(planDup.multiDefs[0].cellIds), 2)
+    dupJson = dagToJson(nbDup, planDup)
+    assert(dupJson.contains("\"hasMultiDef\":true"))
+    assert(dupJson.contains("\"symbol\":\"shared_k\""))
+
+    # Case 44-45: Cycle node list + SQL scope + Widget aux defs
+    nbCyc = Notebook("CycNodes", "test")
+    _ = nbCyc.addCell(Cell("root", "code", "seed = 1"))
+    _ = nbCyc.addCell(Cell("n1", "code", "p = q + seed"))
+    _ = nbCyc.addCell(Cell("n2", "code", "q = p + 1"))
+    planCyc = buildNotebookDag(nbCyc)
+    assert(planCyc.hasCycle)
+    assertEq(len(planCyc.cycleNodes), 2)
+    assert(hasStr(planCyc.cycleNodes, "n1"))
+    assert(hasStr(planCyc.cycleNodes, "n2"))
+    assert(!hasStr(planCyc.cycleNodes, "root"))
+
+    sqlInfo = analyzeSqlCellScope("-- @into filtered\n-- ignored $comment_var\nSELECT * FROM sales JOIN regions ON sales.rid = regions.id WHERE amt > $min_amt AND tag != ':fake_str' AND code = {{target_code}}")
+    assert(hasStr(sqlInfo.defs, "filtered"))
+    assert(hasStr(sqlInfo.refs, "sales"))
+    assert(hasStr(sqlInfo.refs, "regions"))
+    assert(hasStr(sqlInfo.refs, "min_amt"))
+    assert(hasStr(sqlInfo.refs, "target_code"))
+    assert(!hasStr(sqlInfo.refs, "comment_var"))
+    assert(!hasStr(sqlInfo.refs, "fake_str"))
+
+    wDate = analyzeCellScope(Cell("wd", "control", "").withWidget(dateRangeWidget("window", "Date Range", "2026-01-01", "2026-06-30")))
+    assert(hasStr(wDate.defs, "window"))
+    assert(hasStr(wDate.defs, "window_start"))
+    assert(hasStr(wDate.defs, "window_end"))
+
+    wTbl = analyzeCellScope(Cell("wt", "control", "").withWidget(tableWidget("picked", "Table", ["{\"k\":1}"], 0)))
+    assert(hasStr(wTbl.defs, "picked"))
+    assert(hasStr(wTbl.defs, "picked_index"))
+    assert(hasStr(wTbl.defs, "picked_row"))
+
+    wRng = analyzeCellScope(Cell("wr", "control", "").withWidget(rangeWidget("band", "Band", 0.0, 10.0, 1.0, 2.0, 8.0)))
+    assert(hasStr(wRng.defs, "band_min"))
+    assert(hasStr(wRng.defs, "band_max"))
+
+    toks = tokenizeUpSource("a = 1 # comment\nb = \"hi\"")
+    assert(len(toks) >= 6)
+}

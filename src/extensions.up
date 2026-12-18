@@ -238,6 +238,106 @@ func readExtensionAsset(rootDir: str, extId: str, assetRel: str) -> str {
     throw Error("Extension asset not found: " + extId + "/" + assetRel)
 }
 
+## Build the starter index.js source template for a scaffolded third-party upnote Studio extension.
+##
+## @param extId Extension identifier.
+## @param title Human-readable extension title.
+## @return JavaScript source text for index.js.
+func scaffoldExtensionJsTemplate(extId: str, title: str) -> str {
+    return """// Third-party upnote Studio extension scaffolded by `upnote ext init`
+(function () {
+  if (!window.UpNote || !window.UpNote.extensions) return;
+
+  window.UpNote.extensions.register({
+    id: \"""" + extId.jsonEscape() + """\",
+    name: \"""" + title.jsonEscape() + """\",
+    version: "0.1.0",
+    description: "Custom syntax highlighter, MIME output widget, and UI slot contributions.",
+    activate(ctx) {
+      ctx.registerSyntaxHighlighter({
+        id: "sql",
+        aliases: ["postgres", "sqlite"],
+        tokenizeLine(line) {
+          const kws = new Set(["SELECT", "FROM", "WHERE", "GROUP", "BY", "ORDER", "LIMIT", "AS", "AND", "OR", "JOIN", "ON", "DESC", "ASC"]);
+          const tokens = [];
+          let i = 0;
+          while (i < line.length) {
+            if (line.slice(i, i + 2) === "--") { tokens.push({ text: line.slice(i), token: "cmt" }); break; }
+            const ch = line[i];
+            if (ch === "'" || ch === "\\"") {
+              let j = i + 1;
+              while (j < line.length && line[j] !== ch) j++;
+              tokens.push({ text: line.slice(i, j + 1), token: "str" });
+              i = j + 1;
+              continue;
+            }
+            if (/[0-9]/.test(ch)) {
+              let j = i + 1;
+              while (j < line.length && /[0-9.]/.test(line[j])) j++;
+              tokens.push({ text: line.slice(i, j), token: "num" });
+              i = j;
+              continue;
+            }
+            if (/[A-Za-z_]/.test(ch)) {
+              let j = i + 1;
+              while (j < line.length && /[A-Za-z0-9_]/.test(line[j])) j++;
+              const word = line.slice(i, j);
+              tokens.push({ text: word, token: kws.has(word.toUpperCase()) ? "kw" : (line[j] === "(" ? "fn" : "") });
+              i = j;
+              continue;
+            }
+            tokens.push({ text: ch, token: "" });
+            i++;
+          }
+          return tokens;
+        }
+      });
+
+      ctx.registerMimeRenderer({
+        mime: "application/vnd.upnote.metric+json",
+        priority: 40,
+        render(rawData, host) {
+          const payload = typeof rawData === "string" ? JSON.parse(rawData) : rawData;
+          const items = Array.isArray(payload.metrics) ? payload.metrics : [payload];
+          const cards = items.map((m) =>
+            `<div class="ext-kpi-card"><div class="ext-kpi-lbl">${host.escapeHtml(m.label || "Metric")}</div><div class="ext-kpi-val">${host.escapeHtml(String(m.value ?? "-"))}</div><div class="ext-kpi-delta">${host.escapeHtml(m.delta || "")}</div></div>`
+          ).join("");
+          return `<div class="ext-kpi-grid">${cards}</div>`;
+        }
+      });
+
+      ctx.registerMenuItem({
+        menu: "Extensions",
+        label: "Insert KPI Metric Cell",
+        run() {
+          ctx.addCell("code", 'print("UPNOTE_MIME:application/vnd.upnote.metric+json:{\\"metrics\\":[{\\"label\\":\\"Throughput\\",\\"value\\":\\"48.2k/s\\",\\"delta\\":\\"+12.4%\\"}]}")');
+        }
+      });
+
+      ctx.registerToolbarAction({
+        id: "insert-kpi",
+        icon: "ri-bar-chart-box-line",
+        title: "Insert KPI Metric Cell",
+        run() {
+          ctx.addCell("code", 'print("UPNOTE_MIME:application/vnd.upnote.metric+json:{\\"metrics\\":[{\\"label\\":\\"Latency P99\\",\\"value\\":\\"2.1 ms\\",\\"delta\\":\\"-18%\\"}]}")');
+        }
+      });
+
+      ctx.registerCellAction({
+        id: "copy-src",
+        icon: "ri-file-copy-line",
+        title: "Copy cell source",
+        run(cell) {
+          if (navigator.clipboard) navigator.clipboard.writeText(cell.source || "");
+          ctx.setStatus("Copied " + cell.id + " to clipboard");
+        }
+      });
+    }
+  });
+})();
+"""
+}
+
 ## Scaffold a complete third-party upnote extension under <rootDir>/.upnote/extensions/<extId>/ demonstrating syntax highlighting, custom MIME output widgets, and UI contributions.
 ##
 ## @param rootDir Workspace root directory.
@@ -269,104 +369,6 @@ func scaffoldExtension(rootDir: str, extId: str, displayName: str) -> str {
   }
 }
 """
-    entryJs = """// Third-party upnote Studio extension scaffolded by `upnote ext init`
-(function () {
-  if (!window.UpNote || !window.UpNote.extensions) return;
-
-  window.UpNote.extensions.register({
-    id: \"""" + extId.jsonEscape() + """\",
-    name: \"""" + title.jsonEscape() + """\",
-    version: "0.1.0",
-    description: "Custom syntax highlighter, MIME output widget, and UI slot contributions.",
-    activate(ctx) {
-      // 1. Register a custom source code syntax highlighter mapped to UpLight semantic tokens
-      ctx.registerSyntaxHighlighter({
-        id: "sql",
-        aliases: ["postgres", "sqlite"],
-        tokenizeLine(line) {
-          const kws = new Set(["SELECT", "FROM", "WHERE", "GROUP", "BY", "ORDER", "LIMIT", "AS", "AND", "OR", "JOIN", "ON", "DESC", "ASC"]);
-          const tokens = [];
-          let i = 0;
-          while (i < line.length) {
-            if (line.slice(i, i + 2) === "--") {
-              tokens.push({ text: line.slice(i), token: "cmt" });
-              break;
-            }
-            const ch = line[i];
-            if (ch === "'" || ch === "\\"") {
-              let j = i + 1;
-              while (j < line.length && line[j] !== ch) j++;
-              tokens.push({ text: line.slice(i, j + 1), token: "str" });
-              i = j + 1;
-              continue;
-            }
-            if (/[0-9]/.test(ch)) {
-              let j = i + 1;
-              while (j < line.length && /[0-9.]/.test(line[j])) j++;
-              tokens.push({ text: line.slice(i, j), token: "num" });
-              i = j;
-              continue;
-            }
-            if (/[A-Za-z_]/.test(ch)) {
-              let j = i + 1;
-              while (j < line.length && /[A-Za-z0-9_]/.test(line[j])) j++;
-              const word = line.slice(i, j);
-              tokens.push({ text: word, token: kws.has(word.toUpperCase()) ? "kw" : (line[j] === "(" ? "fn" : "") });
-              i = j;
-              continue;
-            }
-            tokens.push({ text: ch, token: "" });
-            i++;
-          }
-          return tokens;
-        }
-      });
-
-      // 2. Register a custom output widget renderer for a MIME type
-      ctx.registerMimeRenderer({
-        mime: "application/vnd.upnote.metric+json",
-        priority: 40,
-        render(rawData, host) {
-          const payload = typeof rawData === "string" ? JSON.parse(rawData) : rawData;
-          const items = Array.isArray(payload.metrics) ? payload.metrics : [payload];
-          const cards = items.map((m) =>
-            `<div class="ext-kpi-card"><div class="ext-kpi-lbl">${host.escapeHtml(m.label || "Metric")}</div><div class="ext-kpi-val">${host.escapeHtml(String(m.value ?? "-"))}</div><div class="ext-kpi-delta">${host.escapeHtml(m.delta || "")}</div></div>`
-          ).join("");
-          return `<div class="ext-kpi-grid">${cards}</div>`;
-        }
-      });
-
-      // 3. Register UI contributions (menu, toolbar, cell action, sidebar, status bar)
-      ctx.registerMenuItem({
-        menu: "Extensions",
-        label: "Insert KPI Metric Cell",
-        run() {
-          ctx.addCell("code", 'print("UPNOTE_MIME:application/vnd.upnote.metric+json:{\\"metrics\\":[{\\"label\\":\\"Throughput\\",\\"value\\":\\"48.2k/s\\",\\"delta\\":\\"+12.4%\\"}]}")');
-        }
-      });
-
-      ctx.registerToolbarAction({
-        id: "insert-kpi",
-        icon: "ri-bar-chart-box-line",
-        title: "Insert KPI Metric Cell",
-        run() {
-          ctx.addCell("code", 'print("UPNOTE_MIME:application/vnd.upnote.metric+json:{\\"metrics\\":[{\\"label\\":\\"Latency P99\\",\\"value\\":\\"2.1 ms\\",\\"delta\\":\\"-18%\\"}]}")');
-        }
-      });
-
-      ctx.registerCellAction({
-        id: "copy-src",
-        icon: "ri-file-copy-line",
-        title: "Copy cell source",
-        run(cell) {
-          if (navigator.clipboard) navigator.clipboard.writeText(cell.source || "");
-          ctx.setStatus("Copied " + cell.id + " to clipboard");
-        }
-      });
-    }
-  });
-})();
-"""
     styleCss = """.ext-kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
 .ext-kpi-card { background: var(--surf); border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; }
 .ext-kpi-lbl { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--subtle); font-weight: 600; }
@@ -374,7 +376,7 @@ func scaffoldExtension(rootDir: str, extId: str, displayName: str) -> str {
 .ext-kpi-delta { font-family: var(--font-mono); font-size: 11px; color: var(--muted); margin-top: 2px; }
 """
     _ = file.writeAll(path.join(extDir, "extension.json"), manifest)
-    _ = file.writeAll(path.join(extDir, "index.js"), entryJs)
+    _ = file.writeAll(path.join(extDir, "index.js"), scaffoldExtensionJsTemplate(extId, title))
     _ = file.writeAll(path.join(extDir, "style.css"), styleCss)
     return extDir
 }

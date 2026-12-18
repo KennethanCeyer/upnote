@@ -1,0 +1,495 @@
+# upnote Live Studio: Variable Inspector sidebar, Execution Profiler, Reactive DAG & Cycle/MultiDef viewer, and Extension Host
+
+func getHostHelpers() {
+    return {
+        escapeHtml: escHtml,
+        domEl,
+        svgEl,
+        sanitizeHtml: sanitizeHtmlToFragment,
+        formatDuration: fmtDuration,
+        formatBytes: fmtBytes,
+        theme: () => document.documentElement.dataset.theme || "light"
+    }
+}
+
+func registerExtension(def) {
+    if (!def || !def.id) { return null }
+    const existing = extMap[def.id]
+    const entry = {
+        id: def.id,
+        name: def.name || def.id,
+        version: def.version || "0.1.0",
+        description: def.description || "",
+        builtin: !!def.builtin,
+        enabled: existing ? existing.enabled : !extDisabled[def.id],
+        highlighters: [],
+        mimeRenderers: [],
+        menuItems: [],
+        toolbarActions: [],
+        cellActions: [],
+        sidebarPanels: [],
+        statusBarItems: []
+    }
+    const ctx = {
+        registerSyntaxHighlighter: (h) => { if (h && h.id && typeof h.tokenizeLine === "function") { entry.highlighters.push(h) } },
+        registerMimeRenderer: (r) => { if (r && r.mime && typeof r.render === "function") { entry.mimeRenderers.push(r) } },
+        registerMenuItem: (item) => { if (item && item.label && typeof item.run === "function") { entry.menuItems.push(item) } },
+        registerToolbarAction: (act) => { if (act && act.id && typeof act.run === "function") { entry.toolbarActions.push(act) } },
+        registerCellAction: (act) => { if (act && act.id && typeof act.run === "function") { entry.cellActions.push(act) } },
+        registerSidebarPanel: (panel) => { if (panel && panel.id && typeof panel.render === "function") { entry.sidebarPanels.push(panel) } },
+        registerStatusBarItem: (item) => { if (item && item.id && typeof item.render === "function") { entry.statusBarItems.push(item) } },
+        getNotebook: () => currentNotebook,
+        getDag: () => currentDag,
+        getProfile: () => currentProfile,
+        getSelectedCellId: () => selectedCellId,
+        setStatus: (msg) => setStatus(msg, "ready"),
+        notify: (msg, kind) => showToast(msg, { kind: kind || "info" }),
+        addCell: (kind, source, language) => window.upnoteAddCell(kind, source, language),
+        runCell: (id) => window.upnoteRunCell(id),
+        runAll: (force) => window.upnoteRunAll(force),
+        focusCell: (id) => window.upnoteFocusCell(id),
+        refresh: () => refreshAll(),
+        helpers: getHostHelpers()
+    }
+    try { if (typeof def.activate === "function") { def.activate(ctx) } } catch (e) {}
+    if (existing) {
+        const idx = extRegistry.indexOf(existing)
+        if (idx >= 0) { extRegistry[idx] = entry }
+    } else {
+        extRegistry.push(entry)
+    }
+    extMap[entry.id] = entry
+    renderExtensionChrome()
+    if (currentNotebook) { renderCells() }
+    if (activeTab === "extensions") { renderExtensionsPanel() }
+    return entry
+}
+
+window.UpNote = {
+    version: "0.2.0",
+    extensions: {
+        register: registerExtension,
+        list: () => extRegistry.map((e) => ({ id: e.id, name: e.name, version: e.version, builtin: e.builtin, enabled: e.enabled, description: e.description })),
+        setEnabled: (id, enabled) => {
+            const ex = extMap[id]
+            if (!ex) { return false }
+            ex.enabled = !!enabled
+            extDisabled[id] = !ex.enabled
+            renderExtensionChrome()
+            if (currentNotebook) { renderCells() }
+            if (activeTab === "extensions") { renderExtensionsPanel() }
+            return true
+        }
+    }
+}
+
+func getEnabledExtensions() { return extRegistry.filter((e) => e.enabled) }
+
+func getAvailableLanguages() {
+    const set = new Set(["up", "sql"])
+    const exts = getEnabledExtensions()
+    for (let i = 0; i < exts.length; i++) {
+        for (let j = 0; j < exts[i].highlighters.length; j++) {
+            set.add(exts[i].highlighters[j].id)
+        }
+    }
+    return Array.from(set)
+}
+
+func findSyntaxHighlighter(langId) {
+    const key = String(langId || "up").toLowerCase()
+    const exts = getEnabledExtensions()
+    for (let i = exts.length - 1; i >= 0; i--) {
+        const hls = exts[i].highlighters
+        for (let j = hls.length - 1; j >= 0; j--) {
+            const h = hls[j]
+            if (h.id.toLowerCase() === key) { return h }
+            if (Array.isArray(h.aliases) && h.aliases.some((a) => String(a).toLowerCase() === key)) { return h }
+        }
+    }
+    return null
+}
+
+func findMimeRenderer(mime) {
+    const exts = getEnabledExtensions()
+    let best = null
+    let bestPrio = -9999
+    for (let i = 0; i < exts.length; i++) {
+        const rs = exts[i].mimeRenderers
+        for (let j = 0; j < rs.length; j++) {
+            const r = rs[j]
+            const match = r.mime === mime || (r.mime === "*" && !best) || (r.mime.endsWith("/*") && mime.startsWith(r.mime.slice(0, -1)))
+            if (match) {
+                const prio = r.priority != null ? r.priority : (exts[i].builtin ? 0 : 20)
+                if (prio >= bestPrio) { best = r; bestPrio = prio }
+            }
+        }
+    }
+    return best
+}
+
+func tokenizeUpLine(line) {
+    const toks = []
+    let i = 0
+    while (i < line.length) {
+        const ch = line[i]
+        if (ch === "#") { toks.push({ text: line.slice(i), token: "cmt" }); break }
+        if (ch === "\"" || ch === "'") {
+            let j = i + 1
+            while (j < line.length) {
+                if (line[j] === "\\") { j += 2; continue }
+                if (line[j] === ch) { j += 1; break }
+                j += 1
+            }
+            toks.push({ text: line.slice(i, j), token: "str" })
+            i = j
+            continue
+        }
+        if (/[0-9]/.test(ch)) {
+            let j = i + 1
+            while (j < line.length && /[0-9._]/.test(line[j])) { j += 1 }
+            toks.push({ text: line.slice(i, j), token: "num" })
+            i = j
+            continue
+        }
+        if (isIdentStart(ch)) {
+            let j = i + 1
+            while (j < line.length && isIdentChar(line[j])) { j += 1 }
+            const w = line.slice(i, j)
+            let tok = ""
+            if (UP_KEYWORDS.has(w)) { tok = "kw" }
+            else if (UP_TYPES.has(w)) { tok = "type" }
+            else if (line[j] === "(") { tok = "fn" }
+            toks.push({ text: w, token: tok })
+            i = j
+            continue
+        }
+        toks.push({ text: ch, token: "" })
+        i += 1
+    }
+    return toks
+}
+
+func tokenizeSqlLine(line) {
+    const toks = []
+    let i = 0
+    while (i < line.length) {
+        if (line.slice(i, i + 2) === "--") { toks.push({ text: line.slice(i), token: "cmt" }); break }
+        const ch = line[i]
+        if (ch === "'" || ch === "\"") {
+            let j = i + 1
+            while (j < line.length && line[j] !== ch) { j += 1 }
+            toks.push({ text: line.slice(i, j + 1), token: "str" })
+            i = j + 1
+            continue
+        }
+        if ((ch === "$" || ch === ":") && i + 1 < line.length && isIdentStart(line[i + 1])) {
+            let j = i + 1
+            while (j < line.length && isIdentChar(line[j])) { j += 1 }
+            toks.push({ text: line.slice(i, j), token: "type" })
+            i = j
+            continue
+        }
+        if (/[0-9]/.test(ch)) {
+            let j = i + 1
+            while (j < line.length && /[0-9.]/.test(line[j])) { j += 1 }
+            toks.push({ text: line.slice(i, j), token: "num" })
+            i = j
+            continue
+        }
+        if (isIdentStart(ch)) {
+            let j = i + 1
+            while (j < line.length && isIdentChar(line[j])) { j += 1 }
+            const w = line.slice(i, j)
+            toks.push({ text: w, token: SQL_KEYWORDS.has(w.toUpperCase()) ? "kw" : (line[j] === "(" ? "fn" : "") })
+            i = j
+            continue
+        }
+        toks.push({ text: ch, token: "" })
+        i += 1
+    }
+    return toks
+}
+
+func registerBuiltinExtensions() {
+    registerExtension({
+        id: "upnote.builtin-languages",
+        name: "Up & SQL Syntax Pack",
+        version: "0.2.0",
+        builtin: true,
+        description: "UpLight semantic syntax highlighters for native up and reactive SQL cells.",
+        activate: (ctx) => {
+            ctx.registerSyntaxHighlighter({ id: "up", aliases: ["upx", "upnb"], tokenizeLine: tokenizeUpLine })
+            ctx.registerSyntaxHighlighter({ id: "sql", aliases: ["sqlite", "postgres"], tokenizeLine: tokenizeSqlLine })
+        }
+    })
+    registerExtension({
+        id: "upnote.builtin-ecosystem",
+        name: "up.data / up.num / up.plot / Media",
+        version: "0.2.0",
+        builtin: true,
+        description: "Interactive tables, numeric tensor grids, SVG/declarative plots, audio, video, and sanitized HTML.",
+        activate: (ctx) => {
+            ctx.registerMimeRenderer({ mime: "application/vnd.up.table+json", priority: 10, render: (d, _h, info) => renderDataTableDom(info.cellId, d) })
+            ctx.registerMimeRenderer({ mime: "application/vnd.up.data+json", priority: 10, render: (d, _h, info) => renderDataTableDom(info.cellId, d) })
+            ctx.registerMimeRenderer({ mime: "application/vnd.up.tensor+json", priority: 10, render: (d) => renderNumTensorDom(d) })
+            ctx.registerMimeRenderer({ mime: "application/vnd.up.num+json", priority: 10, render: (d) => renderNumTensorDom(d) })
+            ctx.registerMimeRenderer({ mime: "application/vnd.up.plot+json", priority: 10, render: (d, _h, info) => renderPlotDom(info.cellId, d) })
+            ctx.registerMimeRenderer({ mime: "image/svg+xml", priority: 10, render: (d) => { const w = domEl("div", { className: "un-rich-svg" }); w.appendChild(sanitizeHtmlToFragment(d)); return w } })
+            ctx.registerMimeRenderer({ mime: "text/html", priority: 10, render: (d) => { const w = domEl("div", { className: "un-rich-html" }); w.appendChild(sanitizeHtmlToFragment(d)); return w } })
+            ctx.registerMimeRenderer({ mime: "image/*", priority: 5, render: (d, _h, info) => domEl("img", { className: "un-rich-img", src: normalizeMediaSrc(info.mime, d), alt: "Cell image output" }) })
+            ctx.registerMimeRenderer({ mime: "audio/*", priority: 5, render: (d, _h, info) => domEl("audio", { controls: true, className: "un-rich-audio", src: normalizeMediaSrc(info.mime, d) }) })
+            ctx.registerMimeRenderer({ mime: "video/*", priority: 5, render: (d, _h, info) => domEl("video", { controls: true, className: "un-rich-video", src: normalizeMediaSrc(info.mime, d) }) })
+            ctx.registerMimeRenderer({ mime: "application/vnd.up.audio+json", priority: 10, render: (d) => {
+                try {
+                    const obj = typeof d === "string" ? JSON.parse(d) : d
+                    return domEl("div", { className: "un-eco-card" }, [
+                        domEl("div", { className: "un-eco-hdr" }, [domEl("span", { textContent: obj.title || "up.audio" })]),
+                        Array.isArray(obj.samples) ? renderAudioWaveBars(obj.samples) : domEl("div", { className: "un-eco-meta", textContent: obj.summary || "" })
+                    ])
+                } catch (e) { return domEl("pre", { className: "un-out-text", textContent: String(d) }) }
+            }})
+        }
+    })
+}
+
+func renderExtensionChrome() {
+    const exts = getEnabledExtensions()
+    const tbSlot = document.getElementById("extToolbarSlot")
+    const tbSep = document.getElementById("extToolbarSep")
+    if (tbSlot) {
+        clearNode(tbSlot)
+        let cnt = 0
+        for (let i = 0; i < exts.length; i++) {
+            const ex = exts[i]
+            for (let a = 0; a < ex.toolbarActions.length; a++) {
+                const act = ex.toolbarActions[a]
+                const eid = ex.id
+                const aIdx = a
+                tbSlot.appendChild(domEl("button", { type: "button", className: "icon-btn", title: act.title || act.id, "aria-label": act.title || act.id, onClick: () => window.upnoteRunExtToolbar(eid, aIdx) }, [iconEl(act.icon || "ri-puzzle-line")]))
+                cnt += 1
+            }
+        }
+        if (tbSep) { tbSep.style.display = cnt > 0 ? "inline-block" : "none" }
+    }
+    const menuSlot = document.getElementById("extMenuSlot")
+    const menuSep = document.getElementById("extMenuSep")
+    if (menuSlot) {
+        clearNode(menuSlot)
+        let cnt = 0
+        for (let i = 0; i < exts.length; i++) {
+            const ex = exts[i]
+            for (let m = 0; m < ex.menuItems.length; m++) {
+                const item = ex.menuItems[m]
+                const eid = ex.id
+                const mIdx = m
+                menuSlot.appendChild(domEl("button", { type: "button", className: "menu-item", role: "menuitem", onClick: () => window.upnoteRunExtMenu(eid, mIdx) }, [iconEl(item.icon || "ri-puzzle-line"), domEl("span", { textContent: item.label })]))
+                cnt += 1
+            }
+        }
+        if (menuSep) { menuSep.style.display = cnt > 0 ? "block" : "none" }
+    }
+    const sideSlot = document.getElementById("extSidebarPanels")
+    if (sideSlot) {
+        clearNode(sideSlot)
+        for (let i = 0; i < exts.length; i++) {
+            const ex = exts[i]
+            for (let p = 0; p < ex.sidebarPanels.length; p++) {
+                const panel = ex.sidebarPanels[p]
+                let content = ""
+                try { content = panel.render(currentNotebook, getHostHelpers()) } catch (e) {}
+                const bodyEl = domEl("div", { className: "ext-side-body" })
+                if (content instanceof Node) { bodyEl.appendChild(content) }
+                else { bodyEl.appendChild(sanitizeHtmlToFragment(String(content || ""))) }
+                sideSlot.appendChild(domEl("div", { className: "side-section" }, [
+                    domEl("div", { className: "side-hdr" }, [domEl("span", { className: "side-title" }, [iconEl(panel.icon || "ri-puzzle-line"), ` ${panel.title || panel.id}`])]),
+                    bodyEl
+                ]))
+            }
+        }
+    }
+    const sbSlot = document.getElementById("extStatusBar")
+    if (sbSlot) {
+        clearNode(sbSlot)
+        for (let i = 0; i < exts.length; i++) {
+            const ex = exts[i]
+            for (let s = 0; s < ex.statusBarItems.length; s++) {
+                let txt = ""
+                try { txt = ex.statusBarItems[s].render(currentNotebook, getHostHelpers()) } catch (e) {}
+                if (txt) { sbSlot.appendChild(domEl("span", { className: "sb-ext-chip", textContent: String(txt) })) }
+            }
+        }
+    }
+}
+
+func getDagNeighbors(cellId) {
+    const upstream = new Set()
+    const downstream = new Set()
+    if (!currentDag || !cellId) { return { upstream, downstream } }
+    const nodes = currentDag.nodes || []
+    for (let i = 0; i < nodes.length; i++) {
+        const nd = nodes[i]
+        const deps = nd.deps || []
+        if (nd.id === cellId) {
+            for (let d = 0; d < deps.length; d++) { upstream.add(deps[d]) }
+        }
+        if (deps.includes(cellId)) { downstream.add(nd.id) }
+    }
+    return { upstream, downstream }
+}
+
+func syncDagHighlightClasses() {
+    const nbNeighbors = getDagNeighbors(selectedCellId)
+    document.querySelectorAll(".cell[data-id]").forEach((el) => {
+        const cid = el.getAttribute("data-id")
+        el.classList.toggle("selected", cid === selectedCellId)
+        el.classList.toggle("dag-upstream", nbNeighbors.upstream.has(cid))
+        el.classList.toggle("dag-downstream", nbNeighbors.downstream.has(cid))
+    })
+}
+
+func renderVariableInspector() {
+    const listEl = document.getElementById("varInspectorList")
+    const countEl = document.getElementById("varCountPill")
+    if (!listEl) { return }
+    clearNode(listEl)
+    const vars = (currentVariables && currentVariables.variables) || []
+    if (countEl) { countEl.textContent = String(vars.length) }
+    const q = String(varFilterQuery || "").trim().toLowerCase()
+    const filtered = vars.filter((v) => !q || String(v.name || "").toLowerCase().includes(q) || String(v.type || "").toLowerCase().includes(q) || String(v.cellId || "").toLowerCase().includes(q))
+    if (filtered.length === 0) {
+        listEl.appendChild(domEl("div", { className: "tree-empty", textContent: vars.length === 0 ? "No symbols defined" : "No matching symbols" }))
+        return
+    }
+    for (let i = 0; i < filtered.length; i++) {
+        const v = filtered[i]
+        const row = domEl("button", {
+            type: "button",
+            role: "listitem",
+            className: `var-row${v.isMultiDef ? " var-multi" : ""}`,
+            title: `Jump to ${v.cellId} (${v.kind}: ${v.type})`,
+            onClick: () => window.upnoteFocusCell(v.cellId)
+        }, [
+            domEl("div", { className: "var-row-top" }, [
+                domEl("span", { className: "var-name", textContent: v.name }),
+                domEl("span", { className: "var-type", textContent: v.type || v.kind }),
+                domEl("span", { className: "var-cell-tag", textContent: v.cellId })
+            ]),
+            domEl("div", { className: "var-row-sub" }, [
+                domEl("span", { className: "var-preview", textContent: v.preview || "" }),
+                v.isMultiDef ? domEl("span", { className: "var-warn", textContent: "multi-def" }) : domEl("span", { className: "var-size", textContent: `${v.size || 0}B` })
+            ])
+        ])
+        listEl.appendChild(row)
+    }
+}
+
+func renderProfilePanel() {
+    const el = document.getElementById("profilePanel")
+    if (!el || !currentProfile) { return }
+    clearNode(el)
+    const p = currentProfile
+    el.appendChild(domEl("div", { className: "prof-cards" }, [
+        domEl("div", { className: "prof-card" }, [domEl("span", { textContent: "Wall Time" }), domEl("strong", { textContent: fmtUs(p.totalWallUs || 0) })]),
+        domEl("div", { className: "prof-card" }, [domEl("span", { textContent: "Compile / Exec" }), domEl("strong", { textContent: `${fmtUs(p.totalCompileUs || 0)} / ${fmtUs(p.totalExecUs || 0)}` })]),
+        domEl("div", { className: "prof-card" }, [domEl("span", { textContent: "Parallel Speedup" }), domEl("strong", { textContent: `${Number(p.parallelSpeedup || 1).toFixed(2)}x` })]),
+        domEl("div", { className: "prof-card" }, [domEl("span", { textContent: "Peak RSS" }), domEl("strong", { textContent: fmtBytes(p.peakRssBytes || 0) })])
+    ]))
+    const maxWall = Math.max(1, p.hotspotWallUs || 1)
+    const listCard = domEl("div", { className: "panel-card" }, [domEl("div", { className: "panel-title", textContent: "Per-Cell Execution Timeline" })])
+    const cells = p.cells || []
+    for (let i = 0; i < cells.length; i++) {
+        const c = cells[i]
+        if (c.kind === "markdown") { continue }
+        const wPct = Math.max(2, Math.min(100, Math.round((c.wallUs / maxWall) * 100)))
+        const cmpPct = c.wallUs > 0 ? Math.round((c.compileUs / c.wallUs) * 100) : 0
+        listCard.appendChild(domEl("div", { className: "tl-row" }, [
+            domEl("div", { className: "tl-id", textContent: `${c.id} w${c.wave}` }),
+            domEl("div", { className: "tl-bar-bg" }, [
+                c.cacheHit ? domEl("div", { className: "tl-bar-cache" }) : domEl("div", { className: "tl-bar", style: { width: `${wPct}%` } }, [
+                    domEl("span", { className: "tl-cmp", style: { width: `${cmpPct}%` } }),
+                    domEl("span", { className: "tl-exe", style: { width: `${100 - cmpPct}%` } })
+                ])
+            ]),
+            domEl("div", { className: "tl-val", textContent: c.cacheHit ? "CACHED" : `${fmtUs(c.wallUs)} (${fmtBytes(c.peakRssBytes)})` })
+        ]))
+    }
+    el.appendChild(listCard)
+}
+
+func renderDagPanel() {
+    const el = document.getElementById("dagPanel")
+    if (!el || !currentDag) { return }
+    clearNode(el)
+    const d = currentDag
+    const statusTxt = d.hasCycle
+        ? `CIRCULAR DEPENDENCY (${(d.cycleNodes || []).join(" -> ")})`
+        : (d.hasMultiDef ? `Acyclic with ${(d.multiDefs || []).length} multi-definition conflict(s)` : `Acyclic (${d.waveCount || 0} parallel waves)`)
+    const wrap = domEl("div", { className: "panel-card" }, [
+        domEl("div", { className: "panel-title", textContent: `Reactive Dependency Graph: ${statusTxt}` })
+    ])
+    if (d.hasMultiDef && Array.isArray(d.multiDefs)) {
+        const warn = domEl("div", { className: "dag-warn-banner" }, [
+            domEl("strong", { textContent: "Multiple Global Definitions: " }),
+            domEl("span", { textContent: d.multiDefs.map((m) => `${m.symbol} in [${(m.cells || []).join(", ")}]`).join("; ") })
+        ])
+        wrap.appendChild(warn)
+    }
+    const grid = domEl("div", { className: "dag-grid" })
+    const waves = d.waves || []
+    const nodeMap = {}
+    for (let i = 0; i < (d.nodes || []).length; i++) { nodeMap[d.nodes[i].id] = d.nodes[i] }
+    const cycSet = new Set(d.cycleNodes || [])
+    for (let wi = 0; wi < waves.length; wi++) {
+        const col = domEl("div", { className: "dag-wave" }, [domEl("div", { className: "dag-wave-hdr", textContent: `Wave ${wi}` })])
+        for (let ci = 0; ci < waves[wi].length; ci++) {
+            const cid = waves[wi][ci]
+            const nd = nodeMap[cid] || { id: cid, kind: "code", defs: [], deps: [] }
+            col.appendChild(domEl("button", {
+                type: "button",
+                className: `dag-node${cycSet.has(cid) ? " dag-node-cycle" : ""}`,
+                onClick: () => window.upnoteFocusCell(cid)
+            }, [
+                domEl("strong", { textContent: `${nd.id} (${nd.kind})` }),
+                domEl("span", { textContent: `defs: ${(nd.defs || []).join(", ") || "none"}` }),
+                domEl("span", { textContent: `deps: ${(nd.deps || []).join(", ") || "root"}` })
+            ]))
+        }
+        grid.appendChild(col)
+    }
+    wrap.appendChild(grid)
+    el.appendChild(wrap)
+}
+
+func renderExtensionsPanel() {
+    const el = document.getElementById("extensionsPanel")
+    if (!el) { return }
+    clearNode(el)
+    const grid = domEl("div", { className: "ext-grid" })
+    for (let i = 0; i < extRegistry.length; i++) {
+        const ex = extRegistry[i]
+        const caps = []
+        if (ex.highlighters.length > 0) { caps.push(`Syntax: ${ex.highlighters.map((h) => h.id).join(", ")}`) }
+        if (ex.mimeRenderers.length > 0) { caps.push(`MIME: ${ex.mimeRenderers.map((r) => r.mime).join(", ")}`) }
+        const uiCount = ex.menuItems.length + ex.toolbarActions.length + ex.cellActions.length + ex.sidebarPanels.length + ex.statusBarItems.length
+        if (uiCount > 0) { caps.push(`UI Slots: ${uiCount}`) }
+        grid.appendChild(domEl("div", { className: `ext-card${ex.enabled ? "" : " disabled"}` }, [
+            domEl("div", { className: "ext-card-top" }, [
+                domEl("div", {}, [
+                    domEl("strong", { textContent: ex.name }),
+                    domEl("span", { className: "ext-ver", textContent: `${ex.id} v${ex.version}${ex.builtin ? " (built-in)" : ""}` })
+                ]),
+                domEl("button", { type: "button", className: "btn btn-sm", textContent: ex.enabled ? "Disable" : "Enable", onClick: () => window.upnoteToggleExtension(ex.id) })
+            ]),
+            domEl("p", { className: "ext-desc", textContent: ex.description }),
+            domEl("div", { className: "ext-caps", textContent: caps.join("  /  ") || "No active contributions" })
+        ]))
+    }
+    el.appendChild(domEl("div", { className: "panel-card" }, [
+        domEl("div", { className: "ext-hdr-row" }, [
+            domEl("div", { className: "panel-title", textContent: "Installed Studio Extensions" }),
+            domEl("button", { type: "button", className: "btn btn-sm", onClick: () => window.upnoteReloadExtensions() }, [iconEl("ri-refresh-line"), " Reload"])
+        ]),
+        grid
+    ]))
+}

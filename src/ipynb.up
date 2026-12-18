@@ -1,0 +1,258 @@
+# upnote: Bidirectional Jupyter nbformat v4.5 (.ipynb) serializer and importer
+
+import file
+import json
+import { Cell, CellOutput, Notebook, WidgetSpec, joinJsonLines, noteJsonEscape, parseUpnbJson, parseWidgetJson, recoverUpnbJson } from model
+
+## Append a single widget specification as an upnote metadata JSON object into sb.
+##
+## @param sb Output StrBuf accumulator.
+## @param w WidgetSpec to serialize.
+func appendIpynbWidgetMeta(sb: StrBuf, w: WidgetSpec) -> nil {
+    sb.append("\"upnote\":{\"kind\":\"control\",\"widget\":{\"varName\":\"" + noteJsonEscape(w.varName) + "\",\"kind\":\"" + noteJsonEscape(w.kind) + "\",\"label\":\"" + noteJsonEscape(w.label) + "\",\"value\":\"" + noteJsonEscape(w.value) + "\",\"min\":" + formatFloat(w.minVal, 4) + ",\"max\":" + formatFloat(w.maxVal, 4) + ",\"step\":" + formatFloat(w.step, 4) + ",\"options\":[")
+    for k in range(len(w.options)) {
+        if k > 0 { sb.append(",") }
+        sb.append("\"" + noteJsonEscape(w.options[k]) + "\"")
+    }
+    sb.append("]}}")
+}
+
+## Append a single cell entry in Jupyter nbformat v4.5 JSON format into sb.
+##
+## @param sb Output StrBuf accumulator.
+## @param c Cell to serialize.
+func appendIpynbCell(sb: StrBuf, c: Cell) -> nil {
+    ct = "code"
+    if c.kind == "markdown" { ct = "markdown" }
+    sb.append("{\"id\":\"" + noteJsonEscape(c.id) + "\",\"cell_type\":\"" + ct + "\",\"metadata\":{")
+    if c.hasWidget {
+        appendIpynbWidgetMeta(sb, c.widget)
+    } else if c.kind == "sql" {
+        sb.append("\"upnote\":{\"kind\":\"sql\",\"language\":\"sql\"}")
+    } else if c.wallUs > 0 {
+        sb.append("\"upnote\":{\"wallUs\":" + str(c.wallUs) + ",\"compileUs\":" + str(c.compileUs) + ",\"execUs\":" + str(c.execUs) + ",\"peakRssBytes\":" + str(c.peakRssBytes) + "}")
+    }
+    sb.append("},\"source\":[")
+    srcLines = c.source.split("\n")
+    for li in range(len(srcLines)) {
+        if li > 0 { sb.append(",") }
+        lineTxt = srcLines[li]
+        if li + 1 < len(srcLines) { lineTxt = lineTxt + "\n" }
+        sb.append("\"" + noteJsonEscape(lineTxt) + "\"")
+    }
+    sb.append("]")
+    if ct == "code" {
+        sb.append(",\"execution_count\":" + str(c.execCount) + ",\"outputs\":[")
+        for oi in range(len(c.outputs)) {
+            if oi > 0 { sb.append(",") }
+            o = c.outputs[oi]
+            if o.mime == "text/plain" {
+                sb.append("{\"output_type\":\"stream\",\"name\":\"stdout\",\"text\":[\"" + noteJsonEscape(o.data) + "\"]}")
+            } else {
+                sb.append("{\"output_type\":\"display_data\",\"metadata\":{},\"data\":{\"" + noteJsonEscape(o.mime) + "\":\"" + noteJsonEscape(o.data) + "\"}}")
+            }
+        }
+        sb.append("]")
+    }
+    sb.append("}")
+}
+
+## Serialize a Notebook into a Jupyter nbformat v4.5 (.ipynb) JSON document preserving widgets, SQL cells, MIME outputs, and profiling metadata.
+##
+## @param nb Notebook to serialize.
+## @return Valid .ipynb JSON string.
+func serializeIpynbJson(nb: Notebook) -> str {
+    sb = StrBuf()
+    sb.append("{\"nbformat\":4,\"nbformat_minor\":5,\"metadata\":{\"kernelspec\":{\"name\":\"upnote\",\"display_name\":\"up 0.4 (upnote)\",\"language\":\"" + noteJsonEscape(nb.language) + "\"},\"title\":\"" + noteJsonEscape(nb.title) + "\",\"author\":\"" + noteJsonEscape(nb.author) + "\",\"executionMode\":\"" + noteJsonEscape(nb.executionMode) + "\"},\"cells\":[")
+    for i in range(len(nb.cells)) {
+        if i > 0 { sb.append(",") }
+        appendIpynbCell(sb, nb.cells[i])
+    }
+    sb.append("]}")
+    return sb.str()
+}
+
+## Parse Jupyter cell outputs array and attach MIME outputs onto target cell.
+##
+## @param cell Target Cell to populate.
+## @param oarr Parsed JSON array of Jupyter outputs.
+## @param knownMimes Ordered MIME keys to extract from display_data payloads.
+func attachIpynbOutputs(cell: Cell, oarr: Json, knownMimes: List<str>) -> nil {
+    for oi in range(oarr.len()) {
+        jo = oarr.at(oi)
+        otype = ""
+        if jo.has("output_type") { otype = jo.get("output_type").asStr() }
+        if otype == "stream" && jo.has("text") {
+            _ = cell.addOutput("text/plain", joinJsonLines(jo.get("text")))
+        } else if (otype == "display_data" || otype == "execute_result") && jo.has("data") && jo.get("data").kind() == "object" {
+            jd = jo.get("data")
+            for mi in range(len(knownMimes)) {
+                mk = knownMimes[mi]
+                if jd.has(mk) {
+                    _ = cell.addOutput(mk, joinJsonLines(jd.get(mk)))
+                }
+            }
+        } else if otype == "error" {
+            ename = "Error"
+            evalue = ""
+            if jo.has("ename") { ename = jo.get("ename").asStr() }
+            if jo.has("evalue") { evalue = jo.get("evalue").asStr() }
+            _ = cell.addOutput("text/plain", ename + ": " + evalue)
+            cell.status = "error"
+        }
+    }
+    if len(cell.outputs) > 0 && cell.status == "idle" {
+        cell.status = "ok"
+    }
+}
+
+## Parse a single Jupyter nbformat v4 cell JSON object into a native Cell.
+##
+## @param jc Parsed JSON cell object.
+## @param idx Zero-based cell index for fallback ID generation.
+## @param knownMimes Ordered MIME types supported in display_data.
+## @return Constructed Cell instance.
+func parseSingleIpynbCell(jc: Json, idx: int, knownMimes: List<str>) -> Cell {
+    cid = "c" + str(idx + 1)
+    if jc.has("id") && jc.get("id").kind() == "string" { cid = jc.get("id").asStr() }
+    ct = "code"
+    if jc.has("cell_type") && jc.get("cell_type").kind() == "string" { ct = jc.get("cell_type").asStr() }
+    ckind = "code"
+    if ct == "markdown" || ct == "raw" { ckind = "markdown" }
+    csrc = ""
+    if jc.has("source") { csrc = joinJsonLines(jc.get("source")) }
+    cell = Cell(cid, ckind, csrc)
+    if jc.has("execution_count") && jc.get("execution_count").kind() == "int" {
+        cell.execCount = jc.get("execution_count").asInt()
+    }
+    if jc.has("metadata") && jc.get("metadata").kind() == "object" {
+        cm = jc.get("metadata")
+        if cm.has("upnote") && cm.get("upnote").kind() == "object" {
+            um = cm.get("upnote")
+            if um.has("kind") && um.get("kind").asStr() == "control" && um.has("widget") && um.get("widget").kind() == "object" {
+                cell.kind = "control"
+                _ = cell.withWidget(parseWidgetJson(um.get("widget")))
+            } else if um.has("kind") && um.get("kind").asStr() == "sql" {
+                cell.kind = "sql"
+                cell.language = "sql"
+            }
+            if um.has("wallUs") && um.get("wallUs").kind() == "int" {
+                cell.wallUs = um.get("wallUs").asInt()
+                cell.durationMs = cell.wallUs / 1000
+            }
+            if um.has("compileUs") && um.get("compileUs").kind() == "int" { cell.compileUs = um.get("compileUs").asInt() }
+            if um.has("execUs") && um.get("execUs").kind() == "int" { cell.execUs = um.get("execUs").asInt() }
+            if um.has("peakRssBytes") && um.get("peakRssBytes").kind() == "int" { cell.peakRssBytes = um.get("peakRssBytes").asInt() }
+        }
+    }
+    if jc.has("outputs") && jc.get("outputs").kind() == "array" {
+        attachIpynbOutputs(cell, jc.get("outputs"), knownMimes)
+    }
+    return cell
+}
+
+## Import a Jupyter nbformat v4 (.ipynb) JSON document into a native Notebook instance.
+##
+## @param text Raw .ipynb JSON text.
+## @return Converted Notebook document preserving cells, widgets, SQL cells, and rich MIME outputs.
+func decodeIpynbJson(text: str) -> Notebook {
+    doc = json.parse(text)
+    if !doc.isValid() || doc.kind() != "object" || !doc.has("cells") {
+        throw Error("Invalid .ipynb JSON document")
+    }
+    title = "Imported Jupyter Notebook"
+    author = ""
+    lang = "up"
+    execMode = "auto"
+    if doc.has("metadata") && doc.get("metadata").kind() == "object" {
+        meta = doc.get("metadata")
+        if meta.has("title") && meta.get("title").kind() == "string" { title = meta.get("title").asStr() }
+        if meta.has("author") && meta.get("author").kind() == "string" { author = meta.get("author").asStr() }
+        if meta.has("executionMode") && meta.get("executionMode").kind() == "string" {
+            em = meta.get("executionMode").asStr()
+            if em == "lazy" || em == "auto" { execMode = em }
+        }
+        if meta.has("kernelspec") && meta.get("kernelspec").kind() == "object" {
+            ks = meta.get("kernelspec")
+            if ks.has("language") && ks.get("language").kind() == "string" {
+                lang = ks.get("language").asStr()
+            }
+        }
+    }
+    nb = Notebook(title, author)
+    nb.language = lang
+    nb.executionMode = execMode
+    knownMimes = [
+        "application/vnd.up.plot+json",
+        "application/vnd.up.table+json",
+        "application/vnd.up.tensor+json",
+        "application/vnd.up.audio+json",
+        "image/svg+xml",
+        "image/png",
+        "image/webp",
+        "image/jpeg",
+        "audio/wav",
+        "audio/ogg",
+        "video/mp4",
+        "video/webm",
+        "text/html",
+        "text/plain"
+    ]
+    arr = doc.get("cells")
+    if arr.kind() == "array" {
+        for i in range(arr.len()) {
+            _ = nb.addCell(parseSingleIpynbCell(arr.at(i), i, knownMimes))
+        }
+    }
+    return nb
+}
+
+## Export this Notebook as a Jupyter nbformat v4.5 (.ipynb) JSON document.
+##
+## @return Valid .ipynb JSON string.
+func Notebook.toIpynbJson() -> str {
+    return serializeIpynbJson(it)
+}
+
+## Import a Jupyter nbformat v4 (.ipynb) JSON document into a native Notebook instance.
+##
+## @param text Raw .ipynb JSON text.
+## @return Converted Notebook document preserving cells, widgets, SQL cells, and rich MIME outputs.
+func parseIpynbJson(text: str) -> Notebook {
+    return decodeIpynbJson(text)
+}
+
+## Read a .upnb (or .ipynb) notebook file from disk.
+##
+## @param path Path to a .upnb or .ipynb file.
+## @return Parsed Notebook document.
+func readNotebook(path: str) -> Notebook {
+    raw = file.readAll(path)
+    if path.toLower().endsWith(".ipynb") {
+        return parseIpynbJson(raw)
+    }
+    return parseUpnbJson(raw)
+}
+
+## Read a .upnb or .ipynb file from disk with automatic corruption recovery for damaged documents.
+##
+## @param path Path to a .upnb or .ipynb file.
+## @return Parsed or recovered Notebook document.
+func readNotebookRecover(path: str) -> Notebook {
+    if !file.exists(path) {
+        fb = Notebook("Recovered Notebook", "")
+        _ = fb.addCell(Cell("c1", "markdown", "# Missing File\nFile `" + path + "` did not exist; created a blank recovery notebook."))
+        return fb
+    }
+    raw = file.readAll(path)
+    if path.toLower().endsWith(".ipynb") {
+        try {
+            return parseIpynbJson(raw)
+        } catch e {
+            fb = Notebook("Recovered Notebook", "")
+            _ = fb.addCell(Cell("c1", "markdown", "# Recovered Notebook\nOriginal `.ipynb` content could not be parsed cleanly."))
+            return fb
+        }
+    }
+    return recoverUpnbJson(raw)
+}

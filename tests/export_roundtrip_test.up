@@ -1,0 +1,138 @@
+# Production export & roundtrip tests (.upnb pretty Git-friendly, topological runnable .up, standalone HTML with math/Mermaid/charts, App Mode, Markdown tables, .ipynb)
+
+import file
+import os
+import path
+import process
+import time
+import { Cell, CellOutput, Notebook, parseUpnbJson, writeNotebookPretty } from model
+import { parseIpynbJson, readNotebook, serializeIpynbJson } from ipynb
+import { sliderWidget, tabsWidget } from widgets
+import { runNotebook } from kernel
+import { exportAppHtml, exportHtml, exportIpynb, exportMarkdown, exportUpScript } from export
+import { AuthConfig } from auth
+import { NoteServerContext } from server_html
+import { routeNoteContext } from server
+import { runCli } from cli
+
+test "export_roundtrip: Git-friendly pretty .upnb preserves multi-line source arrays, SQL cells, and executionMode" {
+    nb = Notebook("Git Diff Friendly", "author")
+    _ = nb.setExecutionMode("lazy")
+    _ = nb.addCell(Cell("c1", "markdown", "# Report\nLine two with $\\alpha + \\beta$"))
+    _ = nb.addCell(Cell("c2", "control", "").withWidget(sliderWidget("rate", "Rate", 0.0, 10.0, 0.5, 4.5)))
+    _ = nb.addCell(Cell("c3", "sql", "SELECT 1"))
+    _ = nb.addCell(Cell("c4", "code", "x = rate * 2.0\nprint(x)"))
+
+    pretty = nb.toUpnbJsonPretty()
+    assert(pretty.contains("\n  \"format\": \"upnote/1\""))
+    assert(pretty.contains("\"executionMode\": \"lazy\""))
+    assert(pretty.contains("\"source\": [\n"))
+
+    tmpPath = path.join(file.tempDir(), "upnote_pretty_" + str(os.pid()) + "_" + str(time.nowNs()) + ".upnb")
+    writeNotebookPretty(tmpPath, nb)
+    reloaded = readNotebook(tmpPath)
+    _ = file.remove(tmpPath)
+
+    assertEq(reloaded.title, "Git Diff Friendly")
+    assertEq(reloaded.executionMode, "lazy")
+    assertEq(len(reloaded.cells), 4)
+    assertEq(reloaded.cells[2].kind, "sql")
+    assertEq(reloaded.cells[3].source, "x = rate * 2.0\nprint(x)")
+}
+
+test "export_roundtrip: topological .up script reorders out-of-order cells and compiles + runs natively" {
+    # Place consumer BEFORE producer in notebook order!
+    nb = Notebook("Topo Export", "test")
+    _ = nb.addCell(Cell("c_use", "code", "final_out = computeVal(base_x) + factor\nprint(\"TOPO_OK=\" + formatFloat(final_out, 1))"))
+    _ = nb.addCell(Cell("c_fn", "code", "func computeVal(v: float) -> float {\n    return v * 3.0\n}"))
+    _ = nb.addCell(Cell("c_def", "code", "base_x = 10.0"))
+    _ = nb.addCell(Cell("w_f", "control", "").withWidget(sliderWidget("factor", "Factor", 0.0, 20.0, 1.0, 7.0)))
+
+    script = exportUpScript(nb)
+    # Top-level func hoisted outside main(), base_x & factor emitted before final_out
+    assert(script.contains("func computeVal(v: float) -> float"))
+    assert(script.indexOf("base_x = 10.0") < script.indexOf("final_out = computeVal(base_x)"))
+    assert(script.indexOf("factor = 7.000000") < script.indexOf("final_out = computeVal(base_x)"))
+
+    tmpUp = path.join(file.tempDir(), "upnote_topo_" + str(os.pid()) + "_" + str(time.nowNs()) + ".up")
+    tmpOut = path.join(file.tempDir(), "upnote_topo_out_" + str(os.pid()) + "_" + str(time.nowNs()) + ".txt")
+    _ = file.writeAll(tmpUp, script)
+    upBin = os.env("UP_BIN")
+    if len(upBin) == 0 { upBin = "up" }
+    rc = process.exec(upBin + " run \"" + tmpUp + "\" > \"" + tmpOut + "\" 2>&1")
+    outTxt = ""
+    if file.exists(tmpOut) { outTxt = file.readAll(tmpOut) }
+    _ = file.remove(tmpUp)
+    _ = file.remove(tmpOut)
+    assertEq(rc, 0)
+    assert(outTxt.contains("TOPO_OK=37.0"))
+}
+
+test "export_roundtrip: standalone HTML (math/Mermaid/charts/tables), App Mode, GFM Markdown, and .ipynb roundtrip" {
+    nb = Notebook("Production Report", "analyst")
+    _ = nb.addCell(Cell("md1", "markdown", "# Analytics\nInline math: $\\mu + \\sigma$\n$$\n\\sum x_i = \\pi\n$$\n```mermaid\ngraph LR\n  Ingest --> Transform\n  Transform --> Dashboard\n```"))
+    _ = nb.addCell(Cell("w1", "control", "").withWidget(tabsWidget("tab_v", "View", ["Overview", "Detail"], "Overview")))
+    cTbl = Cell("c_code", "code", "secret_impl_code = 999\nprint(\"ok\")")
+    _ = cTbl.addOutput("application/vnd.up.table+json", "{\"columns\":[{\"name\":\"metric\",\"dtype\":\"str\"},{\"name\":\"val\",\"dtype\":\"float\"}],\"rows\":[{\"metric\":\"latency\",\"val\":2.5}]}")
+    _ = cTbl.addOutput("image/svg+xml", "<svg viewBox=\"0 0 100 40\"><rect width=\"100\" height=\"40\" /></svg>")
+    _ = nb.addCell(cTbl)
+    _ = nb.addCell(Cell("c_sql", "sql", "SELECT * FROM metrics"))
+
+    html = exportHtml(nb)
+    assert(html.contains("un-math-inline"))
+    assert(html.contains("un-math-block"))
+    assert(html.contains("un-mermaid-svg"))
+    assert(html.contains("un-rich-table"))
+    assert(html.contains("secret_impl_code"))
+    assert(html.contains("@font-face"))
+
+    # App Mode MUST hide code source while displaying markdown, widgets, and outputs!
+    appHtml = exportAppHtml(nb)
+    assert(appHtml.contains("data-app-mode=\"true\""))
+    assert(appHtml.contains("un-mermaid-svg"))
+    assert(appHtml.contains("un-tabs-strip"))
+    assert(appHtml.contains("un-rich-table"))
+    assert(!appHtml.contains("secret_impl_code"))
+    assert(!appHtml.contains("SELECT * FROM metrics"))
+
+    # Server /app route & /api/export/app & /api/export/upnb?pretty=1
+    ctx = NoteServerContext(nb, ".", AuthConfig("", ""))
+    assertEq(routeNoteContext(ctx, "GET", "/app", "", "").statusCode, 200)
+    assert(routeNoteContext(ctx, "GET", "/app", "", "").body.contains("data-app-mode=\"true\""))
+    assertEq(routeNoteContext(ctx, "GET", "/api/export/app", "", "").statusCode, 200)
+    assert(routeNoteContext(ctx, "GET", "/api/export/upnb?pretty=1", "", "").body.contains("\n  \"cells\":"))
+
+    # App Mode context serves App HTML directly at "/"
+    ctx.appMode = true
+    assert(routeNoteContext(ctx, "GET", "/", "", "").body.contains("data-app-mode=\"true\""))
+
+    # Markdown export includes GFM table and SQL fence
+    md = exportMarkdown(nb)
+    assert(md.contains("| metric | val |"))
+    assert(md.contains("| latency | 2.5000 |"))
+    assert(md.contains("```sql"))
+
+    # Bidirectional .ipynb preserves SQL cell, widget, and rich outputs
+    ipyJson = exportIpynb(nb)
+    assertEq(ipyJson, serializeIpynbJson(nb))
+    reNb = parseIpynbJson(ipyJson)
+    assertEq(reNb.title, "Production Report")
+    assertEq(len(reNb.cells), 4)
+    assertEq(reNb.cells[1].kind, "control")
+    assertEq(reNb.cells[1].widget.kind, "tabs")
+    assertEq(reNb.cells[3].kind, "sql")
+    assertEq(reNb.cells[3].language, "sql")
+
+    # CLI export --to app and --to pretty
+    tmpNb = path.join(file.tempDir(), "upnote_exp_cli_" + str(os.pid()) + "_" + str(time.nowNs()) + ".upnb")
+    tmpApp = tmpNb + ".app.html"
+    tmpPretty = tmpNb + ".pretty.upnb"
+    writeNotebookPretty(tmpNb, nb)
+    assertEq(runCli(["export", tmpNb, "--to", "app", "-o", tmpApp]), 0)
+    assertEq(runCli(["export", tmpNb, "--to", "pretty", "-o", tmpPretty]), 0)
+    assert(file.readAll(tmpApp).contains("data-app-mode=\"true\""))
+    assert(file.readAll(tmpPretty).contains("\"source\": ["))
+    _ = file.remove(tmpNb)
+    _ = file.remove(tmpApp)
+    _ = file.remove(tmpPretty)
+}

@@ -1,0 +1,419 @@
+# upnote: HTTP response types, server session context, and Studio/App HTML shell builders
+
+import file
+import os
+import path
+import time
+import { Notebook, htmlEscape } from model
+import { AuthConfig } from auth
+import { KernelEvent } from kernel
+import { WidgetRegistry } from widgets
+import { SnapshotHistory } from history
+
+## HTTP response tuple produced by the upnote request router.
+class NoteHttpResponse {
+    statusCode: int
+    statusText: str
+    contentType: str
+    extraHeaders: str
+    body: str
+
+    ## Construct a NoteHttpResponse.
+    ##
+    ## @param statusCode HTTP status code (200, 400, 401, 403, 404).
+    ## @param statusText HTTP reason phrase.
+    ## @param contentType MIME content type header value.
+    ## @param body Response payload string.
+    func init(statusCode: int, statusText: str, contentType: str, body: str) {
+        this.statusCode = statusCode
+        this.statusText = statusText
+        this.contentType = contentType
+        this.extraHeaders = ""
+        this.body = body
+    }
+
+    ## Attach an additional HTTP response header line (for example Set-Cookie or Cache-Control).
+    ##
+    ## @param line Header line without trailing CRLF.
+    ## @return This NoteHttpResponse for chaining.
+    func withHeader(line: str) -> NoteHttpResponse {
+        this.extraHeaders = this.extraHeaders + line + "\r\n"
+        return this
+    }
+
+    ## Format this response as an HTTP/1.1 wire payload.
+    ##
+    ## @return Complete HTTP/1.1 response string.
+    func toWire() -> str {
+        return "HTTP/1.1 " + str(this.statusCode) + " " + this.statusText + "\r\nContent-Type: " + this.contentType + "\r\nContent-Length: " + str(len(this.body)) + "\r\n" + this.extraHeaders + "Connection: close\r\n\r\n" + this.body
+    }
+}
+
+## Server runtime context holding the active Notebook, workspace path, auth policy, snapshot history, widget registry, and event log.
+class NoteServerContext {
+    nb: Notebook
+    activePath: str
+    rootDir: str
+    auth: AuthConfig
+    widgets: WidgetRegistry
+    history: SnapshotHistory
+    appMode: bool
+    lastWallUs: int
+    eventSeq: int
+    eventLog: List<KernelEvent>
+    cancelFile: str
+
+    ## Initialize a NoteServerContext.
+    ##
+    ## @param nb Live Notebook instance.
+    ## @param rootDir Workspace directory root for the file explorer.
+    ## @param auth Authentication configuration (password and/or bearer token).
+    func init(nb: Notebook, rootDir: str, auth: AuthConfig) {
+        this.nb = nb
+        this.activePath = ""
+        this.rootDir = rootDir
+        this.auth = auth
+        this.widgets = WidgetRegistry()
+        this.history = SnapshotHistory(50)
+        this.appMode = false
+        this.lastWallUs = 0
+        this.eventSeq = 0
+        this.eventLog = List<KernelEvent>()
+        this.cancelFile = path.join(file.tempDir(), "upnote_cancel_" + str(os.pid()) + "_" + str(time.nowNs()) + ".flag")
+    }
+
+    ## Append kernel execution events into the bounded server SSE stream ring buffer.
+    ##
+    ## @param evs List of KernelEvent items from a kernel run.
+    func recordEvents(evs: List<KernelEvent>) -> nil {
+        for i in range(len(evs)) {
+            this.eventSeq += 1
+            e = evs[i]
+            this.eventLog.push(KernelEvent(this.eventSeq, e.kind, e.cellId, e.waveIndex, e.durationUs, e.detail))
+        }
+        if len(this.eventLog) > 120 {
+            trimmed = List<KernelEvent>()
+            start = len(this.eventLog) - 120
+            for i in range(start, len(this.eventLog)) { trimmed.push(this.eventLog[i]) }
+            this.eventLog = trimmed
+        }
+    }
+}
+
+## Serialize a list of KernelEvent items into a JSON array string.
+##
+## @param evs List of KernelEvent records.
+## @return JSON array string.
+func eventsToJsonArray(evs: List<KernelEvent>) -> str {
+    sb = StrBuf()
+    sb.append("[")
+    for i in range(len(evs)) {
+        if i > 0 { sb.append(",") }
+        sb.append(evs[i].toJson())
+    }
+    sb.append("]")
+    return sb.str()
+}
+
+## Decode minimal percent-encoded query path characters (%2F, %20, %2E) for workspace directory requests.
+##
+## @param raw Raw query value string.
+## @return Decoded path string.
+func decodeSimpleQuery(raw: str) -> str {
+    return raw.replace("%2F", "/").replace("%2f", "/").replace("%20", " ").replace("%2E", ".").replace("%2e", ".").replace("%5C", "\\").replace("%5c", "\\")
+}
+
+## Resolve HTTP Content-Type for a third-party extension asset file.
+##
+## @param assetPath Extension-relative file path.
+## @return MIME Content-Type header string.
+func extensionAssetContentType(assetPath: str) -> str {
+    low = assetPath.toLower()
+    if low.endsWith(".js") || low.endsWith(".mjs") { return "application/javascript; charset=utf-8" }
+    if low.endsWith(".css") { return "text/css; charset=utf-8" }
+    if low.endsWith(".json") { return "application/json; charset=utf-8" }
+    if low.endsWith(".svg") { return "image/svg+xml" }
+    return "text/plain; charset=utf-8"
+}
+
+## Render Studio auth gate, confirmation modal, keyboard shortcuts modal, and toast region HTML.
+##
+## @return HTML fragment for accessible dialogs and notifications.
+func renderStudioModalsHtml() -> str {
+    return """<a href="#mainWorkspace" class="skip-link">Skip to workspace</a>
+<div class="gate" id="authGate" role="dialog" aria-modal="true" aria-labelledby="authGateTitle" aria-hidden="true">
+  <div class="gate-card">
+    <strong id="authGateTitle" style="font-size:17px">upnote Workspace Lock</strong>
+    <div style="font-size:13px;color:var(--muted)">Enter workspace password to unlock notebook execution and console access.</div>
+    <input type="password" id="pwInput" aria-label="Workspace password" placeholder="Password" onkeydown="if(!event.isComposing&&event.keyCode!==229&&event.key==='Enter')window.upnoteDoLogin()" />
+    <button type="button" class="btn btn-primary" onclick="window.upnoteDoLogin()">Unlock</button>
+    <div id="authErr" role="alert" style="font-size:12px;color:var(--danger)"></div>
+  </div>
+</div>
+<div class="modal-backdrop" id="confirmModal" role="dialog" aria-modal="true" aria-labelledby="confirmTitle" aria-describedby="confirmDesc" aria-hidden="true">
+  <div class="modal-card">
+    <h2 class="modal-title" id="confirmTitle">Confirm Action</h2>
+    <p class="modal-desc" id="confirmDesc"></p>
+    <div class="modal-actions">
+      <button type="button" class="btn" id="confirmCancelBtn" onclick="window.upnoteCloseConfirm(false)">Cancel</button>
+      <button type="button" class="btn btn-primary" id="confirmOkBtn" onclick="window.upnoteCloseConfirm(true)">Confirm</button>
+    </div>
+  </div>
+</div>
+<div class="modal-backdrop" id="shortcutsModal" role="dialog" aria-modal="true" aria-labelledby="shortcutsTitle" aria-hidden="true">
+  <div class="modal-card modal-card-wide">
+    <div class="modal-hdr">
+      <h2 class="modal-title" id="shortcutsTitle">Keyboard Shortcuts</h2>
+      <button type="button" class="icon-btn-sm" aria-label="Close shortcuts" onclick="window.upnoteToggleShortcuts(false)"><i class="ri-close-line" aria-hidden="true"></i></button>
+    </div>
+    <div class="shortcuts-grid">
+      <div class="shortcut-row"><kbd>Shift+Enter</kbd><span>Run cell and select next</span></div>
+      <div class="shortcut-row"><kbd>Ctrl/Cmd+Enter</kbd><span>Run cell in place</span></div>
+      <div class="shortcut-row"><kbd>Enter</kbd><span>Edit selected cell (Command mode)</span></div>
+      <div class="shortcut-row"><kbd>Esc</kbd><span>Return to Command mode / close dialog</span></div>
+      <div class="shortcut-row"><kbd>A / B</kbd><span>Insert code cell above / below</span></div>
+      <div class="shortcut-row"><kbd>D D</kbd><span>Delete selected cell with Undo</span></div>
+      <div class="shortcut-row"><kbd>Z</kbd><span>Undo last deleted cell</span></div>
+      <div class="shortcut-row"><kbd>J / K</kbd><span>Select next / previous cell</span></div>
+      <div class="shortcut-row"><kbd>Ctrl/Cmd+S</kbd><span>Save notebook + snapshot</span></div>
+      <div class="shortcut-row"><kbd>?</kbd><span>Toggle keyboard shortcuts</span></div>
+    </div>
+  </div>
+</div>
+<div class="toast-region" id="toastRegion" role="region" aria-label="Notifications" aria-live="polite" aria-atomic="false"></div>
+"""
+}
+
+## Render the top Studio menubar and icon toolbar HTML including SQL cell creation, Auto/Lazy mode switcher, and App Mode link.
+##
+## @param ctx Active NoteServerContext.
+## @return Header HTML markup.
+func renderStudioHeaderHtml(ctx: NoteServerContext) -> str {
+    modeLbl = "Auto"
+    if ctx.nb.executionMode == "lazy" { modeLbl = "Lazy" }
+    return """<header class="studio-chrome">
+  <div class="menubar-row">
+    <div class="menubar-left">
+      <button type="button" class="icon-btn" id="sidebarToggleBtn" title="Toggle Explorer" aria-label="Toggle Explorer" aria-controls="studioSidebar" aria-expanded="false" onclick="window.upnoteToggleSidebar()"><i class="ri-side-bar-line" aria-hidden="true"></i></button>
+      <span class="brand-mark"><i class="ri-booklet-line" aria-hidden="true"></i> upnote</span>
+      <span class="bar-sep" aria-hidden="true"></span>
+      <input id="nbTitleInput" class="nb-title-input" type="text" value=\"""" + ctx.nb.title.htmlEscape() + """\" aria-label="Notebook title" title="Click to rename notebook title" onchange="window.upnoteRenameTitle(this.value)" onkeydown="if(!event.isComposing&&event.keyCode!==229&&event.key==='Enter'){this.blur()}" />
+      <span class="nb-path-tag" id="nbFilePath">""" + ctx.activePath.htmlEscape() + """</span>
+      <nav class="menubar" id="menuBar" aria-label="Notebook Menu">
+        <div class="menu-wrap">
+          <button type="button" class="menu-trigger" aria-haspopup="menu" aria-expanded="false" aria-controls="menu-file" onclick="window.upnoteToggleMenu('file', event)">File</button>
+          <div class="menu-drop" id="menu-file" role="menu">
+            <button type="button" class="menu-item" role="menuitem" onclick="window.upnoteBeginCreate('notebook')"><i class="ri-file-add-line" aria-hidden="true"></i><span>New Notebook</span><kbd>Ctrl+Alt+N</kbd></button>
+            <button type="button" class="menu-item" role="menuitem" onclick="window.upnoteBeginCreate('folder')"><i class="ri-folder-add-line" aria-hidden="true"></i><span>New Folder</span></button>
+            <div class="menu-sep" role="separator"></div>
+            <button type="button" class="menu-item" role="menuitem" onclick="window.upnoteSaveNotebook()"><i class="ri-save-3-line" aria-hidden="true"></i><span>Save Notebook</span><kbd>Ctrl+S</kbd></button>
+            <button type="button" class="menu-item" role="menuitem" onclick="window.upnoteCaptureSnapshot()"><i class="ri-history-line" aria-hidden="true"></i><span>Capture Snapshot</span></button>
+            <div class="menu-sep" role="separator"></div>
+            <a class="menu-item" role="menuitem" href="/app" target="_blank" rel="noopener"><i class="ri-dashboard-line" aria-hidden="true"></i><span>Open App Mode</span></a>
+            <a class="menu-item" role="menuitem" href="/api/export/html" target="_blank" rel="noopener" onclick="window.upnoteNotifyExport('HTML')"><i class="ri-html5-line" aria-hidden="true"></i><span>Export HTML</span></a>
+            <a class="menu-item" role="menuitem" href="/api/export/app" target="_blank" rel="noopener" onclick="window.upnoteNotifyExport('App HTML')"><i class="ri-window-line" aria-hidden="true"></i><span>Export App HTML</span></a>
+            <a class="menu-item" role="menuitem" href="/api/export/md" target="_blank" rel="noopener" onclick="window.upnoteNotifyExport('Markdown')"><i class="ri-markdown-line" aria-hidden="true"></i><span>Export Markdown</span></a>
+            <a class="menu-item" role="menuitem" href="/api/export/up" target="_blank" rel="noopener" onclick="window.upnoteNotifyExport('.up Script')"><i class="ri-code-line" aria-hidden="true"></i><span>Export .up Script</span></a>
+            <a class="menu-item" role="menuitem" href="/api/export/ipynb" target="_blank" rel="noopener" onclick="window.upnoteNotifyExport('Jupyter .ipynb')"><i class="ri-file-transfer-line" aria-hidden="true"></i><span>Export Jupyter .ipynb</span></a>
+          </div>
+        </div>
+        <div class="menu-wrap">
+          <button type="button" class="menu-trigger" aria-haspopup="menu" aria-expanded="false" aria-controls="menu-edit" onclick="window.upnoteToggleMenu('edit', event)">Edit</button>
+          <div class="menu-drop" id="menu-edit" role="menu">
+            <button type="button" class="menu-item" role="menuitem" onclick="window.upnoteAddCell('code')"><i class="ri-code-s-slash-line" aria-hidden="true"></i><span>Insert Code Cell</span><kbd>B</kbd></button>
+            <button type="button" class="menu-item" role="menuitem" onclick="window.upnoteAddCell('sql')"><i class="ri-database-2-line" aria-hidden="true"></i><span>Insert SQL Cell</span></button>
+            <button type="button" class="menu-item" role="menuitem" onclick="window.upnoteAddCell('markdown')"><i class="ri-markdown-line" aria-hidden="true"></i><span>Insert Markdown Cell</span></button>
+            <button type="button" class="menu-item" role="menuitem" onclick="window.upnoteAddCell('control')"><i class="ri-equalizer-line" aria-hidden="true"></i><span>Insert Control Cell</span></button>
+            <div class="menu-sep" role="separator"></div>
+            <button type="button" class="menu-item" role="menuitem" onclick="window.upnoteUndoDeleteCell()"><i class="ri-arrow-go-back-line" aria-hidden="true"></i><span>Undo Delete Cell</span><kbd>Z</kbd></button>
+            <button type="button" class="menu-item" role="menuitem" onclick="window.upnoteClearOutputs()"><i class="ri-eraser-line" aria-hidden="true"></i><span>Clear All Outputs</span></button>
+          </div>
+        </div>
+        <div class="menu-wrap">
+          <button type="button" class="menu-trigger" aria-haspopup="menu" aria-expanded="false" aria-controls="menu-view" onclick="window.upnoteToggleMenu('view', event)">View</button>
+          <div class="menu-drop" id="menu-view" role="menu">
+            <button type="button" class="menu-item" role="menuitem" onclick="window.upnoteSwitchTab('cells')"><i class="ri-layout-row-line" aria-hidden="true"></i><span>Notebook Cells</span></button>
+            <button type="button" class="menu-item" role="menuitem" onclick="window.upnoteSwitchTab('profile')"><i class="ri-pulse-line" aria-hidden="true"></i><span>Execution Profiler</span></button>
+            <button type="button" class="menu-item" role="menuitem" onclick="window.upnoteSwitchTab('dag')"><i class="ri-git-branch-line" aria-hidden="true"></i><span>Reactive DAG</span></button>
+            <button type="button" class="menu-item" role="menuitem" onclick="window.upnoteSwitchTab('history')"><i class="ri-history-line" aria-hidden="true"></i><span>Snapshots &amp; Diff</span></button>
+            <button type="button" class="menu-item" role="menuitem" onclick="window.upnoteSwitchTab('extensions')"><i class="ri-puzzle-line" aria-hidden="true"></i><span>Extensions</span></button>
+            <div class="menu-sep" role="separator"></div>
+            <button type="button" class="menu-item" role="menuitem" onclick="window.upnoteToggleSidebar()"><i class="ri-side-bar-line" aria-hidden="true"></i><span>Toggle Sidebar</span></button>
+            <button type="button" class="menu-item" role="menuitem" onclick="window.upnoteToggleConsole()"><i class="ri-terminal-box-line" aria-hidden="true"></i><span>Toggle Console</span></button>
+            <button type="button" class="menu-item" role="menuitem" onclick="window.upnoteToggleTheme()"><i class="ri-contrast-2-line" aria-hidden="true"></i><span>Switch Light / Dark</span></button>
+            <button type="button" class="menu-item" role="menuitem" onclick="window.upnoteToggleShortcuts(true)"><i class="ri-keyboard-box-line" aria-hidden="true"></i><span>Keyboard Shortcuts</span><kbd>?</kbd></button>
+          </div>
+        </div>
+        <div class="menu-wrap">
+          <button type="button" class="menu-trigger" aria-haspopup="menu" aria-expanded="false" aria-controls="menu-run" onclick="window.upnoteToggleMenu('run', event)">Run</button>
+          <div class="menu-drop" id="menu-run" role="menu">
+            <button type="button" class="menu-item" role="menuitem" onclick="window.upnoteRunSelected()"><i class="ri-play-fill" aria-hidden="true"></i><span>Run Selected Cell</span><kbd>Shift+Enter</kbd></button>
+            <button type="button" class="menu-item" role="menuitem" onclick="window.upnoteRunAll(false)"><i class="ri-play-list-2-line" aria-hidden="true"></i><span>Run All Waves</span></button>
+            <button type="button" class="menu-item" role="menuitem" onclick="window.upnoteRunAll(true)"><i class="ri-restart-line" aria-hidden="true"></i><span>Re-run All (No Cache)</span></button>
+            <div class="menu-sep" role="separator"></div>
+            <button type="button" class="menu-item" role="menuitem" onclick="window.upnoteToggleExecMode()"><i class="ri-flashlight-line" aria-hidden="true"></i><span>Toggle Auto / Lazy Mode</span></button>
+            <button type="button" class="menu-item" role="menuitem" onclick="window.upnoteInterruptKernel()"><i class="ri-stop-fill" aria-hidden="true"></i><span>Interrupt Execution</span></button>
+          </div>
+        </div>
+        <div class="menu-wrap">
+          <button type="button" class="menu-trigger" aria-haspopup="menu" aria-expanded="false" aria-controls="menu-extensions" onclick="window.upnoteToggleMenu('extensions', event)">Extensions</button>
+          <div class="menu-drop" id="menu-extensions" role="menu">
+            <button type="button" class="menu-item" role="menuitem" onclick="window.upnoteSwitchTab('extensions')"><i class="ri-puzzle-line" aria-hidden="true"></i><span>Manage Extensions</span></button>
+            <button type="button" class="menu-item" role="menuitem" onclick="window.upnoteReloadExtensions()"><i class="ri-refresh-line" aria-hidden="true"></i><span>Reload Workspace Extensions</span></button>
+            <div class="menu-sep" id="extMenuSep" role="separator" style="display:none"></div>
+            <div id="extMenuSlot"></div>
+          </div>
+        </div>
+      </nav>
+    </div>
+    <div class="menubar-right">
+      <button type="button" class="mode-pill" id="execModeBtn" title="Switch Auto Reactive vs Lazy execution mode" onclick="window.upnoteToggleExecMode()">""" + modeLbl + """</button>
+      <a class="icon-btn" href="/app" target="_blank" rel="noopener" title="Open App Mode Dashboard" aria-label="Open App Mode"><i class="ri-dashboard-line" aria-hidden="true"></i></a>
+      <span class="kernel-indicator" role="status" aria-live="polite"><span class="kernel-dot" id="kernelDot" aria-hidden="true"></span><span id="statusMsg">Idle</span></span>
+      <button type="button" class="icon-btn" onclick="window.upnoteToggleTheme()" title="Switch Light / Dark theme" aria-label="Toggle theme"><i id="themeIcon" class="ri-moon-line" aria-hidden="true"></i></button>
+    </div>
+  </div>
+  <div class="icon-toolbar" role="toolbar" aria-label="Notebook actions">
+    <div class="tb-group">
+      <button type="button" class="icon-btn" title="Save Notebook (Ctrl+S)" aria-label="Save Notebook" onclick="window.upnoteSaveNotebook()"><i class="ri-save-3-line" aria-hidden="true"></i></button>
+      <button type="button" class="icon-btn" title="Capture Snapshot" aria-label="Capture Snapshot" onclick="window.upnoteCaptureSnapshot()"><i class="ri-history-line" aria-hidden="true"></i></button>
+      <span class="tb-sep" aria-hidden="true"></span>
+      <button type="button" class="icon-btn" title="Add Code Cell (B)" aria-label="Add Code Cell" onclick="window.upnoteAddCell('code')"><i class="ri-code-s-slash-line" aria-hidden="true"></i></button>
+      <button type="button" class="icon-btn" title="Add SQL Cell" aria-label="Add SQL Cell" onclick="window.upnoteAddCell('sql')"><i class="ri-database-2-line" aria-hidden="true"></i></button>
+      <button type="button" class="icon-btn" title="Add Markdown Cell" aria-label="Add Markdown Cell" onclick="window.upnoteAddCell('markdown')"><i class="ri-markdown-line" aria-hidden="true"></i></button>
+      <button type="button" class="icon-btn" title="Add Control Widget Cell" aria-label="Add Control Widget Cell" onclick="window.upnoteAddCell('control')"><i class="ri-equalizer-line" aria-hidden="true"></i></button>
+      <span class="tb-sep" aria-hidden="true"></span>
+      <button type="button" class="icon-btn icon-btn-ink" title="Run Selected Cell (Shift+Enter)" aria-label="Run Selected Cell" onclick="window.upnoteRunSelected()"><i class="ri-play-fill" aria-hidden="true"></i></button>
+      <button type="button" class="icon-btn" title="Run All Cells (DAG Waves)" aria-label="Run All Cells" onclick="window.upnoteRunAll(false)"><i class="ri-play-list-2-line" aria-hidden="true"></i></button>
+      <button type="button" class="icon-btn" title="Fresh Re-run Without Cache" aria-label="Fresh Re-run Without Cache" onclick="window.upnoteRunAll(true)"><i class="ri-restart-line" aria-hidden="true"></i></button>
+      <button type="button" class="icon-btn" id="interruptBtn" title="Interrupt Running Execution" aria-label="Interrupt Running Execution" disabled onclick="window.upnoteInterruptKernel()"><i class="ri-stop-fill" aria-hidden="true"></i></button>
+      <button type="button" class="icon-btn" title="Clear All Outputs" aria-label="Clear All Outputs" onclick="window.upnoteClearOutputs()"><i class="ri-eraser-line" aria-hidden="true"></i></button>
+      <span class="tb-sep" id="extToolbarSep" aria-hidden="true" style="display:none"></span>
+      <div class="tb-ext-slot" id="extToolbarSlot"></div>
+    </div>
+    <div class="view-tabs" role="tablist" aria-label="Workspace views">
+      <button type="button" class="view-tab active" role="tab" aria-selected="true" aria-controls="cellList" id="tab-cells" onclick="window.upnoteSwitchTab('cells')"><i class="ri-layout-row-line" aria-hidden="true"></i><span>Cells</span></button>
+      <button type="button" class="view-tab" role="tab" aria-selected="false" aria-controls="profilePanel" id="tab-profile" onclick="window.upnoteSwitchTab('profile')"><i class="ri-pulse-line" aria-hidden="true"></i><span>Profile</span></button>
+      <button type="button" class="view-tab" role="tab" aria-selected="false" aria-controls="dagPanel" id="tab-dag" onclick="window.upnoteSwitchTab('dag')"><i class="ri-git-branch-line" aria-hidden="true"></i><span>DAG</span></button>
+      <button type="button" class="view-tab" role="tab" aria-selected="false" aria-controls="historyPanel" id="tab-history" onclick="window.upnoteSwitchTab('history')"><i class="ri-history-line" aria-hidden="true"></i><span>History</span></button>
+      <button type="button" class="view-tab" role="tab" aria-selected="false" aria-controls="extensionsPanel" id="tab-extensions" onclick="window.upnoteSwitchTab('extensions')"><i class="ri-puzzle-line" aria-hidden="true"></i><span>Extensions</span></button>
+    </div>
+  </div>
+</header>
+"""
+}
+
+## Render the Studio workspace shell (sidebar explorer + Variable Inspector + main notebook tabs + console + statusbar).
+##
+## @return Workspace body HTML markup.
+func renderStudioWorkspaceHtml() -> str {
+    return """<div class="shell" id="studioShell">
+  <div class="sidebar-backdrop" id="sidebarBackdrop" aria-hidden="true" onclick="window.upnoteCloseSidebar()"></div>
+  <aside class="sidebar" id="studioSidebar" aria-label="Workspace Explorer and Variable Inspector">
+    <div class="side-section">
+      <div class="side-hdr">
+        <span class="side-title"><i class="ri-folder-3-line" aria-hidden="true"></i> Explorer</span>
+        <div class="side-actions">
+          <button type="button" class="icon-btn-sm" title="New Notebook (.upnb)" aria-label="New Notebook" onclick="window.upnoteBeginCreate('notebook')"><i class="ri-file-add-line" aria-hidden="true"></i></button>
+          <button type="button" class="icon-btn-sm" title="New Folder" aria-label="New Folder" onclick="window.upnoteBeginCreate('folder')"><i class="ri-folder-add-line" aria-hidden="true"></i></button>
+          <button type="button" class="icon-btn-sm" title="Refresh Workspace" aria-label="Refresh Workspace" onclick="window.upnoteRefreshExplorer()"><i class="ri-refresh-line" aria-hidden="true"></i></button>
+          <button type="button" class="icon-btn-sm mobile-only-btn" title="Close Explorer" aria-label="Close Explorer" onclick="window.upnoteCloseSidebar()"><i class="ri-close-line" aria-hidden="true"></i></button>
+        </div>
+      </div>
+      <div class="explorer-target" id="explorerTarget" style="display:none"></div>
+      <div class="explorer-create" id="explorerCreateBar" style="display:none">
+        <div class="explorer-create-label" id="explorerCreateLabel">New Notebook</div>
+        <div class="explorer-create-row">
+          <input type="text" id="explorerCreateInput" aria-label="New file or folder name" placeholder="analysis.upnb" onkeydown="window.upnoteCreateKey(event)" />
+          <button type="button" class="icon-btn-sm" title="Create" aria-label="Confirm create" onclick="window.upnoteCommitCreate()"><i class="ri-check-line" aria-hidden="true"></i></button>
+          <button type="button" class="icon-btn-sm" title="Cancel" aria-label="Cancel create" onclick="window.upnoteCancelCreate()"><i class="ri-close-line" aria-hidden="true"></i></button>
+        </div>
+      </div>
+      <div class="file-tree" id="fileList" role="tree" aria-label="Workspace files"></div>
+    </div>
+    <div class="side-section side-vars" id="varInspectorSection">
+      <div class="side-hdr">
+        <span class="side-title"><i class="ri-braces-line" aria-hidden="true"></i> Variables</span>
+        <span class="var-count-pill" id="varCountPill">0</span>
+      </div>
+      <div class="var-filter-wrap">
+        <input type="search" id="varFilterInput" class="var-filter-input" aria-label="Filter variables" placeholder="Filter symbols..." oninput="window.upnoteFilterVariables(this.value)" />
+      </div>
+      <div class="var-list" id="varInspectorList" role="list" aria-label="Notebook variables"></div>
+    </div>
+    <div id="extSidebarPanels"></div>
+    <div class="side-section side-stream">
+      <div class="side-hdr">
+        <span class="side-title"><i class="ri-pulse-line" aria-hidden="true"></i> Kernel Stream</span>
+      </div>
+      <div class="stream-feed" id="streamFeed" role="log" aria-live="off" aria-label="Kernel event stream"></div>
+    </div>
+  </aside>
+  <main class="main" id="mainWorkspace" tabindex="-1">
+    <div class="workspace-scroll">
+      <div class="notebook-container">
+        <section id="cellList" role="tabpanel" aria-labelledby="tab-cells"></section>
+        <section id="profilePanel" role="tabpanel" aria-labelledby="tab-profile" style="display:none"></section>
+        <section id="dagPanel" role="tabpanel" aria-labelledby="tab-dag" style="display:none"></section>
+        <section id="historyPanel" role="tabpanel" aria-labelledby="tab-history" style="display:none"></section>
+        <section id="extensionsPanel" role="tabpanel" aria-labelledby="tab-extensions" style="display:none"></section>
+      </div>
+    </div>
+    <section class="console" id="consolePane" aria-label="Kernel Console">
+      <div class="console-hdr">
+        <span><i class="ri-terminal-box-line" aria-hidden="true"></i> Console</span>
+        <div class="console-hdr-right">
+          <span class="console-hint">Shift+Enter runs cell</span>
+          <button type="button" class="icon-btn-sm" title="Hide Console" aria-label="Hide Console" onclick="window.upnoteToggleConsole()"><i class="ri-subtract-line" aria-hidden="true"></i></button>
+        </div>
+      </div>
+      <pre class="console-out" id="consoleOut">upnote kernel ready. Try :dag, :profile, :cells, :ls, or enter up expressions.</pre>
+      <div class="console-in">
+        <input id="consoleIn" aria-label="Console command input" placeholder="upnote> :dag | :profile | :cells | :widget var val | :ls" onkeydown="if(!event.isComposing&&event.keyCode!==229&&event.key==='Enter')window.upnoteRunConsole()" />
+        <button type="button" class="icon-btn" title="Run command" aria-label="Run console command" onclick="window.upnoteRunConsole()"><i class="ri-corner-down-left-line" aria-hidden="true"></i></button>
+      </div>
+    </section>
+  </main>
+</div>
+<footer class="statusbar">
+  <div class="sb-left">
+    <span id="sbMode" class="sb-mode" title="Keyboard mode (Esc for Command, Enter for Edit)">CMD</span>
+    <span class="sb-sep" aria-hidden="true"></span>
+    <span id="sbKernel">up 0.4 kernel</span>
+    <span class="sb-sep" aria-hidden="true"></span>
+    <span id="sbStats">0 cells</span>
+  </div>
+  <div class="sb-right">
+    <span id="extStatusBar" class="sb-ext"></span>
+    <button type="button" class="sb-btn" title="Keyboard Shortcuts (?)" aria-label="Keyboard Shortcuts" onclick="window.upnoteToggleShortcuts(true)"><i class="ri-keyboard-box-line" aria-hidden="true"></i> Shortcuts</button>
+    <button type="button" class="sb-btn" aria-label="Toggle Console" onclick="window.upnoteToggleConsole()"><i class="ri-terminal-box-line" aria-hidden="true"></i> Console</button>
+  </div>
+</footer>
+"""
+}
+
+## Build the complete HTML shell for the uptrans-compiled live interactive Notebook Studio webview served at "/".
+##
+## @param ctx Active NoteServerContext.
+## @return Complete HTML document loading Gilroy fonts, UpLight CSS, and /assets/upnote-app.js.
+func renderLiveNotebookAppHtml(ctx: NoteServerContext) -> str {
+    return """<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230a0a0a'/%3E%3Cg transform='translate(10,10) scale(1.83)'%3E%3Crect x='3' y='3' width='18' height='18' rx='2.5' fill='none' stroke='%23ffffff' stroke-width='2'/%3E%3Cline x1='3' y1='11.5' x2='21' y2='11.5' stroke='%238c8c8c' stroke-width='1.5'/%3E%3Cpolygon points='7.5,5.5 11.5,7.3 7.5,9.1' fill='%23ffffff'/%3E%3Cline x1='13.5' y1='7.3' x2='18' y2='7.3' stroke='%238c8c8c' stroke-width='1.8' stroke-linecap='round'/%3E%3Cpolyline points='6.5,17.5 10,15 13.5,16.5 17.5,13.8' fill='none' stroke='%23ffffff' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/g%3E%3C/svg%3E" />
+<title>""" + ctx.nb.title.htmlEscape() + """ | upnote</title>
+<link rel="stylesheet" href="/assets/gilroy.css" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+<link href="https://cdn.jsdelivr.net/npm/remixicon@4.6.0/fonts/remixicon.css" rel="stylesheet" />
+<link rel="stylesheet" href="/assets/upnote-app.css" />
+</head>
+<body>
+""" + renderStudioModalsHtml() + renderStudioHeaderHtml(ctx) + renderStudioWorkspaceHtml() + """<script src="/assets/upnote-app.js"></script>
+</body>
+</html>
+"""
+}

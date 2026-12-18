@@ -1,12 +1,14 @@
-# upnote: Interactive Light/Dark HTML, Markdown, runnable .up script, and rich upterm/terminal exporters
+# upnote: Production exporters for standalone HTML, App Mode dashboard, topological .up scripts, GFM Markdown, .ipynb, and terminal
 
-import os
-import { Notebook, htmlEscape } from model
+import json
+import { Cell, Notebook, htmlEscape, sliceBytes } from model
 import dag
 import { buildNotebookProfile, formatDurationUs, formatMemoryBytes, renderProfileTimeline } from profiler
 import { WidgetRegistry } from widgets
+import { kcWidgetDeclLine } from kernel_cache
 import { highlightUpHtml, renderCellOutputHtml } from visualizers
 import { renderRichTerminalNotebook } from terminal
+import { serializeIpynbJson } from ipynb
 import { liveFontsCss, liveUpLightCss } from webui_assets
 
 ## Escape HTML special characters for safe DOM injection.
@@ -20,46 +22,200 @@ func noteHtmlEscape(s: str) -> str {
 ## Export this Notebook to a standalone Light/Dark HTML report with UpLight syntax colors and Gilroy typography.
 ##
 ## @return Complete HTML document string.
-func Notebook.toHtml() -> str {
-    return exportHtml(it)
-}
+func Notebook.toHtml() -> str { return exportHtml(it) }
 
-## Export this Notebook to GitHub-Flavored Markdown.
+## Export this Notebook as a standalone App Mode dashboard hiding code cells and presenting widgets and outputs.
+##
+## @return Complete App Mode HTML document string.
+func Notebook.toAppHtml() -> str { return exportAppHtml(it) }
+
+## Export this Notebook to GitHub-Flavored Markdown including rendered tables and outputs.
 ##
 ## @return Markdown document string.
-func Notebook.toMarkdown() -> str {
-    return exportMarkdown(it)
-}
+func Notebook.toMarkdown() -> str { return exportMarkdown(it) }
 
-## Export this Notebook to a standalone runnable .up script.
+## Export this Notebook to a topologically sorted standalone runnable .up script.
 ##
 ## @return Runnable .up source string.
-func Notebook.toUpScript() -> str {
-    return exportUpScript(it)
+func Notebook.toUpScript() -> str { return exportUpScript(it) }
+
+## Convert a lightweight LaTeX math expression into readable KaTeX-styled HTML without external runtime scripts.
+##
+## @param rawExpr Raw LaTeX expression text.
+## @param displayMode True for block display math ($$...$$), false for inline ($...$).
+## @return Safe HTML markup representing the math formula.
+func renderExportMathHtml(rawExpr: str, displayMode: bool) -> str {
+    s = rawExpr.trim().htmlEscape()
+    s = s.replace("\\alpha", "&alpha;").replace("\\beta", "&beta;").replace("\\gamma", "&gamma;")
+    s = s.replace("\\delta", "&delta;").replace("\\epsilon", "&epsilon;").replace("\\lambda", "&lambda;")
+    s = s.replace("\\mu", "&mu;").replace("\\sigma", "&sigma;").replace("\\Sigma", "&Sigma;")
+    s = s.replace("\\pi", "&pi;").replace("\\theta", "&theta;").replace("\\omega", "&omega;")
+    s = s.replace("\\sum", "&sum;").replace("\\int", "&int;").replace("\\prod", "&prod;")
+    s = s.replace("\\infty", "&infin;").replace("\\pm", "&plusmn;").replace("\\times", "&times;")
+    s = s.replace("\\cdot", "&middot;").replace("\\leq", "&le;").replace("\\geq", "&ge;")
+    s = s.replace("\\neq", "&ne;").replace("\\approx", "&approx;").replace("\\to", "&rarr;")
+    s = s.replace("\\sqrt", "&radic;")
+    if displayMode {
+        return "<div class=\"un-math-block katex-display\" role=\"math\">" + s + "</div>"
+    }
+    return "<span class=\"un-math-inline katex\" role=\"math\">" + s + "</span>"
 }
 
-## Export a Notebook to a clean standalone Light/Dark HTML report with UpLight syntax highlighting and rich ecosystem visualizers.
+## Render a Mermaid flowchart code block into a clean monochrome inline SVG diagram for static HTML exports.
 ##
-## @param nb Notebook to export.
-## @return Complete HTML document string.
-func exportHtml(nb: Notebook) -> str {
-    reg = WidgetRegistry()
+## @param src Raw Mermaid definition (for example "graph LR\n  A[Input] --> B[Model]").
+## @return Self-contained monochrome SVG markup.
+func renderExportMermaidSvg(src: str) -> str {
+    nodes = List<str>()
+    nodeMap = Map<str, int>()
+    edgesFrom = List<int>()
+    edgesTo = List<int>()
+    lines = src.split("\n")
+    for li in range(len(lines)) {
+        ln = lines[li].trim()
+        if len(ln) == 0 || ln.startsWith("graph ") || ln.startsWith("flowchart ") || ln.startsWith("%%") { continue }
+        arrow = ln.indexOf("--&gt;")
+        aLen = 6
+        if arrow < 0 { arrow = ln.indexOf("-->"); aLen = 3 }
+        if arrow < 0 { arrow = ln.indexOf("->"); aLen = 2 }
+        if arrow > 0 {
+            lhs = ln.sliceBytes(0, arrow).trim()
+            rhs = ln.sliceBytes(arrow + aLen, len(ln) - arrow - aLen).trim()
+            if !nodeMap.has(lhs) { nodeMap.set(lhs, len(nodes)); nodes.push(lhs) }
+            if !nodeMap.has(rhs) { nodeMap.set(rhs, len(nodes)); nodes.push(rhs) }
+            edgesFrom.push(nodeMap.get(lhs))
+            edgesTo.push(nodeMap.get(rhs))
+        }
+    }
+    if len(nodes) == 0 {
+        return "<pre class=\"un-mermaid-fallback\">" + src.htmlEscape() + "</pre>"
+    }
+    w = max(420, len(nodes) * 155 + 40)
     sb = StrBuf()
-    headHtml = "<!doctype html>\n<html lang=\"en\" data-theme=\"dark\">\n<head>\n<meta charset=\"utf-8\" />\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\" />\n<title>" + nb.title.htmlEscape() + " | upnote</title>\n<style>\n"
-    sb.append(headHtml)
-    sb.append(liveFontsCss() + "\n" + liveUpLightCss() + "\n")
-    sb.append("""
+    sb.append("<svg class=\"un-mermaid-svg\" viewBox=\"0 0 " + str(w) + " 110\" width=\"100%\" height=\"110\" role=\"img\" aria-label=\"Mermaid diagram\">")
+    for ei in range(len(edgesFrom)) {
+        x1 = 20 + edgesFrom[ei] * 155 + 120
+        x2 = 20 + edgesTo[ei] * 155
+        sb.append("<line x1=\"" + str(x1) + "\" y1=\"55\" x2=\"" + str(x2) + "\" y2=\"55\" stroke=\"currentColor\" stroke-width=\"1.5\" />")
+    }
+    for ni in range(len(nodes)) {
+        x = 20 + ni * 155
+        sb.append("<rect x=\"" + str(x) + "\" y=\"33\" width=\"120\" height=\"44\" rx=\"6\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" />")
+        sb.append("<text x=\"" + str(x + 60) + "\" y=\"59\" text-anchor=\"middle\" font-size=\"12\" fill=\"currentColor\">" + nodes[ni].htmlEscape() + "</text>")
+    }
+    sb.append("</svg>")
+    return sb.str()
+}
+
+## Render inline Markdown formatting (inline math $...$, code ticks, and bold) with strict HTML escaping.
+##
+## @param raw Raw Markdown paragraph line.
+## @return Safe inline HTML string.
+func renderExportInlineMd(raw: str) -> str {
+    sb = StrBuf()
+    i = 0
+    n = len(raw)
+    while i < n {
+        if raw.byteAt(i) == 36 {
+            end = raw.sliceBytes(i + 1, n - i - 1).indexOf("$")
+            if end > 0 {
+                sb.append(renderExportMathHtml(raw.sliceBytes(i + 1, end), false))
+                i = i + end + 2
+                continue
+            }
+        }
+        if raw.byteAt(i) == 96 {
+            end = raw.sliceBytes(i + 1, n - i - 1).indexOf("`")
+            if end > 0 {
+                sb.append("<code>" + raw.sliceBytes(i + 1, end).htmlEscape() + "</code>")
+                i = i + end + 2
+                continue
+            }
+        }
+        sb.append(raw.sliceBytes(i, 1).htmlEscape())
+        i += 1
+    }
+    return sb.str()
+}
+
+## Render a Markdown cell into sanitized HTML supporting headings, lists, block math $$...$$, Mermaid SVG, and fenced code blocks.
+##
+## @param src Raw Markdown source text.
+## @return Rendered HTML markup.
+func renderExportMarkdownHtml(src: str) -> str {
+    lines = src.split("\n")
+    sb = StrBuf()
+    sb.append("<div class=\"md\">")
+    inFence = false
+    fenceLang = ""
+    fenceBuf = StrBuf()
+    inMath = false
+    mathBuf = StrBuf()
+    for li in range(len(lines)) {
+        raw = lines[li]
+        tr = raw.trim()
+        if inMath {
+            if tr == "$$" {
+                sb.append(renderExportMathHtml(mathBuf.str(), true))
+                inMath = false
+                mathBuf = StrBuf()
+            } else {
+                mathBuf.append(raw + "\n")
+            }
+            continue
+        }
+        if inFence {
+            if tr.startsWith("```") {
+                if fenceLang == "mermaid" { sb.append(renderExportMermaidSvg(fenceBuf.str())) }
+                else { sb.append("<pre><code>" + fenceBuf.str().htmlEscape() + "</code></pre>") }
+                inFence = false
+                fenceLang = ""
+                fenceBuf = StrBuf()
+            } else {
+                fenceBuf.append(raw + "\n")
+            }
+            continue
+        }
+        if tr == "$$" { inMath = true; mathBuf = StrBuf(); continue }
+        if tr.startsWith("$$") && tr.endsWith("$$") && len(tr) > 4 {
+            sb.append(renderExportMathHtml(tr.sliceBytes(2, len(tr) - 4), true))
+            continue
+        }
+        if tr.startsWith("```") {
+            inFence = true
+            fenceLang = tr.sliceBytes(3, len(tr) - 3).trim().toLower()
+            fenceBuf = StrBuf()
+            continue
+        }
+        if tr.startsWith("### ") { sb.append("<h3>" + renderExportInlineMd(tr.sliceBytes(4, len(tr) - 4)) + "</h3>") }
+        else if tr.startsWith("## ") { sb.append("<h2>" + renderExportInlineMd(tr.sliceBytes(3, len(tr) - 3)) + "</h2>") }
+        else if tr.startsWith("# ") { sb.append("<h1>" + renderExportInlineMd(tr.sliceBytes(2, len(tr) - 2)) + "</h1>") }
+        else if tr.startsWith("- ") || tr.startsWith("* ") { sb.append("<div class=\"md-li\">&bull; " + renderExportInlineMd(tr.sliceBytes(2, len(tr) - 2)) + "</div>") }
+        else if len(tr) > 0 { sb.append("<p>" + renderExportInlineMd(tr) + "</p>") }
+    }
+    sb.append("</div>")
+    return sb.str()
+}
+
+## Return the shared monochrome CSS stylesheet embedded into standalone HTML and App Mode exports.
+##
+## @return CSS text string.
+func exportBaseStylesCss() -> str {
+    return """
   :root { --bg: #ffffff; --card: #fafafa; --fg: #101216; --muted: #52525b; --border: #eaeaea; --code: var(--ul-bg-subtle); --kw: var(--ul-syn-keyword); --fn: var(--ul-syn-func); --str: var(--ul-syn-string); --num: var(--ul-syn-number); --com: var(--ul-syn-comment); }
   [data-theme="dark"] { --bg: #000000; --card: #111111; --fg: #ffffff; --muted: #a1a1aa; --border: #262626; --code: var(--ul-bg-canvas); }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--fg); font-family: 'Gilroy', 'Pretendard', system-ui, sans-serif; line-height: 1.6; }
-  .wrap { max-width: 960px; margin: 0 auto; padding: 32px 20px 64px; }
-  header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border); padding-bottom: 16px; margin-bottom: 24px; }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 32px 20px 64px; }
+  header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border); padding-bottom: 16px; margin-bottom: 24px; gap: 12px; flex-wrap: wrap; }
   .cell { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 16px; margin-bottom: 14px; }
   .meta { font-family: 'Roboto Mono', monospace; font-size: 11px; color: var(--muted); display: flex; justify-content: space-between; margin-bottom: 8px; font-variant-numeric: tabular-nums; }
   pre { background: var(--code); border-radius: 8px; padding: 12px; overflow-x: auto; font-family: 'Roboto Mono', monospace; font-size: 13px; margin: 0; color: var(--ul-text-primary); }
   .tok-kw { color: var(--kw); font-weight: 600; } .tok-fn { color: var(--fn); } .tok-str { color: var(--str); } .tok-num { color: var(--num); } .tok-com { color: var(--com); font-style: italic; }
   .out { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+  .un-math-block { font-family: 'Georgia', 'Times New Roman', serif; font-size: 17px; text-align: center; padding: 12px; margin: 10px 0; border-left: 2px solid var(--border); background: var(--code); border-radius: 6px; }
+  .un-math-inline { font-family: 'Georgia', 'Times New Roman', serif; font-style: italic; padding: 0 3px; }
+  .un-mermaid-svg { display: block; max-width: 100%; height: auto; margin: 10px 0; }
   .un-rich-table-wrap { overflow-x: auto; }
   .un-rich-table { width: 100%; border-collapse: collapse; font-family: 'Roboto Mono', monospace; font-size: 12px; }
   .un-rich-table th, .un-rich-table td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--border); }
@@ -67,23 +223,28 @@ func exportHtml(nb: Notebook) -> str {
   .un-eco-hdr { font-weight: 700; font-size: 13.5px; margin-bottom: 8px; }
   .un-eco-meta { font-family: 'Roboto Mono', monospace; font-size: 11px; color: var(--muted); margin-top: 6px; }
   .un-widget { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 13px; }
+  .un-tabs-strip { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+  .un-tab-btn { background: transparent; color: var(--fg); border: 1px solid var(--border); border-radius: 6px; padding: 4px 10px; cursor: pointer; font-size: 12px; }
+  .un-tab-btn.active { background: var(--fg); color: var(--bg); }
   .btn { background: transparent; color: var(--fg); border: 1px solid var(--border); border-radius: 7px; padding: 6px 12px; cursor: pointer; font-family: 'Gilroy', system-ui, sans-serif; font-size: 12px; font-weight: 600; }
-</style>
-</head>
-<body>
-<div class="wrap">
-<header>
-  <div><h1 style="margin:0;font-size:22px;font-weight:700">""")
-    sb.append(nb.title.htmlEscape())
-    sb.append("</h1><div style=\"font-size:12px;color:var(--muted)\">upnote reactive notebook export</div></div>\n")
-    sb.append("<button class=\"btn\" onclick=\"document.documentElement.dataset.theme=document.documentElement.dataset.theme==='dark'?'light':'dark'\">Toggle Theme</button>\n</header>\n")
+"""
+}
 
+## Export a Notebook to a self-contained Light/Dark HTML report with UpLight syntax, Markdown math/Mermaid, charts, tables, and profiler.
+##
+## @param nb Notebook to export.
+## @return Complete HTML document string.
+func exportHtml(nb: Notebook) -> str {
+    reg = WidgetRegistry()
+    sb = StrBuf()
+    sb.append("<!doctype html>\n<html lang=\"en\" data-theme=\"dark\">\n<head>\n<meta charset=\"utf-8\" />\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\" />\n<title>" + nb.title.htmlEscape() + " | upnote</title>\n<style>\n")
+    sb.append(liveFontsCss() + "\n" + liveUpLightCss() + "\n" + exportBaseStylesCss() + "\n</style>\n</head>\n<body>\n<div class=\"wrap\">\n<header>\n  <div><h1 style=\"margin:0;font-size:22px;font-weight:700\">" + nb.title.htmlEscape() + "</h1><div style=\"font-size:12px;color:var(--muted)\">upnote reactive notebook export</div></div>\n  <button class=\"btn\" onclick=\"document.documentElement.dataset.theme=document.documentElement.dataset.theme==='dark'?'light':'dark'\">Toggle Theme</button>\n</header>\n")
     for i in range(len(nb.cells)) {
         c = nb.cells[i]
         sb.append("<section class=\"cell\" data-cell=\"" + c.id.htmlEscape() + "\">\n")
         sb.append("<div class=\"meta\"><span>[" + c.id.htmlEscape() + "] " + c.kind.htmlEscape() + "</span><span>" + c.status.htmlEscape() + "  " + str(c.durationMs) + " ms</span></div>\n")
         if c.kind == "markdown" {
-            sb.append("<div class=\"md\">" + c.source.htmlEscape().replace("\n", "<br/>") + "</div>\n")
+            sb.append(renderExportMarkdownHtml(c.source) + "\n")
         } else if c.kind == "control" && c.hasWidget {
             sb.append(reg.renderWidgetHtml(c.widget) + "\n")
         } else {
@@ -91,9 +252,7 @@ func exportHtml(nb: Notebook) -> str {
         }
         if len(c.outputs) > 0 {
             sb.append("<div class=\"out\">\n")
-            for oi in range(len(c.outputs)) {
-                sb.append(renderCellOutputHtml(c.outputs[oi]) + "\n")
-            }
+            for oi in range(len(c.outputs)) { sb.append(renderCellOutputHtml(c.outputs[oi]) + "\n") }
             sb.append("</div>\n")
         }
         sb.append("</section>\n")
@@ -104,7 +263,82 @@ func exportHtml(nb: Notebook) -> str {
     return sb.str()
 }
 
-## Export a Notebook to GitHub-Flavored Markdown.
+## Export a Notebook as a clean App Mode web dashboard hiding all code/SQL source cells and presenting only narrative, interactive controls, and outputs.
+##
+## @param nb Notebook to export in App Mode.
+## @return Complete App Mode HTML document string.
+func exportAppHtml(nb: Notebook) -> str {
+    reg = WidgetRegistry()
+    sb = StrBuf()
+    sb.append("<!doctype html>\n<html lang=\"en\" data-theme=\"light\" data-app-mode=\"true\">\n<head>\n<meta charset=\"utf-8\" />\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\" />\n<title>" + nb.title.htmlEscape() + " | upnote App</title>\n<style>\n")
+    sb.append(liveFontsCss() + "\n" + liveUpLightCss() + "\n" + exportBaseStylesCss() + "\n</style>\n</head>\n<body>\n<div class=\"wrap app-mode-wrap\">\n<header>\n  <div><h1 style=\"margin:0;font-size:24px;font-weight:700\">" + nb.title.htmlEscape() + "</h1><div style=\"font-size:12px;color:var(--muted)\">upnote App Mode</div></div>\n  <div style=\"display:flex;gap:8px;align-items:center\"><span id=\"appStatus\" style=\"font-size:12px;color:var(--muted)\">Live</span><button class=\"btn\" onclick=\"document.documentElement.dataset.theme=document.documentElement.dataset.theme==='dark'?'light':'dark'\">Toggle Theme</button></div>\n</header>\n<main id=\"appCells\">\n")
+    for i in range(len(nb.cells)) {
+        c = nb.cells[i]
+        if c.kind == "markdown" {
+            sb.append("<section class=\"cell app-cell-md\" data-cell=\"" + c.id.htmlEscape() + "\">" + renderExportMarkdownHtml(c.source) + "</section>\n")
+        } else if c.kind == "control" && c.hasWidget {
+            sb.append("<section class=\"cell app-cell-widget\" data-cell=\"" + c.id.htmlEscape() + "\">" + reg.renderWidgetHtml(c.widget) + "</section>\n")
+        } else if len(c.outputs) > 0 {
+            sb.append("<section class=\"cell app-cell-output\" data-cell=\"" + c.id.htmlEscape() + "\">")
+            for oi in range(len(c.outputs)) { sb.append(renderCellOutputHtml(c.outputs[oi]) + "\n") }
+            sb.append("</section>\n")
+        }
+    }
+    sb.append("""</main>
+</div>
+<script>
+window.upnoteSetWidget = async function(varName, value) { var st = document.getElementById('appStatus'); if (st) st.textContent = 'Updating ' + varName + '...'; try { await fetch('/api/widget', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ varName: varName, value: String(value) }) }); window.location.reload(); } catch (e) { if (st) st.textContent = 'Offline preview'; } };
+window.upnoteSetDateRange = function(varName, inputEl, idx) { var wrap = inputEl.closest('.un-widget'); if (!wrap) return; var ins = wrap.querySelectorAll('input[type=date]'); if (ins.length >= 2) window.upnoteSetWidget(varName, ins[0].value + '..' + ins[1].value); };
+</script>
+</body>
+</html>
+""")
+    return sb.str()
+}
+
+## Render an application/vnd.up.table+json payload into a GitHub-Flavored Markdown table.
+##
+## @param rawJson JSON table payload.
+## @return GFM Markdown table string, or empty string on parse failure.
+func renderTableMarkdown(rawJson: str) -> str {
+    try {
+        obj = json.parse(rawJson)
+        if !obj.has("columns") { return "" }
+        cols = obj.get("columns")
+        if cols.len() == 0 { return "" }
+        sb = StrBuf()
+        sb.append("|")
+        for c in range(cols.len()) { sb.append(" " + cols.at(c).get("name").asStr() + " |") }
+        sb.append("\n|")
+        for c in range(cols.len()) { sb.append(" --- |") }
+        sb.append("\n")
+        if obj.has("rows") {
+            rows = obj.get("rows")
+            maxR = min(50, rows.len())
+            for r in range(maxR) {
+                row = rows.at(r)
+                sb.append("|")
+                for c in range(cols.len()) {
+                    cn = "" + cols.at(c).get("name").asStr()
+                    val = ""
+                    if row.has(cn) {
+                        v = row.get(cn)
+                        vk = v.kind()
+                        if vk == "string" { val = "" + v.asStr() }
+                        else if vk == "int" { val = str(v.asInt()) }
+                        else if vk == "float" || vk == "number" { val = formatFloat(v.asFloat(), 4) }
+                        else if vk == "bool" { if v.asBool() { val = "true" } else { val = "false" } }
+                    }
+                    sb.append(" " + val.replace("|", "\\|") + " |")
+                }
+                sb.append("\n")
+            }
+        }
+        return sb.str()
+    } catch e { return "" }
+}
+
+## Export a Notebook to GitHub-Flavored Markdown with code/SQL blocks, widget controls, plain outputs, and GFM tables.
 ##
 ## @param nb Notebook to export.
 ## @return Markdown document string.
@@ -118,11 +352,16 @@ func exportMarkdown(nb: Notebook) -> str {
         } else if c.kind == "control" && c.hasWidget {
             sb.append("> **" + c.widget.label + "** (`" + c.widget.varName + "`): `" + c.widget.value + "`\n\n")
         } else {
-            sb.append("```up\n" + c.source + "\n```\n\n")
+            fence = "up"
+            if c.kind == "sql" { fence = "sql" }
+            sb.append("```" + fence + "\n" + c.source + "\n```\n\n")
             for oi in range(len(c.outputs)) {
                 o = c.outputs[oi]
                 if o.mime == "text/plain" {
                     sb.append("```text\n" + o.data + "\n```\n\n")
+                } else if o.mime == "application/vnd.up.table+json" || o.mime == "application/vnd.up.data+json" {
+                    mdTbl = renderTableMarkdown(o.data)
+                    if len(mdTbl) > 0 { sb.append(mdTbl + "\n") }
                 }
             }
         }
@@ -130,37 +369,75 @@ func exportMarkdown(nb: Notebook) -> str {
     return sb.str()
 }
 
-## Extract all control bindings and code cells into a standalone runnable .up source file.
+## Extract all control bindings and code cells in topological DAG order into a standalone runnable .up program.
 ##
 ## @param nb Notebook to convert.
 ## @return Runnable .up program string.
 func exportUpScript(nb: Notebook) -> str {
+    plan = nb.planDag()
+    order = plan.order
+    if plan.hasCycle || len(order) != len(nb.cells) {
+        order = List<int>()
+        for i in range(len(nb.cells)) { order.push(i) }
+    }
     sb = StrBuf()
     sb.append("# Generated by upnote from: " + nb.title + "\n\n")
     imports = List<str>()
     seen = Map<str, bool>()
+    topDecls = List<str>()
     body = List<str>()
-    for i in range(len(nb.cells)) {
-        c = nb.cells[i]
+    for oi in range(len(order)) {
+        c = nb.cells[order[oi]]
         if c.kind == "control" && c.hasWidget {
-            body.push(c.widget.varName + " = " + c.widget.value)
+            dlns = kcWidgetDeclLine(c.widget).split("\n")
+            for di in range(len(dlns)) {
+                if len(dlns[di].trim()) > 0 { body.push(dlns[di]) }
+            }
         } else if c.kind == "code" {
             lns = c.source.split("\n")
+            inTop = false
+            depth = 0
             for li in range(len(lns)) {
-                tr = lns[li].trim()
-                if tr.startsWith("import ") {
+                raw = lns[li]
+                tr = raw.trim()
+                if !inTop && tr.startsWith("import ") {
                     if !seen.has(tr) { seen.set(tr, true); imports.push(tr) }
+                    continue
+                }
+                if !inTop && (tr.startsWith("func ") || tr.startsWith("class ") || tr.startsWith("struct ") || tr.startsWith("enum ")) {
+                    inTop = true
+                    depth = 0
+                }
+                if inTop {
+                    topDecls.push(raw)
+                    for ci in range(len(raw)) {
+                        ch = raw.byteAt(ci)
+                        if ch == 123 { depth += 1 } else if ch == 125 { depth -= 1 }
+                    }
+                    if depth <= 0 && tr.endsWith("}") { inTop = false }
                 } else if len(tr) > 0 {
-                    body.push(lns[li])
+                    body.push(raw)
                 }
             }
         }
     }
     for i in range(len(imports)) { sb.append(imports[i] + "\n") }
+    if len(topDecls) > 0 {
+        sb.append("\n")
+        for i in range(len(topDecls)) { sb.append(topDecls[i] + "\n") }
+    }
     sb.append("\nfunc main() {\n")
     for i in range(len(body)) { sb.append("    " + body[i] + "\n") }
     sb.append("}\n")
     return sb.str()
+}
+
+## Export a Notebook to Jupyter nbformat v4.5 (.ipynb) JSON.
+##
+## @param nb Notebook to convert.
+## @return Valid .ipynb JSON string.
+func exportIpynb(nb: Notebook) -> str {
+    return serializeIpynbJson(nb)
 }
 
 ## Render a Notebook for terminal or upterm display with syntax highlighting, inline visualizers, and OSC 7770/7771 bridges.

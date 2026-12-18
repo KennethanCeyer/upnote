@@ -1,0 +1,201 @@
+# upnote Live Studio: Workspace file explorer tree and Snapshot History / Cell-Level Diff panel
+
+func renderFileTreeNodes(relDir) {
+    const entries = dirCache[relDir] || []
+    const frag = document.createDocumentFragment()
+    if (entries.length === 0) {
+        if (relDir === "") {
+            frag.appendChild(domEl("div", { className: "tree-empty", textContent: "Empty workspace" }))
+        }
+        return frag
+    }
+    for (let i = 0; i < entries.length; i++) {
+        const e = entries[i]
+        const isOpen = !!expandedDirs[e.path]
+        const isActive = !e.isDir && activePath === e.path
+        const isSelDir = e.isDir && selectedDir === e.path
+        if (e.isDir) {
+            const folderRow = domEl("div", {
+                className: `file-row folder-row${isSelDir ? " sel-dir" : ""}`,
+                role: "treeitem",
+                "aria-expanded": isOpen ? "true" : "false"
+            }, [
+                domEl("button", {
+                    type: "button",
+                    className: "file-main",
+                    onClick: () => window.upnoteToggleDir(e.path)
+                }, [
+                    iconEl(isOpen ? "ri-arrow-down-s-line" : "ri-arrow-right-s-line"),
+                    iconEl(isOpen ? "ri-folder-open-line" : "ri-folder-3-line"),
+                    domEl("span", { className: "file-name", textContent: e.name })
+                ]),
+                domEl("div", { className: "file-row-acts" }, [
+                    domEl("button", {
+                        type: "button",
+                        className: "icon-btn-xs",
+                        title: `New notebook in ${e.path}`,
+                        "aria-label": `New notebook in ${e.path}`,
+                        onClick: (ev) => { ev.stopPropagation(); window.upnoteBeginCreate("notebook", e.path) }
+                    }, [iconEl("ri-file-add-line")]),
+                    domEl("button", {
+                        type: "button",
+                        className: "icon-btn-xs",
+                        title: `New folder in ${e.path}`,
+                        "aria-label": `New folder in ${e.path}`,
+                        onClick: (ev) => { ev.stopPropagation(); window.upnoteBeginCreate("folder", e.path) }
+                    }, [iconEl("ri-folder-add-line")])
+                ])
+            ])
+            const nodeWrap = domEl("div", { className: "tree-node" }, [folderRow])
+            if (isOpen) {
+                const kids = domEl("div", { className: "tree-children", role: "group" })
+                kids.appendChild(renderFileTreeNodes(e.path))
+                nodeWrap.appendChild(kids)
+            }
+            frag.appendChild(nodeWrap)
+        } else {
+            const isNb = e.name.endsWith(".upnb") || e.name.endsWith(".ipynb")
+            const iconCls = isNb ? "ri-booklet-line" : (e.name.endsWith(".up") ? "ri-code-s-slash-line" : "ri-file-text-line")
+            const fileRow = domEl("div", {
+                className: `file-row${isActive ? " active" : ""}`,
+                role: "treeitem",
+                "aria-selected": isActive ? "true" : "false"
+            }, [
+                domEl("button", {
+                    type: "button",
+                    className: "file-main",
+                    onClick: () => window.upnoteClickFile(e.path)
+                }, [
+                    domEl("span", { className: "tree-indent", "aria-hidden": "true" }),
+                    iconEl(iconCls),
+                    domEl("span", { className: "file-name", textContent: e.name })
+                ]),
+                domEl("div", { className: "file-row-acts" }, [
+                    domEl("button", {
+                        type: "button",
+                        className: "icon-btn-xs",
+                        title: `Delete ${e.name}`,
+                        "aria-label": `Delete ${e.name}`,
+                        onClick: (ev) => { ev.stopPropagation(); window.upnoteDeleteFile(e.path) }
+                    }, [iconEl("ri-delete-bin-line")])
+                ])
+            ])
+            frag.appendChild(fileRow)
+        }
+    }
+    return frag
+}
+
+func renderExplorerTree() {
+    const fl = document.getElementById("fileList")
+    if (!fl) { return }
+    clearNode(fl)
+    fl.appendChild(renderFileTreeNodes(""))
+    const targetEl = document.getElementById("explorerTarget")
+    if (targetEl) {
+        if (selectedDir) {
+            clearNode(targetEl)
+            targetEl.appendChild(domEl("span", {}, [
+                "Target: ",
+                domEl("code", { textContent: `${selectedDir}/` }),
+                " ",
+                domEl("button", {
+                    type: "button",
+                    className: "link-btn",
+                    textContent: "root",
+                    onClick: () => window.upnoteSelectRootDir()
+                })
+            ]))
+            targetEl.style.display = "block"
+        } else {
+            targetEl.style.display = "none"
+        }
+    }
+}
+
+func renderSnapshotDiffCard(diffData) {
+    if (!diffData || !Array.isArray(diffData.diffs)) { return domEl("div") }
+    const box = domEl("div", { className: "panel-card diff-card" }, [
+        domEl("div", { className: "panel-title" }, [
+            `Cell Diff vs ${diffData.snapshotId}  (+${diffData.added || 0} added, ~${diffData.modified || 0} modified, -${diffData.removed || 0} removed)`
+        ])
+    ])
+    const rows = diffData.diffs
+    for (let i = 0; i < rows.length; i++) {
+        const d = rows[i]
+        const badgeCls = `diff-badge diff-${d.changeType}`
+        const item = domEl("div", { className: "diff-row" }, [
+            domEl("div", { className: "diff-row-hdr" }, [
+                domEl("span", { className: badgeCls, textContent: d.changeType.toUpperCase() }),
+                domEl("code", { textContent: `[${d.cellId}] ${d.kind}` }),
+                domEl("span", { className: "diff-summary", textContent: d.summary || "" })
+            ])
+        ])
+        if (d.changeType === "modified" || d.changeType === "added" || d.changeType === "removed") {
+            const pre = domEl("pre", { className: "diff-code" })
+            if (d.beforeSource) {
+                pre.appendChild(domEl("div", { className: "diff-del", textContent: `- ${d.beforeSource}` }))
+            }
+            if (d.afterSource) {
+                pre.appendChild(domEl("div", { className: "diff-add", textContent: `+ ${d.afterSource}` }))
+            }
+            item.appendChild(pre)
+        }
+        box.appendChild(item)
+    }
+    return box
+}
+
+func renderHistoryPanel() {
+    const el = document.getElementById("historyPanel")
+    if (!el) { return }
+    clearNode(el)
+    const snaps = (currentSnapshots && currentSnapshots.snapshots) || []
+    const hdr = domEl("div", { className: "panel-card" }, [
+        domEl("div", { className: "history-hdr" }, [
+            domEl("div", {}, [
+                domEl("div", { className: "panel-title", textContent: "Snapshot History & Cell Diff" }),
+                domEl("div", { className: "empty-sub", textContent: "Capture point-in-time snapshots, inspect cell-level diffs, or restore previous notebook versions." })
+            ]),
+            domEl("button", {
+                type: "button",
+                className: "btn btn-primary",
+                onClick: () => window.upnoteCaptureSnapshot()
+            }, [iconEl("ri-camera-line"), " Capture Snapshot"])
+        ])
+    ])
+    el.appendChild(hdr)
+    if (snaps.length === 0) {
+        el.appendChild(domEl("div", { className: "panel-card", textContent: "No snapshots captured yet. Click Capture Snapshot or save the notebook to create one." }))
+        return
+    }
+    const listCard = domEl("div", { className: "panel-card" })
+    for (let i = 0; i < snaps.length; i++) {
+        const s = snaps[i]
+        const ts = s.timestampMs ? new Date(s.timestampMs).toLocaleTimeString() : ""
+        listCard.appendChild(domEl("div", { className: "snap-row" }, [
+            domEl("div", { className: "snap-meta" }, [
+                domEl("strong", { textContent: s.label || s.id }),
+                domEl("code", { textContent: `${s.id}  /  ${s.cellCount} cells  /  ${ts}` })
+            ]),
+            domEl("div", { className: "snap-actions" }, [
+                domEl("button", {
+                    type: "button",
+                    className: "btn btn-sm",
+                    textContent: "Diff",
+                    onClick: () => window.upnoteDiffSnapshot(s.id)
+                }),
+                domEl("button", {
+                    type: "button",
+                    className: "btn btn-sm",
+                    textContent: "Restore",
+                    onClick: () => window.upnoteRestoreSnapshot(s.id)
+                })
+            ])
+        ]))
+    }
+    el.appendChild(listCard)
+    if (currentSnapshotDiff) {
+        el.appendChild(renderSnapshotDiffCard(currentSnapshotDiff))
+    }
+}

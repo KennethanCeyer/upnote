@@ -1,0 +1,224 @@
+# upnote: Autosave and versioned snapshot history with cell-level diff and restore
+
+import time
+import { Cell, Notebook, noteJsonEscape, parseUpnbJson } from model
+
+## Immutable point-in-time snapshot of a Notebook document.
+class NotebookSnapshot {
+    id: str
+    label: str
+    timestampMs: int
+    cellCount: int
+    jsonPayload: str
+
+    ## Construct a NotebookSnapshot.
+    ##
+    ## @param id Unique snapshot identifier (for example "snap_1").
+    ## @param label Human-readable snapshot description.
+    ## @param timestampMs Capture epoch timestamp in milliseconds.
+    ## @param cellCount Number of cells in the captured notebook.
+    ## @param jsonPayload Serialized .upnb JSON payload.
+    func init(id: str, label: str, timestampMs: int, cellCount: int, jsonPayload: str) {
+        this.id = id
+        this.label = label
+        this.timestampMs = timestampMs
+        this.cellCount = cellCount
+        this.jsonPayload = jsonPayload
+    }
+}
+
+## Cell-level diff entry comparing a snapshot against the current Notebook state.
+class CellDiff {
+    cellId: str
+    changeType: str
+    kind: str
+    beforeLines: int
+    afterLines: int
+    beforeSource: str
+    afterSource: str
+    summary: str
+
+    ## Construct a CellDiff record.
+    ##
+    ## @param cellId Cell identifier.
+    ## @param changeType Diff status: "added", "removed", "modified", or "unchanged".
+    ## @param kind Cell kind ("code", "sql", "markdown", or "control").
+    ## @param beforeLines Line count in snapshot.
+    ## @param afterLines Line count in current notebook.
+    ## @param beforeSource Previous cell source text.
+    ## @param afterSource Current cell source text.
+    ## @param summary Concise human-readable change summary.
+    func init(cellId: str, changeType: str, kind: str, beforeLines: int, afterLines: int, beforeSource: str, afterSource: str, summary: str) {
+        this.cellId = cellId
+        this.changeType = changeType
+        this.kind = kind
+        this.beforeLines = beforeLines
+        this.afterLines = afterLines
+        this.beforeSource = beforeSource
+        this.afterSource = afterSource
+        this.summary = summary
+    }
+}
+
+## Count the number of lines in a cell source string.
+##
+## @param src Source string.
+## @return Line count (0 for empty string).
+func countSourceLines(src: str) -> int {
+    if len(src) == 0 { return 0 }
+    return len(src.split("\n"))
+}
+
+## Compute a cell-level diff between an older Notebook (before) and a newer Notebook (after).
+##
+## @param before Baseline Notebook (for example a saved snapshot).
+## @param after Current Notebook state.
+## @return Ordered list of CellDiff entries describing added, removed, modified, and unchanged cells.
+func diffNotebooks(before: Notebook, after: Notebook) -> List<CellDiff> {
+    diffs = List<CellDiff>()
+    seen = Map<str, bool>()
+    for i in range(len(after.cells)) {
+        cur = after.cells[i]
+        seen.set(cur.id, true)
+        oldIdx = before.findCell(cur.id)
+        if oldIdx < 0 {
+            aLines = countSourceLines(cur.source)
+            diffs.push(CellDiff(cur.id, "added", cur.kind, 0, aLines, "", cur.source, "added " + cur.kind + " cell (+" + str(aLines) + " lines)"))
+        } else {
+            prev = before.cells[oldIdx]
+            changed = prev.source != cur.source || prev.kind != cur.kind || (prev.hasWidget && cur.hasWidget && prev.widget.value != cur.widget.value)
+            bLines = countSourceLines(prev.source)
+            aLines = countSourceLines(cur.source)
+            if changed {
+                sum = "modified " + cur.kind + " (" + str(bLines) + " -> " + str(aLines) + " lines)"
+                if prev.hasWidget && cur.hasWidget && prev.widget.value != cur.widget.value {
+                    sum = "widget " + cur.widget.varName + ": " + prev.widget.value + " -> " + cur.widget.value
+                }
+                diffs.push(CellDiff(cur.id, "modified", cur.kind, bLines, aLines, prev.source, cur.source, sum))
+            } else {
+                diffs.push(CellDiff(cur.id, "unchanged", cur.kind, bLines, aLines, prev.source, cur.source, "unchanged"))
+            }
+        }
+    }
+    for i in range(len(before.cells)) {
+        prev = before.cells[i]
+        if !seen.has(prev.id) {
+            bLines = countSourceLines(prev.source)
+            diffs.push(CellDiff(prev.id, "removed", prev.kind, bLines, 0, prev.source, "", "removed " + prev.kind + " cell (-" + str(bLines) + " lines)"))
+        }
+    }
+    return diffs
+}
+
+## Serialize a list of CellDiff entries into a JSON payload for the Studio diff drawer and API.
+##
+## @param snapshotId Reference snapshot identifier.
+## @param diffs Computed list of CellDiff entries.
+## @return JSON string with counts and per-cell diff details.
+func cellDiffsToJson(snapshotId: str, diffs: List<CellDiff>) -> str {
+    added = 0
+    removed = 0
+    modified = 0
+    for i in range(len(diffs)) {
+        ct = diffs[i].changeType
+        if ct == "added" { added += 1 }
+        else if ct == "removed" { removed += 1 }
+        else if ct == "modified" { modified += 1 }
+    }
+    sb = StrBuf()
+    sb.append("{\"snapshotId\":\"" + noteJsonEscape(snapshotId) + "\",\"added\":" + str(added) + ",\"removed\":" + str(removed) + ",\"modified\":" + str(modified) + ",\"diffs\":[")
+    for i in range(len(diffs)) {
+        if i > 0 { sb.append(",") }
+        d = diffs[i]
+        sb.append("{\"cellId\":\"" + noteJsonEscape(d.cellId) + "\",\"changeType\":\"" + noteJsonEscape(d.changeType) + "\",\"kind\":\"" + noteJsonEscape(d.kind) + "\",\"beforeLines\":" + str(d.beforeLines) + ",\"afterLines\":" + str(d.afterLines) + ",\"beforeSource\":\"" + noteJsonEscape(d.beforeSource) + "\",\"afterSource\":\"" + noteJsonEscape(d.afterSource) + "\",\"summary\":\"" + noteJsonEscape(d.summary) + "\"}")
+    }
+    sb.append("]}")
+    return sb.str()
+}
+
+## Bounded in-memory snapshot manager tracking version history, cell-level diffs, and point-in-time restores.
+class SnapshotHistory {
+    snapshots: List<NotebookSnapshot>
+    nextSeq: int
+    maxEntries: int
+
+    ## Construct an empty SnapshotHistory store.
+    ##
+    ## @param maxEntries Maximum number of snapshots to retain (defaults to 50 when <= 0).
+    func init(maxEntries: int) {
+        this.snapshots = List<NotebookSnapshot>()
+        this.nextSeq = 1
+        this.maxEntries = maxEntries
+        if this.maxEntries <= 0 { this.maxEntries = 50 }
+    }
+
+    ## Capture and store a new NotebookSnapshot from the given Notebook.
+    ##
+    ## @param nb Notebook to snapshot.
+    ## @param label Optional human-readable label (for example "autosave" or "before refactor").
+    ## @return Newly created NotebookSnapshot.
+    func capture(nb: Notebook, label: str) -> NotebookSnapshot {
+        sid = "snap_" + str(this.nextSeq)
+        this.nextSeq += 1
+        lbl = label.trim()
+        if len(lbl) == 0 { lbl = "Snapshot " + str(this.nextSeq - 1) }
+        snap = NotebookSnapshot(sid, lbl, time.nowMs(), len(nb.cells), nb.toUpnbJsonPretty())
+        this.snapshots.push(snap)
+        if len(this.snapshots) > this.maxEntries {
+            trimmed = List<NotebookSnapshot>()
+            start = len(this.snapshots) - this.maxEntries
+            for i in range(start, len(this.snapshots)) { trimmed.push(this.snapshots[i]) }
+            this.snapshots = trimmed
+        }
+        return snap
+    }
+
+    ## Find the index of a stored snapshot by ID, or -1 if absent.
+    ##
+    ## @param id Snapshot identifier.
+    ## @return Zero-based index or -1.
+    func findIndex(id: str) -> int {
+        for i in range(len(this.snapshots)) {
+            if this.snapshots[i].id == id { return i }
+        }
+        return -1
+    }
+
+    ## Compute a cell-level diff between a stored snapshot and the current Notebook.
+    ##
+    ## @param snapshotId Stored snapshot ID.
+    ## @param current Current live Notebook.
+    ## @return List of CellDiff records.
+    func diffAgainst(snapshotId: str, current: Notebook) -> List<CellDiff> {
+        idx = this.findIndex(snapshotId)
+        if idx < 0 { throw Error("Snapshot not found: " + snapshotId) }
+        baseNb = parseUpnbJson(this.snapshots[idx].jsonPayload)
+        return diffNotebooks(baseNb, current)
+    }
+
+    ## Restore a Notebook instance from a stored snapshot ID.
+    ##
+    ## @param snapshotId Stored snapshot ID.
+    ## @return Restored Notebook document.
+    func restore(snapshotId: str) -> Notebook {
+        idx = this.findIndex(snapshotId)
+        if idx < 0 { throw Error("Snapshot not found: " + snapshotId) }
+        return parseUpnbJson(this.snapshots[idx].jsonPayload)
+    }
+
+    ## Serialize the snapshot list metadata as JSON for the WebUI history panel.
+    ##
+    ## @return JSON string containing count and snapshots array (newest first).
+    func toListJson() -> str {
+        sb = StrBuf()
+        sb.append("{\"count\":" + str(len(this.snapshots)) + ",\"snapshots\":[")
+        n = len(this.snapshots)
+        for i in range(n) {
+            if i > 0 { sb.append(",") }
+            s = this.snapshots[n - 1 - i]
+            sb.append("{\"id\":\"" + noteJsonEscape(s.id) + "\",\"label\":\"" + noteJsonEscape(s.label) + "\",\"timestampMs\":" + str(s.timestampMs) + ",\"cellCount\":" + str(s.cellCount) + "}")
+        }
+        sb.append("]}")
+        return sb.str()
+    }
+}
