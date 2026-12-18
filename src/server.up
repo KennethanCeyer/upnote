@@ -172,7 +172,7 @@ func renderLiveNotebookAppHtml(ctx: NoteServerContext) -> str {
 <header class="studio-chrome">
   <div class="menubar-row">
     <div class="menubar-left">
-      <button type="button" class="icon-btn" title="Toggle Explorer" onclick="window.upnoteToggleSidebar()"><i class="ri-side-bar-line"></i></button>
+      <button type="button" class="icon-btn" id="sidebarToggleBtn" title="Toggle Explorer" aria-label="Toggle Explorer" aria-controls="studioSidebar" aria-expanded="false" onclick="window.upnoteToggleSidebar()"><i class="ri-side-bar-line"></i></button>
       <span class="brand-mark"><i class="ri-booklet-line"></i> upnote</span>
       <span class="bar-sep"></span>
       <input id="nbTitleInput" class="nb-title-input" type="text" value=\"""" + ctx.nb.title.htmlEscape() + """\" aria-label="Notebook title" title="Click to rename notebook title" onchange="window.upnoteRenameTitle(this.value)" onkeydown="if(!event.isComposing&&event.keyCode!==229&&event.key==='Enter'){this.blur()}" />
@@ -273,6 +273,7 @@ func renderLiveNotebookAppHtml(ctx: NoteServerContext) -> str {
 </header>
 
 <div class="shell" id="studioShell">
+  <div class="sidebar-backdrop" id="sidebarBackdrop" aria-hidden="true" onclick="window.upnoteCloseSidebar()"></div>
   <aside class="sidebar" id="studioSidebar">
     <div class="side-section">
       <div class="side-hdr">
@@ -281,6 +282,7 @@ func renderLiveNotebookAppHtml(ctx: NoteServerContext) -> str {
           <button type="button" class="icon-btn-sm" title="New Notebook (.upnb)" onclick="window.upnoteBeginCreate('notebook')"><i class="ri-file-add-line"></i></button>
           <button type="button" class="icon-btn-sm" title="New Folder" onclick="window.upnoteBeginCreate('folder')"><i class="ri-folder-add-line"></i></button>
           <button type="button" class="icon-btn-sm" title="Refresh Workspace" onclick="window.upnoteRefreshExplorer()"><i class="ri-refresh-line"></i></button>
+          <button type="button" class="icon-btn-sm mobile-only-btn" title="Close Explorer" aria-label="Close Explorer" onclick="window.upnoteCloseSidebar()"><i class="ri-close-line"></i></button>
         </div>
       </div>
       <div class="explorer-target" id="explorerTarget" style="display:none"></div>

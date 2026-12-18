@@ -82,7 +82,10 @@ function main() {
     cwd: repoRoot,
     stdio: "inherit"
   });
-  const jsText = fs.readFileSync(distJs, "utf8").trim();
+  const rawJsText = fs.readFileSync(distJs, "utf8").trim();
+  // Strip ESM export prefixes emitted by uptrans so /assets/upnote-app.js runs as a classic script
+  const jsText = rawJsText.replace(/^export\s+(?=(?:async\s+)?function\b)/gm, "");
+  fs.writeFileSync(distJs, jsText + "\n", "utf8");
   const uplightCss = resolveUpLightCss();
   const appCss = fs.readFileSync(cssPath, "utf8").trim();
   const fontsCss = buildGilroyFontsCss();

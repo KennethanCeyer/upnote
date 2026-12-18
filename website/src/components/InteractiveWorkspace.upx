@@ -133,9 +133,9 @@ export func InteractiveWorkspace({ theme }) {
                     <div className="nb-cell" style={{ padding: "28px", textAlign: "center" }}>
                         <strong style={{ display: "block", marginBottom: "8px" }}>Workspace Locked (Password Auth Demo)</strong>
                         <p style={{ color: muted, fontSize: "13px", marginBottom: "14px" }}>Enter any password or click Unlock to resume notebook execution.</p>
-                        <div style={{ display: "inline-flex", gap: "8px" }}>
-                            <input type="password" value={pwInput} onChange={(e) => setPwInput(e.target.value)} placeholder="Password" style={{ padding: "7px 10px", borderRadius: "7px", border: `1px solid ${border}`, background: surf, color: fg }} />
-                            <button type="button" onClick={() => { setLocked(false); setPwInput("") }} style={{ padding: "7px 14px", borderRadius: "7px", border: "none", background: fg, color: theme === "dark" ? "#000000" : "#ffffff", fontWeight: 600, cursor: "pointer" }}>Unlock</button>
+                        <div style={{ display: "inline-flex", flexWrap: "wrap", justifyContent: "center", gap: "8px", maxWidth: "100%" }}>
+                            <input type="password" value={pwInput} onChange={(e) => setPwInput(e.target.value)} placeholder="Password" style={{ minWidth: 0, maxWidth: "100%", padding: "7px 10px", borderRadius: "7px", border: `1px solid ${border}`, background: surf, color: fg }} />
+                            <button type="button" onClick={() => { setLocked(false); setPwInput("") }} style={{ minHeight: "36px", padding: "7px 14px", borderRadius: "7px", border: "none", background: fg, color: theme === "dark" ? "#000000" : "#ffffff", fontWeight: 600, cursor: "pointer" }}>Unlock</button>
                         </div>
                     </div>
                 ) : (
@@ -159,16 +159,18 @@ export func InteractiveWorkspace({ theme }) {
                             <pre className="code-card"><code>{highlightCode(cellSource, "up")}</code></pre>
 
                             {activeFile === "data" ? (
-                                <table className="nb-tbl" style={{ marginTop: "12px" }}>
-                                    <thead><tr><th>region (str)</th><th>orders (i64)</th><th>revenue_k (f64)</th></tr></thead>
-                                    <tbody>
-                                        {dataRows.map((r) => (
-                                            <tr key={r.region}><td>{r.region}</td><td>{r.orders}</td><td>{r.revenue}</td></tr>
-                                        ))}
-                                    </tbody>
-                                </table>
+                                <div className="nb-tbl-wrap">
+                                    <table className="nb-tbl">
+                                        <thead><tr><th>region (str)</th><th>orders (i64)</th><th>revenue_k (f64)</th></tr></thead>
+                                        <tbody>
+                                            {dataRows.map((r) => (
+                                                <tr key={r.region}><td>{r.region}</td><td>{r.orders}</td><td>{r.revenue}</td></tr>
+                                            ))}
+                                        </tbody>
+                                    </table>
+                                </div>
                             ) : activeFile === "tensor" ? (
-                                <div style={{ marginTop: "12px", display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: "4px", maxWidth: "340px" }}>
+                                <div style={{ marginTop: "12px", display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: "4px", maxWidth: "340px" }}>
                                     {[1.0, 0.72, 0.35, -0.4, 0.72, 1.0, 0.51, -0.2, 0.35, 0.51, 1.0, 0.62, -0.4, -0.2, 0.62, 1.0].map((v, idx) => {
                                         const scaled = (v * paramA).toFixed(2)
                                         const opacity = Math.min(0.28, Math.abs(v) * 0.22 + 0.04)
@@ -206,16 +208,16 @@ export func InteractiveWorkspace({ theme }) {
                         <div className="nb-cell">
                             <div className="nb-meta"><span>Embedded Console (upnote repl)</span><span>interactive</span></div>
                             <pre style={{ margin: "0 0 8px 0", fontFamily: "var(--font-mono)", fontSize: "11.5px", color: muted, whiteSpace: "pre-wrap" }}>{consoleLog.join("\n")}</pre>
-                            <div style={{ display: "flex", gap: "8px" }}>
+                            <div style={{ display: "flex", gap: "8px", minWidth: 0 }}>
                                 <input
                                     type="text"
                                     value={consoleInput}
                                     onChange={(e) => setConsoleInput(e.target.value)}
                                     onKeyDown={(e) => { if (e.key === "Enter") runConsoleCmd() }}
                                     placeholder=":help | :dag | :ls | :add print(42) | :lock"
-                                    style={{ flex: 1, padding: "7px 10px", borderRadius: "7px", border: `1px solid ${border}`, background: surf, color: fg, fontFamily: "var(--font-mono)", fontSize: "12px" }}
+                                    style={{ flex: 1, minWidth: 0, padding: "7px 10px", borderRadius: "7px", border: `1px solid ${border}`, background: surf, color: fg, fontFamily: "var(--font-mono)", fontSize: "12px" }}
                                 />
-                                <button type="button" onClick={runConsoleCmd} style={{ padding: "7px 14px", borderRadius: "7px", border: `1px solid ${border}`, background: "transparent", color: fg, fontFamily: "var(--font-sans)", fontWeight: 600, fontSize: "12px", cursor: "pointer" }}>Run</button>
+                                <button type="button" onClick={runConsoleCmd} style={{ flexShrink: 0, minHeight: "36px", padding: "7px 14px", borderRadius: "7px", border: `1px solid ${border}`, background: "transparent", color: fg, fontFamily: "var(--font-sans)", fontWeight: 600, fontSize: "12px", cursor: "pointer" }}>Run</button>
                             </div>
                         </div>
                     </div>

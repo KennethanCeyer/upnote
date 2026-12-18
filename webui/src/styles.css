@@ -68,6 +68,8 @@ html, body {
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
   height: 100vh;
+  height: 100dvh;
+  max-width: 100vw;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -185,7 +187,8 @@ html, body {
   position: absolute;
   top: 30px;
   left: 0;
-  min-width: 218px;
+  min-width: min(218px, calc(100vw - 24px));
+  max-width: calc(100vw - 24px);
   background: var(--bg);
   border: 1px solid var(--border-strong);
   border-radius: 8px;
@@ -373,15 +376,25 @@ html, body {
 .shell {
   flex: 1;
   display: grid;
-  grid-template-columns: 248px 1fr;
+  grid-template-columns: 248px minmax(0, 1fr);
   min-height: 0;
+  min-width: 0;
+  position: relative;
 }
 
 .shell.sidebar-collapsed {
-  grid-template-columns: 0 1fr;
+  grid-template-columns: 0 minmax(0, 1fr);
 }
 
 .shell.sidebar-collapsed .sidebar {
+  display: none;
+}
+
+.sidebar-backdrop {
+  display: none;
+}
+
+.mobile-only-btn {
   display: none;
 }
 
@@ -391,6 +404,7 @@ html, body {
   display: flex;
   flex-direction: column;
   min-height: 0;
+  min-width: 0;
   overflow-y: auto;
 }
 
@@ -563,6 +577,7 @@ html, body {
   display: flex;
   flex-direction: column;
   min-height: 0;
+  min-width: 0;
   background: var(--canvas);
 }
 
@@ -626,7 +641,7 @@ html, body {
 
 .cell-shell {
   display: grid;
-  grid-template-columns: 56px 1fr;
+  grid-template-columns: 56px minmax(0, 1fr);
 }
 
 .cell-gutter {
@@ -892,9 +907,11 @@ html, body {
 .un-widget-label {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
   font-weight: 600;
   color: var(--fg);
+  min-width: 0;
 }
 
 .un-widget-label code {
@@ -911,14 +928,17 @@ html, body {
   display: flex;
   align-items: center;
   gap: 10px;
-  flex: 1;
+  flex: 1 1 180px;
   justify-content: flex-end;
-  min-width: 220px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .un-widget input[type="range"] {
   accent-color: var(--fg);
-  width: 200px;
+  width: min(200px, 100%);
+  min-width: 0;
+  flex: 1 1 120px;
   cursor: pointer;
 }
 
@@ -937,6 +957,7 @@ html, body {
   font-feature-settings: "tnum";
   min-width: 52px;
   text-align: right;
+  flex-shrink: 0;
 }
 
 .un-num-in, .un-txt-in, .un-tbl-search, select.un-select {
@@ -947,6 +968,8 @@ html, body {
   padding: 5px 9px;
   font-family: var(--font-mono);
   font-size: 12px;
+  max-width: 100%;
+  min-width: 0;
   outline: none;
 }
 
@@ -966,6 +989,7 @@ html, body {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  flex-wrap: wrap;
   padding: 8px 10px;
   gap: 8px;
   background: var(--surf);
@@ -1097,6 +1121,13 @@ html, body {
 
 .un-tensor-stats strong {
   color: var(--fg);
+}
+
+.un-matrix-wrap {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 .un-matrix-grid {
@@ -1361,7 +1392,7 @@ html, body {
 
 .prof-cards {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
   gap: 10px;
   margin-bottom: 14px;
 }
@@ -1444,7 +1475,7 @@ html, body {
 /* Extensions Manager */
 .ext-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
   gap: 12px;
 }
 
@@ -1456,12 +1487,14 @@ html, body {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  min-width: 0;
 }
 
 .ext-card-top {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 10px;
 }
 
@@ -1532,11 +1565,12 @@ html, body {
   background: var(--canvas);
   display: none;
   place-items: center;
-  z-index: 50;
+  z-index: 60;
 }
 
 .gate-card {
-  width: min(360px, 90vw);
+  width: min(360px, calc(100vw - 24px));
+  max-width: calc(100vw - 24px);
   background: var(--bg);
   border: 1px solid var(--border-strong);
   border-radius: 10px;
@@ -1554,4 +1588,280 @@ html, body {
   padding: 9px 11px;
   font-family: var(--font-sans);
   font-size: 14px;
+  width: 100%;
+  min-width: 0;
+}
+
+/* ---------- Touch & Responsive Mobile Layout ---------- */
+@media (hover: none) {
+  .cell-actions {
+    opacity: 1;
+  }
+
+  .file-row-acts {
+    display: inline-flex;
+  }
+}
+
+@media (max-width: 960px) {
+  .nb-path-tag {
+    display: none;
+  }
+
+  .menubar-row {
+    height: auto;
+    min-height: 40px;
+    padding: 6px 10px;
+    flex-wrap: wrap;
+    gap: 6px 8px;
+  }
+
+  .menubar-left {
+    flex: 1 1 auto;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .bar-sep {
+    display: none;
+  }
+
+  .nb-title-input {
+    min-width: 0;
+    flex: 1 1 120px;
+    max-width: none;
+  }
+
+  .menubar {
+    order: 3;
+    flex: 1 0 100%;
+    margin-left: 0;
+    flex-wrap: wrap;
+    gap: 2px;
+  }
+}
+
+@media (max-width: 768px) {
+  .shell,
+  .shell.sidebar-collapsed {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sidebar,
+  .shell.sidebar-collapsed .sidebar {
+    display: flex;
+    position: fixed;
+    inset: 0 auto 0 0;
+    width: min(280px, 84vw);
+    max-width: 100vw;
+    z-index: 50;
+    border-right: 1px solid var(--border-strong);
+    transform: translateX(-100%);
+    transition: transform 0.2s ease;
+    pointer-events: none;
+    visibility: hidden;
+  }
+
+  .shell.sidebar-open .sidebar {
+    transform: translateX(0);
+    pointer-events: auto;
+    visibility: visible;
+  }
+
+  .sidebar-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.42);
+    z-index: 48;
+  }
+
+  .shell.sidebar-open .sidebar-backdrop {
+    display: block;
+  }
+
+  .mobile-only-btn {
+    display: inline-flex;
+  }
+
+  .cell-actions {
+    opacity: 1;
+  }
+
+  .file-row-acts {
+    display: inline-flex;
+  }
+
+  .icon-toolbar {
+    height: auto;
+    min-height: 36px;
+    padding: 6px 10px;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .tb-group {
+    flex-wrap: wrap;
+    max-width: 100%;
+  }
+
+  .view-tabs {
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .view-tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .workspace-scroll {
+    padding: 14px 12px 28px;
+  }
+
+  .panel-hdr {
+    flex-wrap: wrap;
+  }
+
+  .dag-wave {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .un-tensor-hdr,
+  .un-plot-hdr {
+    flex-wrap: wrap;
+  }
+
+  .add-cell-footer {
+    flex-wrap: wrap;
+  }
+}
+
+@media (max-width: 640px) {
+  .menubar-row {
+    padding: 6px 8px;
+    gap: 4px 6px;
+  }
+
+  .menubar-right {
+    gap: 4px;
+    margin-left: auto;
+  }
+
+  .brand-mark {
+    font-size: 13.5px;
+  }
+
+  .nb-title-input {
+    flex: 1 1 90px;
+    font-size: 13px;
+    padding: 3px 6px;
+  }
+
+  .menu-trigger {
+    padding: 0 6px;
+    font-size: 12px;
+  }
+
+  .kernel-indicator {
+    font-size: 10.5px;
+    padding: 0 4px;
+    max-width: 110px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .icon-toolbar {
+    padding: 6px 8px;
+  }
+
+  .view-tab {
+    padding: 0 7px;
+    font-size: 11.5px;
+    white-space: nowrap;
+  }
+
+  .workspace-scroll {
+    padding: 12px 8px 24px;
+  }
+
+  .cell {
+    margin-bottom: 10px;
+    border-radius: 8px;
+  }
+
+  .cell-shell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cell-gutter {
+    flex-direction: row;
+    justify-content: flex-start;
+    align-items: center;
+    padding: 6px 10px;
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+    gap: 8px;
+  }
+
+  .cell-body {
+    padding: 10px 10px 12px;
+  }
+
+  .cell-meta-bar {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .cell-meta-left,
+  .cell-meta-right {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .un-widget {
+    gap: 10px;
+  }
+
+  .un-widget-ctrl {
+    justify-content: flex-start;
+    flex-basis: 100%;
+  }
+
+  .un-matrix-cell {
+    padding: 6px 3px;
+    font-size: 10.5px;
+  }
+
+  .panel-card {
+    padding: 12px;
+  }
+
+  .console {
+    height: 108px;
+  }
+
+  .console-hint {
+    display: none;
+  }
+
+  .statusbar {
+    height: auto;
+    min-height: 28px;
+    padding: 4px 8px;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+  }
+
+  .sb-left,
+  .sb-right {
+    min-width: 0;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .gate-card {
+    padding: 18px;
+  }
 }

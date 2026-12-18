@@ -91,7 +91,7 @@ export func BenchmarksPage({ theme }) {
             <section className="sec">
                 <h2>Complete Head-to-Head Measurements</h2>
                 <p className="sec-sub">Every engine runs identical cell topologies and asserts cross-engine numerical and HTML output parity before recording timings.</p>
-                <div style={{ overflowX: "auto" }}>
+                <div className="nb-tbl-wrap">
                     <table className="nb-tbl">
                         <thead>
                             <tr>

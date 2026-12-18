@@ -499,7 +499,7 @@ func renderNumTensorHtml(rawJson) {
                         cellsHtml.push(`<div class="un-matrix-cell" style="background:${bg}" title="[${r}, ${c}] = ${v}">${v.toFixed(2)}</div>`)
                     }
                 }
-                matrixHtml = `<div class="un-matrix-grid" style="grid-template-columns:repeat(${Math.min(colsCount, 10)}, minmax(48px, 1fr))">${cellsHtml.join("")}</div>`
+                matrixHtml = `<div class="un-matrix-wrap"><div class="un-matrix-grid" style="grid-template-columns:repeat(${Math.min(colsCount, 10)}, minmax(44px, 1fr))">${cellsHtml.join("")}</div></div>`
             } else {
                 flat = obj.values.map((v) => Number(v || 0))
                 const mn = arrMin(flat)
@@ -1384,6 +1384,20 @@ func switchTab(tab) {
 
 window.upnoteSwitchTab = switchTab
 
+func isMobileViewport() {
+    return typeof window !== "undefined" && window.innerWidth <= 768
+}
+
+func syncSidebarAria() {
+    const sh = document.getElementById("studioShell")
+    const btn = document.getElementById("sidebarToggleBtn")
+    if (!sh || !btn) { return }
+    const expanded = isMobileViewport()
+        ? sh.matches(".sidebar-open")
+        : !sh.matches(".sidebar-collapsed")
+    btn.setAttribute("aria-expanded", expanded ? "true" : "false")
+}
+
 window.upnoteToggleMenu = (name, ev) => {
     if (ev) { ev.stopPropagation() }
     const wasOpen = openMenuName === name
@@ -1391,15 +1405,41 @@ window.upnoteToggleMenu = (name, ev) => {
     if (!wasOpen) {
         openMenuName = name
         const menuEl = document.getElementById(`menu-${name}`)
-        if (menuEl) { menuEl.classList.add("open") }
+        if (menuEl) {
+            menuEl.style.left = ""
+            menuEl.style.right = ""
+            menuEl.classList.add("open")
+            const rect = menuEl.getBoundingClientRect()
+            if (rect.right > window.innerWidth - 12) {
+                menuEl.style.left = "auto"
+                menuEl.style.right = "0"
+                const rect2 = menuEl.getBoundingClientRect()
+                if (rect2.left < 12) {
+                    menuEl.style.right = `${Math.round(rect2.left - 12)}px`
+                }
+            }
+        }
         if (ev && ev.currentTarget) { ev.currentTarget.classList.add("open") }
     }
+}
+
+window.upnoteCloseSidebar = () => {
+    const sh = document.getElementById("studioShell")
+    if (sh) { sh.classList.remove("sidebar-open") }
+    syncSidebarAria()
 }
 
 window.upnoteToggleSidebar = () => {
     closeAllMenus()
     const sh = document.getElementById("studioShell")
-    if (sh) { sh.classList.toggle("sidebar-collapsed") }
+    if (!sh) { return }
+    if (isMobileViewport()) {
+        sh.classList.toggle("sidebar-open")
+    } else {
+        sh.classList.remove("sidebar-open")
+        sh.classList.toggle("sidebar-collapsed")
+    }
+    syncSidebarAria()
 }
 
 window.upnoteToggleConsole = () => {
@@ -1434,6 +1474,11 @@ window.upnoteClearOutputs = async () => {
 
 window.upnoteBeginCreate = (mode, targetDir) => {
     closeAllMenus()
+    if (isMobileViewport()) {
+        const sh = document.getElementById("studioShell")
+        if (sh) { sh.classList.add("sidebar-open") }
+        syncSidebarAria()
+    }
     createMode = mode
     if (typeof targetDir === "string") { selectedDir = targetDir }
     const bar = document.getElementById("explorerCreateBar")
@@ -1491,6 +1536,7 @@ window.upnoteToggleDir = async (relPath) => {
 
 window.upnoteClickFile = async (relPath) => {
     if (relPath.endsWith(".upnb") || relPath.endsWith(".ipynb")) {
+        if (isMobileViewport()) { window.upnoteCloseSidebar() }
         setStatus(`Opening ${relPath}...`, "busy")
         const res = await api("/api/notebook/open", { method: "POST", body: JSON.stringify({ path: relPath }) })
         if (res.ok) {
@@ -1792,6 +1838,11 @@ document.addEventListener("click", () => { closeAllMenus() })
 
 document.addEventListener("keydown", (ev) => {
     if (ev.isComposing || ev.keyCode === 229) { return }
+    if (ev.key === "Escape") {
+        closeAllMenus()
+        if (isMobileViewport()) { window.upnoteCloseSidebar() }
+        return
+    }
     if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "s") {
         ev.preventDefault()
         window.upnoteSaveNotebook()
@@ -1801,8 +1852,17 @@ document.addEventListener("keydown", (ev) => {
     }
 })
 
+window.addEventListener("resize", () => {
+    if (!isMobileViewport()) {
+        const sh = document.getElementById("studioShell")
+        if (sh) { sh.classList.remove("sidebar-open") }
+    }
+    syncSidebarAria()
+})
+
 document.addEventListener("DOMContentLoaded", async () => {
     registerBuiltinExtensions()
+    syncSidebarAria()
     try {
         const params = new URLSearchParams(window.location.search)
         const qTheme = params.get("theme")
