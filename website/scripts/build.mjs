@@ -66,40 +66,40 @@ function injectSeo(templateHtml, route, ssrHtml, meta) {
   });
 
   let html = templateHtml;
-  html = html.replace(/<title>[^<]*<\/title>/, `<title>${escapeAttr(meta.title)}</title>`);
+  html = html.replace(/<title>[^<]*<\/title>/, () => `<title>${escapeAttr(meta.title)}</title>`);
   html = html.replace(
     /<meta name="description" content="[^"]*"\s*\/>/,
-    `<meta name="description" content="${escapeAttr(meta.description)}" />`
+    () => `<meta name="description" content="${escapeAttr(meta.description)}" />`
   );
   html = html.replace(
     /<link rel="canonical" href="[^"]*"\s*\/>/,
-    `<link rel="canonical" href="${escapeAttr(canonical)}" />`
+    () => `<link rel="canonical" href="${escapeAttr(canonical)}" />`
   );
   html = html.replace(
     /<meta property="og:title" content="[^"]*"\s*\/>/,
-    `<meta property="og:title" content="${escapeAttr(meta.title)}" />`
+    () => `<meta property="og:title" content="${escapeAttr(meta.title)}" />`
   );
   html = html.replace(
     /<meta property="og:description" content="[^"]*"\s*\/>/,
-    `<meta property="og:description" content="${escapeAttr(meta.description)}" />`
+    () => `<meta property="og:description" content="${escapeAttr(meta.description)}" />`
   );
   html = html.replace(
     /<meta property="og:url" content="[^"]*"\s*\/>/,
-    `<meta property="og:url" content="${escapeAttr(canonical)}" />`
+    () => `<meta property="og:url" content="${escapeAttr(canonical)}" />`
   );
   html = html.replace(
     /<meta name="twitter:title" content="[^"]*"\s*\/>/,
-    `<meta name="twitter:title" content="${escapeAttr(meta.title)}" />`
+    () => `<meta name="twitter:title" content="${escapeAttr(meta.title)}" />`
   );
   html = html.replace(
     /<meta name="twitter:description" content="[^"]*"\s*\/>/,
-    `<meta name="twitter:description" content="${escapeAttr(meta.description)}" />`
+    () => `<meta name="twitter:description" content="${escapeAttr(meta.description)}" />`
   );
   html = html.replace(
     "<!--SEO_EXTRA-->",
-    `<script type="application/ld+json">${jsonLd}</script>`
+    () => `<script type="application/ld+json">${jsonLd}</script>`
   );
-  html = html.replace("<!--SSR_OUTLET-->", ssrHtml);
+  html = html.replace("<!--SSR_OUTLET-->", () => ssrHtml);
   return html;
 }
 

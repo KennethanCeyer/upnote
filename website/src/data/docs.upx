@@ -1,214 +1,36 @@
-// Structured documentation chapters for upnote DocsLayout and SearchModal.
+// Structured 16-chapter documentation registry for upnote DocsLayout and SearchModal.
+import { DOCS_GETTING_STARTED } from './docs_getting_started.upx'
+import { DOCS_REACTIVE_RUNTIME } from './docs_reactive_runtime.upx'
+import { DOCS_WIDGETS_DATA } from './docs_widgets_data.upx'
+import { DOCS_INTEROP_DEPLOY } from './docs_interop_deploy.upx'
 
 export const DOC_GROUPS = [
     "Getting Started",
-    "Runtime & Visualizers",
-    "Extensibility & Interop"
+    "Reactive Runtime",
+    "Widgets, Data & Visualizers",
+    "Extensibility, Automation & Interop"
 ]
 
-export const DOC_CHAPTERS = [
-    {
-        slug: "quick-start",
-        group: "Getting Started",
-        title: "Quick Start",
-        subtitle: "Install upnote and launch your first reactive notebook",
-        description: "Install the native upnote binary, initialize a .upnb notebook, and launch the browser studio or CLI runner.",
-        sections: [
-            {
-                id: "install",
-                heading: "Install",
-                paragraphs: [
-                    "upnote compiles to a single native LLVM 18 binary with the full browser studio, reactive DAG scheduler, and terminal visualizers embedded inside.",
-                    "Install the latest release with the one-line installer or build directly from source with up."
-                ],
-                codeTitle: "Shell",
-                codeLang: "bash",
-                code: "curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/upnote/main/install.sh | sh\nupnote version"
-            },
-            {
-                id: "first-notebook",
-                heading: "Create and Run a Notebook",
-                paragraphs: [
-                    "Initialize a starter .upnb workspace, execute cells with parallel DAG wave scheduling and profiling, or launch the live Browser Notebook Studio."
-                ],
-                codeTitle: "Quickstart CLI",
-                codeLang: "bash",
-                code: "upnote init analysis.upnb\nupnote run analysis.upnb --render --profile\nupnote serve examples/02_data_analytics.upnb --port 8888"
-            },
-            {
-                id: "auth",
-                heading: "Securing Remote Sessions",
-                paragraphs: [
-                    "Protect shared or remote studio sessions with a salted SHA-256 password (HttpOnly session cookie) or a static bearer token."
-                ],
-                codeTitle: "Authenticated Serve",
-                codeLang: "bash",
-                code: "upnote serve analysis.upnb --port 8888 --password \"team-secret\"\nupnote serve analysis.upnb --port 8888 --token \"ci-api-token\""
-            }
-        ]
-    },
-    {
-        slug: "browser-studio",
-        group: "Getting Started",
-        title: "Browser Notebook Studio",
-        subtitle: "Workspace explorer, cell canvas, and embedded REPL",
-        description: "Navigate the uptrans-compiled browser studio with file explorer, monotonic execution gutter, profiling tab, and embedded console.",
-        sections: [
-            {
-                id: "studio-layout",
-                heading: "Studio Architecture",
-                paragraphs: [
-                    "Launch upnote serve and open http://127.0.0.1:8888 in your browser. The Studio ships compiled directly inside the executable with self-hosted Gilroy typography and UpLight syntax highlighting.",
-                    "Use File, Edit, View, Run, Kernel, and Extensions menus alongside the flat icon-only action bar for saving (Ctrl+S), inserting Code, Markdown, or Control cells, running the active cell (Shift+Enter), or executing all DAG waves."
-                ]
-            },
-            {
-                id: "explorer-and-gutter",
-                heading: "Explorer and Execution Gutter",
-                paragraphs: [
-                    "The left Workspace Explorer supports nested folders, creating new .upnb notebooks inline, switching between .upnb and .ipynb files, and monitoring live Server-Sent Events (SSE) kernel output.",
-                    "Each cell displays a left execution gutter with a Play trigger, monotonic execution index ([1], [2], [*], [!]), elapsed wall time, DAG wave index, and per-cell language selector."
-                ]
-            },
-            {
-                id: "embedded-console",
-                heading: "Embedded Console and REPL",
-                paragraphs: [
-                    "Run quick up snippets or inspect workspace state directly in the bottom console or terminal REPL using :dag, :profile, :cells, :widget var val, :cache, and :ls."
-                ],
-                codeTitle: "Interactive Console",
-                codeLang: "bash",
-                code: "upnote repl examples/01_signal_explorer.upnb\nupnote> :dag\nupnote> :profile\nupnote> :widget freq 4.5"
-            }
-        ]
-    },
-    {
-        slug: "reactive-dag",
-        group: "Runtime & Visualizers",
-        title: "Reactive DAG & Caching",
-        subtitle: "Parallel UpFlow wave execution and parameterized binary cache",
-        description: "Understand how upnote analyzes top-level declarations, schedules parallel execution waves, and executes warm reactive cells in milliseconds.",
-        sections: [
-            {
-                id: "dependency-graph",
-                heading: "Automatic Symbol Graph",
-                paragraphs: [
-                    "upnote parses top-level variable, function, and type receiver declarations across all cells and builds an acyclic dependency graph (DagPlan). Cycles are detected and reported before compilation.",
-                    "Independent cells within the same wave compile and execute concurrently through UpFlow threads, while editing a single cell or adjusting a control invalidates only its transitive downstream dependents."
-                ],
-                codeTitle: "Idiomatic Reactive Cell (up)",
-                codeLang: "up",
-                code: "func [float].mean() -> float {\n    total = 0.0\n    for v in it { total += v }\n    return total / float(len(it))\n}\n\nrevenues = [248.0, 210.5, 189.2, 165.0]\nprint(\"mean=\", formatFloat(revenues.mean(), 1))"
-            },
-            {
-                id: "content-hash-cache",
-                heading: "Content Hash and Binary Cache",
-                paragraphs: [
-                    "Every cell execution records a SHA-256 content hash over its source, widget inputs, and upstream signatures. Unchanged cells return cached outputs in sub-millisecond time.",
-                    "For reactive widget updates, upnote compiles each cell into a parameterized native LLVM binary cached by its code structure hash, passing updated widget bindings at runtime so warm dirty cells re-evaluate natively in milliseconds with zero recompilation.",
-                    "Run upnote profile or open the Studio Profile tab to inspect per-cell compile latency, isolated execution time, CPU time, peak RSS (VmHWM), allocation counts, and parallel wave speedup."
-                ],
-                codeTitle: "CLI Profiling & Cache",
-                codeLang: "bash",
-                code: "upnote profile examples/06_ml_training.upnb\nupnote run examples/06_ml_training.upnb --no-cache --profile\nupnote cache stats\nupnote cache clear"
-            }
-        ]
-    },
-    {
-        slug: "widgets-and-visualizers",
-        group: "Runtime & Visualizers",
-        title: "Widgets & Visualizers",
-        subtitle: "Interactive controls and up.data / up.num / up.plot MIME cards",
-        description: "Bind slider, range, select, checkbox, text, and button widgets to reactive cells and render rich ecosystem MIME outputs.",
-        sections: [
-            {
-                id: "control-widgets",
-                heading: "Reactive Control Widgets",
-                paragraphs: [
-                    "Control cells declare interactive widgets (slider, range, select, checkbox, text, button) that inject typed bindings directly into downstream up cells.",
-                    "Adjusting any control, or updating multiple controls atomically via POST /api/widgets or repeated --set k=v flags, re-runs only affected waves and streams updated charts, tables, and media back over SSE."
-                ]
-            },
-            {
-                id: "mime-protocol",
-                heading: "Ecosystem MIME Visualizers",
-                paragraphs: [
-                    "Code cells emit structured outputs using the UPNOTE_MIME:<mime>:<payload> protocol for built-in ecosystem renderers:",
-                    "up.data (application/vnd.up.table+json) renders sortable monochrome tables with inline magnitude bars and CSV export. up.num (application/vnd.up.tensor+json) renders 2D covariance heatmaps and 1D spectra with min/max/mean/L2 stats. up.plot (application/vnd.up.plot+json, image/svg+xml) renders adaptive vector SVG plots, alongside KPI metric cards (application/vnd.upnote.metric+json), JSON cards, and Markdown."
-                ],
-                codeTitle: "Emit Structured MIME Output",
-                codeLang: "up",
-                code: "import { oscSine, renderWaveformSvg } from up.audio\nclip = oscSine(440.0, 0.5, 48000)\nprint(\"UPNOTE_MIME:image/svg+xml:\" + renderWaveformSvg(clip, 640, 160))"
-            },
-            {
-                id: "terminal-protocols",
-                heading: "Terminal Rendering and upterm Bridge",
-                paragraphs: [
-                    "When running in the terminal with --render, upnote automatically negotiates inline graphics protocols across upterm OSC 7770/7771/7772, Kitty Graphics, iTerm2, Sixel, and high-resolution Unicode Braille fallback."
-                ]
-            }
-        ]
-    },
-    {
-        slug: "extensions-sdk",
-        group: "Extensibility & Interop",
-        title: "Third-Party Extensions",
-        subtitle: "Custom syntax highlighters, MIME widgets, and Studio UI slots",
-        description: "Build, validate, and scaffold third-party upnote extensions under .upnote/extensions/<id>/extension.json.",
-        sections: [
-            {
-                id: "ext-scaffold",
-                heading: "Scaffold and Validate an Extension",
-                paragraphs: [
-                    "Use the built-in CLI scaffolding and validation commands to create, check, and toggle extensions inside .upnote/extensions/."
-                ],
-                codeTitle: "Extension CLI",
-                codeLang: "bash",
-                code: "upnote ext init acme-pack --name \"Acme Analytics Pack\"\nupnote ext validate acme-pack\nupnote ext list"
-            },
-            {
-                id: "ext-api",
-                heading: "Extension Registration API",
-                paragraphs: [
-                    "Extensions register against window.UpNote.extensions.register(...) and can contribute UpLight-aligned syntax highlighters, priority MIME renderers, toolbar buttons, cell actions, sidebar panels, and status bar indicators."
-                ],
-                codeTitle: "extension.js",
-                codeLang: "js",
-                code: "window.UpNote.extensions.register({\n  id: \"acme.metrics-pack\",\n  name: \"Metrics and Outline Pack\",\n  version: \"1.0.0\",\n  activate(ctx) {\n    ctx.registerSyntaxHighlighter({ id: \"sql\", tokenizeLine(line) { /* UpLight tokens */ } })\n    ctx.registerMimeRenderer({ mime: \"application/vnd.upnote.metric+json\", render(data, host) {} })\n    ctx.registerToolbarAction({ id: \"kpi\", icon: \"ri-dashboard-3-line\", title: \"Insert KPI\", run() {} })\n    ctx.registerSidebarPanel({ id: \"outline\", title: \"Outline\", icon: \"ri-list-unordered\", render(nb) {} })\n  }\n})"
-            }
-        ]
-    },
-    {
-        slug: "cli-and-export",
-        group: "Extensibility & Interop",
-        title: "CLI & Jupyter Interop",
-        subtitle: "Export HTML, Markdown, .up scripts, and bidirectional .ipynb",
-        description: "Convert notebooks cleanly between .upnb and Jupyter .ipynb or export self-contained static HTML reports.",
-        sections: [
-            {
-                id: "export-formats",
-                heading: "Export Targets",
-                paragraphs: [
-                    "upnote stores notebooks in a Git-friendly JSON .upnb format and exports cleanly to standalone HTML reports, Markdown documents, runnable .up scripts, and standard Jupyter .ipynb notebooks."
-                ],
-                codeTitle: "Export & Import",
-                codeLang: "bash",
-                code: "upnote export examples/02_data_analytics.upnb --to html -o report.html\nupnote export examples/02_data_analytics.upnb --to md -o report.md\nupnote export examples/02_data_analytics.upnb --to up -o pipeline.up\nupnote export examples/02_data_analytics.upnb --to ipynb -o analytics.ipynb\nupnote import analytics.ipynb -o roundtrip.upnb"
-            },
-            {
-                id: "comparison",
-                heading: "Jupyter and Marimo Comparison",
-                paragraphs: [
-                    "Unlike Jupyter's manual out-of-order execution or Python-bound runtimes, upnote compiles cells to native LLVM 18 binaries with deterministic UpFlow parallel waves, parameterized warm binary caching, and zero Python daemon overhead.",
-                    "Visit the Benchmarks page for verified GCP n2-standard-8 head-to-head wall-time and peak RSS measurements."
-                ]
-            }
-        ]
+export const DOC_CHAPTERS = DOCS_GETTING_STARTED
+    .concat(DOCS_REACTIVE_RUNTIME)
+    .concat(DOCS_WIDGETS_DATA)
+    .concat(DOCS_INTEROP_DEPLOY)
+
+const LEGACY_SLUGS = {
+    "widgets-and-visualizers": "data-and-plot-visualizers",
+    "cli-and-export": "cli-headless-runs"
+}
+
+export func resolveDocSlug(slug) {
+    const raw = String(slug || "quick-start")
+    if LEGACY_SLUGS[raw] {
+        return LEGACY_SLUGS[raw]
     }
-]
+    return raw
+}
 
 export func findDocChapter(slug) {
-    const key = String(slug || "quick-start")
+    const key = resolveDocSlug(slug)
     for (let i = 0; i < DOC_CHAPTERS.length; i = i + 1) {
         if DOC_CHAPTERS[i].slug === key {
             return DOC_CHAPTERS[i]

@@ -1,0 +1,334 @@
+// Chapters 12-16: Extensibility, Automation & Interop (Extensions SDK, CLI Headless Runs, Jupyter .ipynb Interop, Static HTML & App Mode, Comparison)
+
+export const DOCS_INTEROP_DEPLOY = [
+    {
+        slug: "extensions-sdk",
+        group: "Extensibility, Automation & Interop",
+        title: "Extensions SDK & Custom Renderers",
+        subtitle: "Build UpLight syntax highlighters, custom MIME output widgets, and Studio UI contributions",
+        description: "Scaffold, validate, and publish third-party upnote Studio extensions under .upnote/extensions/<id>/extension.json using the public window.UpNote.extensions API.",
+        sections: [
+            {
+                id: "ext-architecture",
+                heading: "Same Public SDK Used by Built-In Visualizers",
+                paragraphs: [
+                    "Rather than forcing teams to fork the Studio frontend or wire fragile JupyterLab webpack plugins, upnote discovers extensions automatically from `.upnote/extensions/<id>/extension.json` and serves their assets safely from `/extensions/<id>/<asset>`.",
+                    "Built-in visualizers for `up.data`, `up.num`, and `up.plot` register through the exact same `window.UpNote.extensions.register(...)` API available to third-party packages."
+                ],
+                demo: {
+                    light: "/assets/studio_extensions_light.png",
+                    dark: "/assets/studio_extensions_dark.png",
+                    alt: "upnote Studio Extensions Manager displaying loaded extensions and UI contributions",
+                    caption: "The Extensions tab lists discovered workspace extensions, manifest metadata, and active syntax/MIME/UI contributions."
+                }
+            },
+            {
+                id: "ext-cli",
+                heading: "Scaffold, Validate, and Manage via CLI",
+                paragraphs: [
+                    "Generate a complete manifest, entry script, and theme-aware stylesheet in one command, validate assets before committing, and toggle extensions on or off."
+                ],
+                codeTitle: "Extension CLI Workflow",
+                codeLang: "bash",
+                code: "upnote ext init acme-metrics --name \"Acme Analytics Pack\"\nupnote ext validate acme-metrics\nupnote ext list\nupnote ext disable acme-metrics\nupnote ext enable acme-metrics",
+                widget: {
+                    type: "cli-output",
+                    title: "Real CLI Output (upnote ext list)",
+                    command: "upnote ext list",
+                    output: "upnote.example-metrics-pack (1.0.0, example) - Metrics & Outline Pack: Reference third-party extension adding SQL syntax highlighting, KPI metric cards, a Notebook Outline sidebar panel, copy-cell action, and quick insert menu/toolbar hooks."
+                }
+            },
+            {
+                id: "ext-sdk-api",
+                heading: "Three Extension Points (Syntax, MIME, UI Slots)",
+                paragraphs: [
+                    "Every extension exports an `activate(ctx)` hook that can combine any of the three contribution types:"
+                ],
+                codeTitle: ".upnote/extensions/acme-metrics/index.js",
+                codeLang: "js",
+                runnable: true,
+                code: "window.UpNote.extensions.register({\n  id: \"acme.metrics-pack\",\n  name: \"Metrics and Outline Pack\",\n  version: \"1.0.0\",\n  activate(ctx) {\n    // 1. Source syntax highlighter mapped to UpLight tokens (kw, type, fn, str, num, cmt)\n    ctx.registerSyntaxHighlighter({\n      id: \"sql\",\n      tokenizeLine(line) { return [{ kind: \"kw\", text: line }] }\n    })\n    // 2. Output MIME widget renderer (supports priority override)\n    ctx.registerMimeRenderer({\n      mime: \"application/vnd.upnote.metric+json\",\n      priority: 10,\n      render(data, host) { host.textContent = data.label + \": \" + data.value }\n    })\n    // 3. UI slot contributions (Menu, Toolbar, Cell Action, Sidebar, Status Bar)\n    ctx.registerToolbarAction({ id: \"kpi\", icon: \"ri-dashboard-3-line\", title: \"Insert KPI\", run() {} })\n    ctx.registerSidebarPanel({ id: \"outline\", title: \"Outline\", icon: \"ri-list-unordered\", render(nb) {} })\n  }\n})"
+            },
+            {
+                id: "ext-pitfalls",
+                heading: "Security and Styling Guidelines",
+                callout: {
+                    tone: "warning",
+                    title: "Pitfall: Injecting unsanitized innerHTML inside custom MIME renderers",
+                    body: "Always construct DOM nodes with `document.createElement` / `textContent` and style them using Studio CSS variables (`var(--bg)`, `var(--fg)`, `var(--border)`, `var(--ul-syn-*)`) with zero `box-shadow`. Avoid inline `onclick` attributes; use `addEventListener` or delegated data attributes instead."
+                }
+            },
+            {
+                id: "related-guides",
+                heading: "Related Guides",
+                widget: {
+                    type: "related",
+                    slugs: ["data-and-plot-visualizers", "browser-studio", "sql-cells", "publishing-and-app-mode"]
+                }
+            }
+        ]
+    },
+    {
+        slug: "cli-headless-runs",
+        group: "Extensibility, Automation & Interop",
+        title: "CLI Headless & Parameterized Runs",
+        subtitle: "Automate parameterized batch runs, CI DAG checks, and scheduled report builds",
+        description: "Execute upnote notebooks headlessly in CI/CD pipelines with --set parameter overrides, --cell targeting, upnote check validation, and deterministic exit codes.",
+        sections: [
+            {
+                id: "headless-automation",
+                heading: "Notebooks as Reliable Production Jobs",
+                paragraphs: [
+                    "In Jupyter ecosystems, running parameterized notebooks in CI requires adding third-party wrappers like `papermill` that rewrite cell source text and boot a Python kernel daemon. Any out-of-order state makes CI flaky.",
+                    "upnote executes notebooks headlessly straight from the native binary with deterministic DAG validation (`upnote check`), atomic parameter overrides (`--set k=v`), and standard exit codes (`0` on success, `1` on cycle or cell failure)."
+                ],
+                codeTitle: "Parameterized Headless Execution",
+                codeLang: "bash",
+                code: "upnote check examples/01_signal_explorer.upnb\nupnote run examples/01_signal_explorer.upnb --set freq=4.5 --set decay=0.15 --save\nupnote run examples/02_data_analytics.upnb --cell c5 --profile --json > metrics.json",
+                widget: {
+                    type: "cli-output",
+                    title: "Real CLI Output (Parameterized --set Run)",
+                    command: "upnote run examples/01_signal_explorer.upnb --set freq=4.5 --set decay=0.15",
+                    output: "ran 4 cells (0 cached, 0 failed) in 247.69ms across 2 waves (1.88x speedup, peak RSS 2.52 MB)"
+                }
+            },
+            {
+                id: "cli-flag-reference",
+                heading: "Essential CLI Flags for Automation",
+                table: {
+                    headers: ["Flag / Command", "Effect", "CI / Batch Use Case"],
+                    rows: [
+                        ["upnote check <file>", "Validates schema, circular dependencies, and global multi-defs", "Fast pull-request lint gate before running heavy compute"],
+                        ["--set key=val", "Overrides widget variable bindings atomically (repeatable)", "Nightly parameterized cohort or region report runs"],
+                        ["--cell <id>", "Runs only the specified cell and its transitive dependents", "Targeted smoke tests on one pipeline branch"],
+                        ["--save", "Writes refreshed cell outputs back into the `.upnb` file", "Commit executed notebook snapshots or feed `upnote export`"],
+                        ["--no-cache", "Bypasses SHA-256 output cache and binary cache", "Clean cold benchmark runs or external API refreshes"],
+                        ["--profile --json", "Emits machine-readable wave latency, CPU, and peak RSS JSON", "Performance regression tracking in GitHub Actions"]
+                    ]
+                }
+            },
+            {
+                id: "ci-recipe",
+                heading: "GitHub Actions Scheduled Report Pipeline",
+                codeTitle: ".github/workflows/nightly-report.yml",
+                codeLang: "yaml",
+                code: "jobs:\n  report:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - run: curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/upnote/main/install.sh | sh\n      - run: upnote check reports/revenue.upnb\n      - run: upnote run reports/revenue.upnb --set region=APAC --no-cache --save\n      - run: upnote export reports/revenue.upnb --to html -o dist/revenue_apac.html"
+            },
+            {
+                id: "cli-pitfalls",
+                heading: "Pitfalls in Automated Pipelines",
+                callout: {
+                    tone: "warning",
+                    title: "Pitfall: Forgetting --save before upnote export",
+                    body: "`upnote export` reads the saved outputs stored inside the `.upnb` file. Always pass `--save` to `upnote run` before invoking `upnote export --to html` or `--to md` in CI so exported reports contain freshly computed charts and tables."
+                }
+            },
+            {
+                id: "related-guides",
+                heading: "Related Guides",
+                widget: {
+                    type: "related",
+                    slugs: ["caching-and-invalidation", "profiling-and-diagnostics", "publishing-and-app-mode", "quick-start"]
+                }
+            }
+        ]
+    },
+    {
+        slug: "jupyter-interop",
+        group: "Extensibility, Automation & Interop",
+        title: "Jupyter .ipynb Import & Export",
+        subtitle: "Bidirectional nbformat v4.5 conversion and safe migration into reactive DAGs",
+        description: "Import existing Jupyter .ipynb notebooks into upnote, edit them in Browser Studio, and export standard nbformat v4.5 .ipynb files for external collaborators.",
+        sections: [
+            {
+                id: "bidirectional-sync",
+                heading: "Zero Lock-In With Standard nbformat v4.5",
+                paragraphs: [
+                    "Teams rarely migrate every notebook overnight. Collaborators may review notebooks on GitHub's `.ipynb` renderer, run legacy Python analysis in JupyterLab, or archive nbformat artifacts in existing data catalogs.",
+                    "upnote provides lossless structural conversion between native `.upnb` and Jupyter `nbformat` v4.5 `.ipynb` JSON via both the CLI (`upnote import` / `upnote export --to ipynb`) and the Browser Studio Explorer (which opens `.ipynb` files directly)."
+                ],
+                codeTitle: "Roundtrip Conversion Commands",
+                codeLang: "bash",
+                code: "upnote export examples/02_data_analytics.upnb --to ipynb -o analytics.ipynb\nupnote import analytics.ipynb -o roundtrip.upnb\nupnote check roundtrip.upnb",
+                widget: {
+                    type: "cli-output",
+                    title: "Real CLI Output (Export & Import Roundtrip)",
+                    command: "upnote export --to ipynb && upnote import",
+                    output: "exported /tmp/analytics.ipynb (ipynb)\nimported /tmp/roundtrip.upnb (6 cells)"
+                }
+            },
+            {
+                id: "mapping-rules",
+                heading: "How Cells and Outputs Map Between Formats",
+                table: {
+                    headers: ["upnote (.upnb)", "Jupyter (.ipynb nbformat 4.5)", "Roundtrip Fidelity"],
+                    rows: [
+                        ["`markdown` cell", "`cell_type: \"markdown\"`", "Exact source preservation including math and Mermaid fences"],
+                        ["`code` / `sql` cell", "`cell_type: \"code\"` + metadata", "Preserves cell ID, language tag, execution count, and source lines"],
+                        ["`control` widget cell", "`code` cell + `metadata.upnote.widget`", "Restores full widget bounds, options, and varName on re-import"],
+                        ["`text/plain`, `image/svg+xml`, `text/html`", "`stream` / `display_data` bundle", "Standard MIME bundles render cleanly on GitHub and JupyterLab"],
+                        ["`up.data` / `up.num` / `up.plot`", "`display_data` custom MIME + text fallback", "Retains full structured JSON payloads across roundtrips"]
+                    ]
+                }
+            },
+            {
+                id: "migrating-jupyter",
+                heading: "Migrating Out-of-Order Jupyter Notebooks",
+                steps: [
+                    { title: "Import the notebook", text: "Run `upnote import legacy.ipynb -o legacy.upnb` to convert cells, Markdown, and outputs cleanly." },
+                    { title: "Audit global conflicts", text: "Run `upnote check legacy.upnb` to catch duplicate variable reassignments (`MultiDefError`) or circular references that Jupyter silently hid." },
+                    { title: "Extract interactive controls", text: "Replace hardcoded top-of-notebook parameters (`REGION = \"APAC\"`) with `control` cells so Studio and App Mode expose live widgets automatically." }
+                ]
+            },
+            {
+                id: "interop-pitfalls",
+                heading: "Migration Caveats",
+                callout: {
+                    tone: "warning",
+                    title: "Pitfall: Reassigning the same variable across multiple imported cells",
+                    body: "Jupyter notebooks often mutate `df = df.dropna()` across five consecutive cells. When migrating to upnote's reactive DAG, give each transformation a distinct immutable name (`raw_df`, `clean_df`, `agg_df`) so the DAG tracks every stage cleanly without `MultiDefError` warnings."
+                }
+            },
+            {
+                id: "related-guides",
+                heading: "Related Guides",
+                widget: {
+                    type: "related",
+                    slugs: ["reactive-dag", "publishing-and-app-mode", "cli-headless-runs", "comparison"]
+                }
+            }
+        ]
+    },
+    {
+        slug: "publishing-and-app-mode",
+        group: "Extensibility, Automation & Interop",
+        title: "Static HTML, App Mode & Publishing",
+        subtitle: "Serve zero-code App Mode dashboards, export standalone HTML/Markdown/.up scripts, and manage snapshots",
+        description: "Publish notebooks as interactive App Mode dashboards (upnote run --app), self-contained Light/Dark HTML reports, runnable topological .up scripts, and Git-friendly diffs.",
+        sections: [
+            {
+                id: "app-mode-overview",
+                heading: "App Mode: Instant Dashboards From Any Notebook",
+                paragraphs: [
+                    "Stakeholders want interactive filters, charts, and narrative insights without wading through SQL queries or `up` helper functions. Running `upnote run --app <file.upnb>` or `upnote serve --app <file.upnb>` serves your notebook at `/app` with every code and SQL source cell hidden automatically, leaving only Markdown prose, interactive widgets, and live outputs."
+                ],
+                demo: {
+                    light: "/assets/studio_app_light.png",
+                    dark: "/assets/studio_app_dark.png",
+                    alt: "upnote App Mode dashboard hiding code cells and showing narrative, controls, and live SQL table",
+                    caption: "App Mode (/app) hides code and SQL cells while keeping KaTeX math, Mermaid diagrams, interactive sliders/tabs, and reactive outputs live."
+                },
+                widget: {
+                    type: "live-runner",
+                    preset: "app-mode"
+                }
+            },
+            {
+                id: "export-targets",
+                heading: "Six Production Export Targets",
+                paragraphs: [
+                    "Export executed notebooks cleanly for static hosting, documentation repos, or production deployment pipelines:"
+                ],
+                codeTitle: "All Export Formats",
+                codeLang: "bash",
+                code: "upnote run examples/02_data_analytics.upnb --save\nupnote export examples/02_data_analytics.upnb --to html -o report.html\nupnote export examples/02_data_analytics.upnb --to app -o dashboard.html\nupnote export examples/02_data_analytics.upnb --to md -o report.md\nupnote export examples/02_data_analytics.upnb --to up -o pipeline.up\nupnote export examples/02_data_analytics.upnb --to pretty -o examples/02_data_analytics.upnb",
+                table: {
+                    headers: ["Target (--to)", "Output Format", "Best Use Case"],
+                    rows: [
+                        ["html", "Single self-contained Light/Dark HTML with embedded Gilroy + UpLight + Profiler", "Email attachments, S3/Pages static reports, offline archiving"],
+                        ["app", "Clean dashboard HTML hiding all code/SQL cells", "Executive briefings and interactive stakeholder previews"],
+                        ["md", "GitHub-Flavored Markdown with code blocks and rendered GFM tables", "Wiki pages, PR summaries, technical documentation"],
+                        ["up", "Topologically sorted standalone runnable `.up` program", "Graduating prototype notebooks straight into compiled production binaries"],
+                        ["ipynb", "Jupyter nbformat v4.5 JSON", "Collaborating with JupyterLab or GitHub `.ipynb` viewers"],
+                        ["pretty", "Line-oriented Git-friendly `.upnb` JSON", "Clean pull-request diffs with zero noisy single-line JSON bloat"]
+                    ]
+                }
+            },
+            {
+                id: "snapshots-and-git",
+                heading: "Auto-Save, Snapshot History, and Git-Friendly Diffs",
+                paragraphs: [
+                    "Browser Studio includes built-in **Snapshot History** (`/api/snapshots`, `/api/snapshots/diff`, `/api/snapshots/restore`) so you can checkpoint experiments, inspect cell-by-cell diffs right in the sidebar, and roll back any mistake without touching Git.",
+                    "On disk, `.upnb` uses line-oriented pretty JSON (`toUpnbJsonPretty`) so modifying one cell line produces a clean 1-line Git diff instead of thousands of scrambled Base64 characters."
+                ]
+            },
+            {
+                id: "publishing-pitfalls",
+                heading: "Publishing Pitfalls and Security",
+                callout: {
+                    tone: "warning",
+                    title: "Pitfall: Serving live App Mode without authentication",
+                    body: "While App Mode hides code cells from the UI, widget updates still trigger server-side reactive cell runs via `/api/widget`. Always configure `--password` or `--token` when exposing `upnote serve --app` to a network, or publish a completely static snapshot with `upnote export --to app -o dashboard.html`."
+                }
+            },
+            {
+                id: "related-guides",
+                heading: "Related Guides",
+                widget: {
+                    type: "related",
+                    slugs: ["browser-studio", "interactive-widgets", "jupyter-interop", "cli-headless-runs"]
+                }
+            }
+        ]
+    },
+    {
+        slug: "comparison",
+        group: "Extensibility, Automation & Interop",
+        title: "Jupyter vs Marimo vs Observable vs upnote",
+        subtitle: "Architectural comparison of execution models, performance, widgets, SQL, and deployment",
+        description: "Compare upnote head-to-head against Jupyter Notebook, Marimo, and Observable across reactive DAGs, native LLVM speed, parallel execution, SQL, terminal rendering, and benchmarks.",
+        sections: [
+            {
+                id: "architecture-matrix",
+                heading: "Architectural Feature Comparison",
+                paragraphs: [
+                    "Each modern notebook platform optimizes for a different primary runtime. Jupyter prioritizes universal Python ecosystem breadth, Marimo brings reactive DAG execution to Python, Observable brings reactive dataflow to browser JavaScript, and **upnote** delivers deterministic reactive DAGs with native LLVM 18 compilation, multi-core `UpFlow` wave parallelism, zero-dependency SQL, and first-class terminal (`upterm`) + browser workflows."
+                ],
+                table: {
+                    headers: ["Capability", "upnote", "Jupyter Notebook", "Marimo", "Observable"],
+                    rows: [
+                        ["Execution Model", "Scope-aware reactive DAG (`UpFlow` parallel waves) + Auto/Lazy mode", "Manual out-of-order stateful cells", "Reactive Python DAG (sequential GIL)", "Reactive browser JS dataflow"],
+                        ["Runtime Engine", "Native LLVM 18 binary (`-O3`), ~2 MB RSS", "Python `ipykernel` + ZeroMQ daemon", "Python runtime + server process", "Browser V8 JavaScript engine"],
+                        ["Parallelism", "True multi-core `UpFlow` wave concurrency", "Single-threaded GIL per kernel", "Single-threaded Python execution", "Async browser event loop / Workers"],
+                        ["Warm Caching", "SHA-256 output cache + parameterized native binary cache", "Manual / none", "In-memory Python objects", "Browser cell state"],
+                        ["Interactive Widgets", "10 built-in controls (`slider`, `tabs`, `dateRange`, `table`, etc.)", "`ipywidgets` extension + manual callbacks", "`mo.ui.*` reactive controls", "Observable Inputs library"],
+                        ["Native SQL Cells", "Built-in zero-dependency SQL engine + `-- @into`", "Requires external magic + DB driver", "Built-in DuckDB/SQL integration", "DuckDB-WASM / external connectors"],
+                        ["Terminal / SSH UX", "Native `upnote render`, `repl`, `upterm` OSC 7770/7771/7772", "Separate text-only `jupyter console`", "Web browser primary", "Browser only"],
+                        ["App Mode & Export", "`--app` dashboard, standalone HTML, Markdown, `.up` script, `.ipynb`", "`nbconvert`, Voilà (extra stack)", "`marimo run` app mode, `.py` file", "Hosted / Framework static build"]
+                    ]
+                }
+            },
+            {
+                id: "verified-benchmarks",
+                heading: "Verified GCP n2-standard-8 Benchmarks",
+                paragraphs: [
+                    "All published latency and peak RSS figures are measured on an isolated ephemeral Google Cloud Compute Engine `n2-standard-8` VM (Intel Ice Lake, 8 vCPU, 31.3 GB RAM) comparing `upnote` (`-O3`), **Jupyter** (`jupyter_client` / `nbclient` / `nbconvert`), and **Marimo** with verified output parity."
+                ],
+                demo: {
+                    light: "/assets/bench_light.svg",
+                    dark: "/assets/bench_dark.svg",
+                    alt: "Verified GCP n2-standard-8 benchmark chart comparing upnote against Jupyter and Marimo",
+                    caption: "Median wall latency and peak RSS across reactive DAG scheduling, warm execution, 4-way parallel compute waves, and export. Visit /benchmarks for full methodology and raw numbers."
+                }
+            },
+            {
+                id: "when-to-choose",
+                heading: "Choosing the Right Tool",
+                bullets: [
+                    "**Choose upnote** when you want native LLVM speed, multi-core parallel DAG waves, sub-10ms warm widget interactivity, single-binary deployment with ~2 MB peak RSS, App Mode dashboards, and first-class terminal/`upterm` workflows.",
+                    "**Choose Jupyter** when your workflow depends heavily on legacy Python-only C extensions or interactive debugging inside existing JupyterHub clusters (and use `upnote import`/`export --to ipynb` whenever teams collaborate across both).",
+                    "**Choose Marimo** when you must stay strictly inside Python while gaining reactive DAG execution.",
+                    "**Choose Observable** when your entire data pipeline runs client-side in browser JavaScript/D3."
+                ]
+            },
+            {
+                id: "related-guides",
+                heading: "Related Guides",
+                widget: {
+                    type: "related",
+                    slugs: ["reactive-dag", "parallel-kernel", "jupyter-interop", "publishing-and-app-mode"]
+                }
+            }
+        ]
+    }
+]

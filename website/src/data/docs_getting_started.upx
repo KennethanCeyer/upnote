@@ -1,0 +1,235 @@
+// Chapters 1-3: Getting Started (Installation & Quick Start, Browser Notebook Studio, Markdown & LaTeX Rich Cells)
+
+export const DOCS_GETTING_STARTED = [
+    {
+        slug: "quick-start",
+        group: "Getting Started",
+        title: "Installation & Quick Start",
+        subtitle: "Install the native binary and run your first reactive notebook in under a minute",
+        description: "Install upnote as a single LLVM 18 binary, scaffold a .upnb notebook, run parallel reactive DAG waves from the CLI, and open the Browser Studio.",
+        sections: [
+            {
+                id: "why-upnote",
+                heading: "Why upnote Exists",
+                callout: {
+                    tone: "info",
+                    title: "Single binary, zero Python daemon",
+                    body: "upnote bundles the reactive DAG scheduler, native LLVM cell runner, terminal visualizers, and Browser Studio inside one executable."
+                },
+                paragraphs: [
+                    "Traditional Jupyter notebooks rely on a long-lived stateful interpreter where cells can be executed out of order, edited without re-running dependents, or deleted while leaving stale variables in memory. Teams routinely lose hours reproducing a chart that only existed because of a forgotten cell run two hours earlier.",
+                    "upnote eliminates hidden state at the root. Every cell is parsed into a scope-aware dependency graph (`DagPlan`), compiled to native `up` code with LLVM 18, and executed in deterministic parallel waves. Changing one upstream cell or slider updates every affected downstream cell automatically."
+                ]
+            },
+            {
+                id: "install-binary",
+                heading: "Install the Native Binary",
+                paragraphs: [
+                    "Download the prebuilt release for Linux, macOS, or Windows using the official installer script, or compile directly from source with `up build`."
+                ],
+                steps: [
+                    { title: "Run the installer", text: "Downloads the release archive for your architecture and places `upnote` on your `PATH`." },
+                    { title: "Verify the toolchain", text: "Confirm both `upnote version` and `up version` respond cleanly in your terminal." },
+                    { title: "Optional source build", text: "Clone `KennethanCeyer/upnote` and build with `UP_PATH=src up build -O3 -o upnote src/main.up`." }
+                ],
+                codeTitle: "Install & Verify",
+                codeLang: "bash",
+                code: "curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/upnote/main/install.sh | sh\nupnote version"
+            },
+            {
+                id: "first-notebook",
+                heading: "Create and Execute Your First Notebook",
+                paragraphs: [
+                    "Use `upnote init` to create a Git-friendly JSON `.upnb` notebook, validate its DAG with `upnote check`, and execute it with profiling enabled."
+                ],
+                codeTitle: "Quickstart Workflow",
+                codeLang: "bash",
+                code: "upnote init analysis.upnb\nupnote check examples/02_data_analytics.upnb\nupnote run examples/02_data_analytics.upnb --profile --no-color\nupnote serve examples/02_data_analytics.upnb --port 8888",
+                widget: {
+                    type: "cli-output",
+                    title: "Real CLI Output (upnote check + upnote run --profile)",
+                    command: "upnote run examples/02_data_analytics.upnb --profile",
+                    output: "ok: examples/02_data_analytics.upnb (6 cells, 2 reactive waves)\nran 5 cells (0 cached, 0 failed) in 452.99ms across 2 waves (1.55x speedup, peak RSS 2.13 MB)\nProfile Timeline: 02 Regional Revenue Analytics\n  wall=452.99ms  compile=678.72ms  exec=696us  cpu=696us  speedup=1.55x\n  peak_rss=2.13 MB  allocs=40  waves=2  executed=5  cached=0  hotspot=c5 (278.35ms)"
+                }
+            },
+            {
+                id: "securing-sessions",
+                heading: "Securing Shared and Remote Sessions",
+                paragraphs: [
+                    "When binding `upnote serve` on a shared workstation or remote VM, enable salted SHA-256 password protection (issued via an `HttpOnly` session cookie with CSRF protection) or a static bearer token for automation clients."
+                ],
+                codeTitle: "Authenticated Server",
+                codeLang: "bash",
+                code: "upnote serve analysis.upnb --port 8888 --password \"team-secret\"\nupnote serve analysis.upnb --port 8888 --token \"ci-api-token\"",
+                callout: {
+                    tone: "warning",
+                    title: "Pitfall: Exposing unauthenticated ports",
+                    body: "Because notebook cells compile and execute native code on the host, always pass `--password` or `--token` (or set `UPNOTE_PASSWORD` / `UPNOTE_TOKEN`) before forwarding port 8888 beyond `127.0.0.1`."
+                }
+            },
+            {
+                id: "related-guides",
+                heading: "Related Guides",
+                widget: {
+                    type: "related",
+                    slugs: ["browser-studio", "reactive-dag", "cli-headless-runs", "comparison"]
+                }
+            }
+        ]
+    },
+    {
+        slug: "browser-studio",
+        group: "Getting Started",
+        title: "Browser Notebook Studio",
+        subtitle: "Workspace explorer, focused cell canvas, variable inspector, and keyboard workflow",
+        description: "Master the built-in Browser Studio served by upnote serve, including Explorer CRUD, execution gutters, keyboard shortcuts, Variable Inspector, and Snapshot History.",
+        sections: [
+            {
+                id: "studio-overview",
+                heading: "Zero-Setup Browser Workspace",
+                paragraphs: [
+                    "Running `upnote serve <file.upnb>` launches a self-contained web workspace compiled with `uptrans` and embedded straight inside the `upnote` executable. No Node.js server, webpack dev server, or CDN requests are required at runtime.",
+                    "In both Light and Dark themes, elevated cell cards sit on a contrasting monochrome canvas with self-hosted Gilroy typography and UpLight syntax highlighting so your eyes stay locked on the active cell."
+                ],
+                demo: {
+                    light: "/assets/studio_analytics_light.png",
+                    dark: "/assets/studio_analytics_dark.png",
+                    alt: "upnote Browser Studio running Regional Revenue Analytics in Light and Dark themes",
+                    caption: "Live Browser Studio running examples/02_data_analytics.upnb with Workspace Explorer, execution gutter, up.data table, and monochrome up.plot chart."
+                }
+            },
+            {
+                id: "chrome-and-explorer",
+                heading: "Top Bar, Explorer, and Execution Gutter",
+                bullets: [
+                    "**Inline Title and Menu Bar**: Click the notebook title to rename it directly (`POST /api/notebook/meta`) or open **File**, **Edit**, **View**, **Run**, **Kernel**, and **Extensions** menus.",
+                    "**Icon-Only Action Bar**: Borderless flat icons for Save (`Ctrl+S`), Insert Code / Markdown / Control / SQL cell, Run Cell, Run All, Interrupt Kernel, Auto/Lazy mode toggle, and Clear Outputs.",
+                    "**Workspace Explorer**: Create nested folders and `.upnb` files inline, switch between `.upnb` and `.ipynb` notebooks with one click, and watch live SSE kernel events.",
+                    "**Execution Gutter**: Every executable cell displays a clickable Play button, monotonic session index (`[1]`, `[2]`, `[*]`, `[!]`), elapsed wall time (`42 ms`), DAG wave tag (`w0`, `w1`), and per-cell language selector.",
+                    "**Variable Inspector and Snapshot History**: Inspect every live symbol's type, preview, and defining cell in the sidebar, or capture snapshots and compare cell-by-cell diffs before restoring an earlier state."
+                ]
+            },
+            {
+                id: "keyboard-workflow",
+                heading: "Jupyter-Grade Keyboard Shortcuts",
+                paragraphs: [
+                    "The Studio separates **CMD** (navigation) and **EDIT** (typing) modes, displayed in the bottom status bar. Destructive actions like `DD` immediately present a non-blocking Undo toast so deleted cells can be restored in one click or by pressing `Z`."
+                ],
+                table: {
+                    headers: ["Shortcut", "Mode", "Action"],
+                    rows: [
+                        ["Shift+Enter", "CMD / EDIT", "Save and run active cell plus downstream reactive dependents, then move to next cell"],
+                        ["Ctrl+Enter / Cmd+Enter", "CMD / EDIT", "Run active cell in place without advancing focus"],
+                        ["Enter / Esc", "CMD / EDIT", "Enter editor for selected cell / return to Command mode and close modals"],
+                        ["A / B", "CMD", "Insert a new code cell above (A) or below (B) the focused cell"],
+                        ["J / K", "CMD", "Move cell selection down or up"],
+                        ["DD then Z", "CMD", "Delete selected cell with non-blocking Undo toast; press Z to restore"],
+                        ["Ctrl+S / Cmd+S", "Any", "Save notebook immediately to disk in Git-friendly .upnb JSON"],
+                        ["?", "CMD", "Open the full keyboard shortcuts reference modal"]
+                    ]
+                }
+            },
+            {
+                id: "try-studio-inline",
+                heading: "Try the Reactive Workspace Inline",
+                paragraphs: [
+                    "Switch between the six bundled gallery notebooks below, drag the parameter sliders, or type `:dag`, `:ls`, `:cells`, or `:add print(42)` into the embedded REPL console."
+                ],
+                widget: {
+                    type: "live-runner",
+                    preset: "studio",
+                    defaultFile: "data"
+                }
+            },
+            {
+                id: "studio-pitfalls",
+                heading: "Practical Tips and Pitfalls",
+                callout: {
+                    tone: "warning",
+                    title: "Pitfall: Editing HTML outputs from untrusted notebooks",
+                    body: "Browser Studio runs all `text/html`, `image/svg+xml`, and third-party extension outputs through a strict DOMParser allowlist sanitizer, stripping `<script>`, `<iframe>`, `on*` handlers, and `javascript:` URLs automatically. However, running `up` code cells executes compiled native code on your machine, so always inspect untrusted `.upnb` files before running them."
+                },
+                bullets: [
+                    "**Mobile and tablet review**: Below 768px, the Explorer collapses into a slide-over drawer and cell action buttons stay permanently visible without requiring hover.",
+                    "**Use Lazy mode on heavy datasets**: Toggle the toolbar mode button from `Auto` to `Lazy` while editing multiple upstream cells so downstream ML or simulation cells wait until you trigger Run All."
+                ]
+            },
+            {
+                id: "related-guides",
+                heading: "Related Guides",
+                widget: {
+                    type: "related",
+                    slugs: ["quick-start", "markdown-and-math", "interactive-widgets", "publishing-and-app-mode"]
+                }
+            }
+        ]
+    },
+    {
+        slug: "markdown-and-math",
+        group: "Getting Started",
+        title: "Markdown, LaTeX & Mermaid Cells",
+        subtitle: "Combine narrative prose, KaTeX math formulas, and offline Mermaid SVG diagrams",
+        description: "Author publication-grade technical notebooks with Markdown cells, inline and display LaTeX math, offline Mermaid flowcharts, and inline up.plot charts.",
+        sections: [
+            {
+                id: "rich-narrative",
+                heading: "Executable Narrative Without External CDNs",
+                paragraphs: [
+                    "Technical notebooks communicate not only numbers but the mathematical derivation and system architecture behind them. Many browser notebooks pull KaTeX or Mermaid scripts from public CDNs, breaking completely inside air-gapped networks or standalone HTML exports.",
+                    "upnote renders Markdown headings, lists, inline code, LaTeX math (`$...$` and `$$...$$`), and Mermaid flowcharts directly to clean semantic DOM and monochrome SVG in both Browser Studio and static HTML / App Mode exports with zero external network calls."
+                ],
+                demo: {
+                    light: "/assets/studio_rich_light.png",
+                    dark: "/assets/studio_rich_dark.png",
+                    alt: "upnote Studio rendering KaTeX math, Mermaid SVG diagram, interactive controls, and SQL table",
+                    caption: "Live Browser Studio rendering inline and display math, an offline Mermaid SVG pipeline diagram, interactive widgets, and a reactive SQL cell in one notebook."
+                }
+            },
+            {
+                id: "markdown-syntax",
+                heading: "Step-by-Step Markdown Cell Authoring",
+                paragraphs: [
+                    "Insert a Markdown cell from the toolbar or by choosing `markdown` as the cell kind. Click a rendered Markdown cell to edit its raw source and press `Shift+Enter` or `Esc` to render it immediately."
+                ],
+                codeTitle: "Markdown + LaTeX + Mermaid Cell",
+                codeLang: "markdown",
+                code: "# Telemetry SLA Explorer\n\nModel tail latency with $p_{95} = \\mu + 1.645 \\sigma$ across active cluster nodes.\n\n$$\n\\text{Throughput} = \\sum_{i=1}^{k} \\frac{N_i}{\\Delta t_i} \\approx 42.8\\text{k req/s}\n$$\n\n```mermaid\ngraph LR\n  Controls --> SQL\n  SQL --> Aggregator\n  Aggregator --> Dashboard\n```"
+            },
+            {
+                id: "supported-constructs",
+                heading: "Supported Math and Diagram Constructs",
+                table: {
+                    headers: ["Construct", "Syntax", "Rendering Behavior"],
+                    rows: [
+                        ["Inline math", "`$...$`", "Rendered inside `.un-math-inline` with Greek symbols, operators, subscripts, and superscripts"],
+                        ["Display math", "`$$ ... $$`", "Centered block `.un-math-block` formula across Studio, HTML export, and App Mode"],
+                        ["Mermaid flowcharts", "Fenced ```` ```mermaid ```` block", "Parsed into monochrome inline `.un-mermaid-svg` nodes and directed edges"],
+                        ["Code fences", "Fenced ```` ```up ```` / ```` ```sql ````", "Highlighted using UpLight semantic tokens aligned with Light and Dark themes"],
+                        ["Tables & Lists", "GFM headings, bullets, inline ticks", "Preserved verbatim in Markdown exports and safely escaped against HTML injection"]
+                    ]
+                }
+            },
+            {
+                id: "narrative-tips",
+                heading: "Authoring Tips and Pitfalls",
+                callout: {
+                    tone: "tip",
+                    title: "Tip: Pair Markdown cells with App Mode",
+                    body: "When publishing with `upnote run --app` or `upnote export --to app`, Markdown cells remain visible while code and SQL source cells are hidden, turning your notebook narrative directly into an executive report header."
+                },
+                bullets: [
+                    "**Escape literal currency signs**: If a paragraph contains two dollar signs on the same line (such as `$10` and `$20`), wrap currency figures in inline code ticks or write `USD 10` so the inline math scanner does not treat the span between them as a formula.",
+                    "**Keep Mermaid nodes concise**: Short node labels (`Controls --> SQL --> Charts`) fit cleanly inside both 1280px desktop and 375px mobile viewports without horizontal scrolling."
+                ]
+            },
+            {
+                id: "related-guides",
+                heading: "Related Guides",
+                widget: {
+                    type: "related",
+                    slugs: ["browser-studio", "data-and-plot-visualizers", "publishing-and-app-mode", "sql-cells"]
+                }
+            }
+        ]
+    }
+]

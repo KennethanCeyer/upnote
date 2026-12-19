@@ -41,22 +41,36 @@ for (const fp of upxSources) {
   );
 }
 
+const docSlugs = [
+  "quick-start",
+  "browser-studio",
+  "markdown-and-math",
+  "reactive-dag",
+  "caching-and-invalidation",
+  "parallel-kernel",
+  "profiling-and-diagnostics",
+  "interactive-widgets",
+  "data-and-plot-visualizers",
+  "sql-cells",
+  "upterm-terminal-cells",
+  "extensions-sdk",
+  "cli-headless-runs",
+  "jupyter-interop",
+  "publishing-and-app-mode",
+  "comparison",
+];
+
 const requiredRoutes = [
   { route: "/", expectedNav: null },
-  { route: "/docs", expectedNav: "Docs" },
-  { route: "/docs/quick-start", expectedNav: "Docs" },
-  { route: "/docs/browser-studio", expectedNav: "Docs" },
-  { route: "/docs/reactive-dag", expectedNav: "Docs" },
-  { route: "/docs/widgets-and-visualizers", expectedNav: "Docs" },
-  { route: "/docs/extensions-sdk", expectedNav: "Docs" },
-  { route: "/docs/cli-and-export", expectedNav: "Docs" },
+  { route: "/docs", expectedNav: "Docs", isDocChapter: true },
+  ...docSlugs.map((slug) => ({ route: `/docs/${slug}`, expectedNav: "Docs", isDocChapter: true })),
   { route: "/extensions", expectedNav: "Extensions" },
   { route: "/benchmarks", expectedNav: "Benchmarks" },
   { route: "/playground", expectedNav: "Playground" },
   { route: "/reference", expectedNav: "Reference" },
 ];
 
-for (const { route, expectedNav } of requiredRoutes) {
+for (const { route, expectedNav, isDocChapter } of requiredRoutes) {
   const htmlPath =
     route === "/"
       ? path.join(distDir, "index.html")
@@ -86,6 +100,14 @@ for (const { route, expectedNav } of requiredRoutes) {
       activeText === expectedNav,
       `${route}: expected active nav "${expectedNav}", got "${activeText}"`
     );
+  }
+
+  // Docs chapters must include Sidebar search, Right ToC, Prev/Next pager, and Related Guides
+  if (isDocChapter) {
+    check(html.includes('class="docs-search-input"'), `${route}: missing sidebar search input`);
+    check(html.includes('class="docs-toc"'), `${route}: missing right-hand Table of Contents`);
+    check(html.includes('class="docs-pager"'), `${route}: missing Prev/Next chapter pager`);
+    check(html.includes('class="doc-related-grid"'), `${route}: missing Related Guides cards`);
   }
 
   // Footer must render brand, links, compact ecosystem directory, and current highlight on upnote

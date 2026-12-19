@@ -1,0 +1,287 @@
+// Chapters 8-11: Widgets, Data & Visualizers (Interactive UI Widgets, Data/Tensor/Plot Visualizers, Native SQL Cells, Embedded UpTerm & Terminal Rendering)
+
+export const DOCS_WIDGETS_DATA = [
+    {
+        slug: "interactive-widgets",
+        group: "Widgets, Data & Visualizers",
+        title: "Interactive UI Widgets",
+        subtitle: "Bidirectional sliders, inputs, date ranges, tabs, selectable tables, and reactive triggers",
+        description: "Bind interactive UI controls directly to reactive up and SQL variables so adjusting any control automatically re-runs only its downstream DAG dependents.",
+        sections: [
+            {
+                id: "bidirectional-binding",
+                heading: "Controls as First-Class DAG Nodes",
+                paragraphs: [
+                    "In Jupyter, `ipywidgets` relies on imperative `.observe(...)` callbacks that mutate global dictionaries and manually clear output widgets. One missed callback or stale output container breaks the UI.",
+                    "In upnote, every control cell is a wave-0 DAG node that declares a typed variable binding (`freq`, `tier`, `period`, `picked`). Moving a slider, switching a tab, or clicking a row in a selectable table emits a reactive update that executes only the downstream cells referencing that variable and streams fresh outputs over Server-Sent Events (SSE)."
+                ],
+                widget: {
+                    type: "live-runner",
+                    preset: "widgets"
+                }
+            },
+            {
+                id: "widget-catalog",
+                heading: "Complete Built-In Widget Catalog",
+                paragraphs: [
+                    "Create controls visually from the Studio **Insert Control** button, declare them in `.upnb` JSON, or construct them programmatically via the `widgets` module builders."
+                ],
+                table: {
+                    headers: ["Kind", "Builder", "Injected Bindings & Behavior"],
+                    rows: [
+                        ["slider", "`sliderWidget(var, label, min, max, step, init)`", "Continuous numeric range slider injecting `float` value"],
+                        ["number", "`numberWidget(var, label, min, max, step, init)`", "Exact numeric input box with min/max/step bounds"],
+                        ["text", "`textWidget(var, label, init)`", "Free-form string input for filters, queries, or file paths"],
+                        ["dropdown", "`selectWidget(var, label, options, init)`", "Single-choice dropdown menu bound to selected option string"],
+                        ["checkbox", "`toggleWidget(var, label, init)`", "Boolean toggle injecting `true` or `false`"],
+                        ["range", "`rangeWidget(var, label, min, max, step, lo, hi)`", "Dual numeric range injecting `var`, `var_min`, and `var_max`"],
+                        ["dateRange", "`dateRangeWidget(var, label, start, end)`", "ISO date picker injecting `var`, `var_start`, and `var_end`"],
+                        ["tabs", "`tabsWidget(var, label, tabs, init)`", "Horizontal tab strip switching active dashboard views"],
+                        ["table", "`tableWidget(var, label, rowJsonItems, initIdx)`", "Searchable, sortable, paginated table injecting `var`, `var_index`, and `var_row`"],
+                        ["button", "`buttonWidget(var, label)`", "Action trigger incrementing a click counter on each press"]
+                    ]
+                }
+            },
+            {
+                id: "widget-code-example",
+                heading: "Programmatic Control & Atomic Multi-Widget Updates",
+                paragraphs: [
+                    "When driving notebooks from scripts or external dashboards, update multiple widgets atomically via repeated `--set` flags or `POST /api/widgets` so downstream cells run once instead of once per parameter."
+                ],
+                codeTitle: "Constructing Controls & Running Atomically (up / bash)",
+                codeLang: "up",
+                runnable: true,
+                code: "import { sliderWidget, tabsWidget, dateRangeWidget } from widgets\n\nwFreq = sliderWidget(\"freq\", \"Frequency (Hz)\", 1.0, 10.0, 0.5, 3.0)\nwTier = tabsWidget(\"tier\", \"Environment\", [\"Production\", \"Staging\", \"Canary\"], \"Production\")\nwDates = dateRangeWidget(\"period\", \"Window\", \"2026-01-01\", \"2026-06-30\")\nprint(\"bound:\", wFreq.varName, wTier.varName, wDates.varName)"
+            },
+            {
+                id: "widget-pitfalls",
+                heading: "Tips and Pitfalls",
+                callout: {
+                    tone: "warning",
+                    title: "Pitfall: Expensive work directly inside high-frequency sliders",
+                    body: "While Browser Studio debounces slider drags and uses the parameterized native binary cache for millisecond reruns, linking a 5-second ML training loop directly to a continuous slider will queue heavy work. Prefer a `ui.number` input, `ui.button` trigger, or Lazy mode for multi-second computations."
+                },
+                bullets: [
+                    "**Dashboard pairing**: Combine `tabs`, `dateRange`, and `table` controls with `upnote run --app` to ship zero-code executive dashboards.",
+                    "**Custom templates**: Register domain-specific HTML controls via `WidgetRegistry.defineWidget(...)` with automatic `{{varName}}`, `{{label}}`, and `{{value}}` escaping."
+                ]
+            },
+            {
+                id: "related-guides",
+                heading: "Related Guides",
+                widget: {
+                    type: "related",
+                    slugs: ["reactive-dag", "data-and-plot-visualizers", "sql-cells", "publishing-and-app-mode"]
+                }
+            }
+        ]
+    },
+    {
+        slug: "data-and-plot-visualizers",
+        group: "Widgets, Data & Visualizers",
+        title: "Data, Tensor & Plot Visualizers",
+        subtitle: "Rich monochrome cards for up.data tables, up.num heatmaps, up.plot SVGs, up.image, and up.audio",
+        description: "Emit structured UPNOTE_MIME outputs from code cells to render interactive tables, matrix heatmaps, vector SVG charts, image histograms, and audio waveforms.",
+        sections: [
+            {
+                id: "mime-protocol-overview",
+                heading: "The UPNOTE_MIME Rendering Protocol",
+                paragraphs: [
+                    "Any `up` code cell can print plain text alongside structured rich outputs by emitting lines prefixed with `UPNOTE_MIME:<mime>:<payload>`. The kernel parses these records directly into typed `CellOutput` objects that render identically across Browser Studio, standalone HTML exports, App Mode, and `upterm` terminals."
+                ],
+                table: {
+                    headers: ["MIME Type", "Ecosystem Package", "Interactive Studio Capabilities"],
+                    rows: [
+                        ["application/vnd.up.table+json", "up.data", "Live search filter, column sorting, dtype badges, inline magnitude bars, CSV download"],
+                        ["application/vnd.up.tensor+json", "up.num", "2D monochrome matrix heatmap grid, 1D singular-value spectrum, min/max/mean/L2 stats"],
+                        ["application/vnd.up.plot+json", "up.plot", "Theme-adaptive vector SVG line/bar/scatter charts with one-click SVG download"],
+                        ["image/svg+xml", "up.plot / up.audio", "Sanitized inline vector graphics, waveforms, and custom diagrams"],
+                        ["application/vnd.up.image+json", "up.image", "Image previews, dimensions, color-channel histograms, and filter diagnostics"],
+                        ["application/vnd.upnote.metric+json", "KPI / Extensions", "Compact metric KPI cards with delta indicators and mini sparklines"]
+                    ]
+                }
+            },
+            {
+                id: "live-data-plot-demo",
+                heading: "Live Synchronized up.data Table and up.plot Chart",
+                paragraphs: [
+                    "Adjust `min_revenue` or `fx_scale` below to see how an upstream parameter updates both a sortable `up.data` table (with inline numeric magnitude bars) and a monochrome `up.plot` bar chart together."
+                ],
+                widget: {
+                    type: "live-runner",
+                    preset: "data"
+                }
+            },
+            {
+                id: "tensor-lab-visual",
+                heading: "Tensor Heatmaps and Spectra (up.num)",
+                paragraphs: [
+                    "For linear algebra, covariance matrices, and model weights, emit `application/vnd.up.tensor+json`. Studio automatically renders 2D arrays as a monochrome density heatmap and 1D vectors as a spectrum chart with computed `min`, `max`, `mean`, and `L2` norms."
+                ],
+                demo: {
+                    light: "/assets/studio_tensor_light.png",
+                    dark: "/assets/studio_tensor_dark.png",
+                    alt: "upnote Browser Studio rendering 4x4 covariance matrix heatmap and 1D singular value spectrum",
+                    caption: "examples/03_tensor_lab.upnb rendering an interactive 4x4 covariance matrix heatmap and singular value spectrum in Browser Studio."
+                },
+                codeTitle: "Emit up.num Matrix Heatmap & up.audio Waveform (up)",
+                codeLang: "up",
+                runnable: true,
+                code: "import { oscSine, renderWaveformSvg } from up.audio\n\nclip = oscSine(440.0, 0.5, 48000)\nprint(\"UPNOTE_MIME:image/svg+xml:\" + renderWaveformSvg(clip, 640, 160))"
+            },
+            {
+                id: "visualizer-pitfalls",
+                heading: "Design Tips and Pitfalls",
+                callout: {
+                    tone: "tip",
+                    title: "Tip: Use currentColor for theme-adaptive SVGs",
+                    body: "When building custom SVG plots, draw strokes and labels with `currentColor` or CSS variables (`var(--fg)`, `var(--muted)`, `var(--border)`) instead of hardcoded hex codes so your charts switch effortlessly between Light and Dark themes."
+                },
+                bullets: [
+                    "**Keep JSON payloads single-line**: `UPNOTE_MIME:<mime>:<payload>` parses one record per stdout line. Serialize JSON with compact formatting (`json.stringify`) rather than multi-line pretty printing.",
+                    "**Paginate huge tables**: For tables over 10,000 rows, aggregate or `LIMIT` rows inside an upstream SQL or `up.data` cell so Browser Studio stays instant on mobile devices."
+                ]
+            },
+            {
+                id: "related-guides",
+                heading: "Related Guides",
+                widget: {
+                    type: "related",
+                    slugs: ["interactive-widgets", "sql-cells", "extensions-sdk", "upterm-terminal-cells"]
+                }
+            }
+        ]
+    },
+    {
+        slug: "sql-cells",
+        group: "Widgets, Data & Visualizers",
+        title: "Native SQL Cells",
+        subtitle: "Zero-dependency SQL engine with reactive parameter bindings and up.data table outputs",
+        description: "Query structured data inside dedicated SQL cells with reactive $var bindings, JOINs, GROUP BY aggregations, and automatic up.data table export via -- @into.",
+        sections: [
+            {
+                id: "sql-overview",
+                heading: "Reactive SQL Without External Drivers",
+                paragraphs: [
+                    "Data analysts frequently jump between SQL queries and code cells just to filter a table by a dashboard slider. In Jupyter, wiring SQL requires installing database drivers, managing connection pools, and writing brittle string formatting that breaks dependency tracking.",
+                    "upnote ships a zero-dependency native SQL engine (`src/sql_engine.up`) integrated straight into the reactive DAG. When a SQL cell references `$min_ms`, `:region`, or `{{tier}}`, `ScopeWalker` registers those variables as DAG dependencies so moving a widget automatically re-runs the SQL query and outputs an interactive `up.data` table."
+                ],
+                widget: {
+                    type: "live-runner",
+                    preset: "sql"
+                }
+            },
+            {
+                id: "sql-syntax-walkthrough",
+                heading: "Step-by-Step SQL Cell Features",
+                paragraphs: [
+                    "Prefix a SQL cell with `-- @into <varName>` to bind the query result into the notebook DAG for downstream `up` code or chart cells."
+                ],
+                codeTitle: "Reactive SQL Cell With -- @into Binding",
+                codeLang: "sql",
+                runnable: true,
+                code: "-- @into sla_rows\nCREATE TABLE services (service TEXT, region TEXT, p95_ms REAL, rps REAL);\nINSERT INTO services VALUES ('gateway', 'us-west', 8.4, 14200);\nINSERT INTO services VALUES ('scheduler', 'us-east', 14.2, 9800);\nINSERT INTO services VALUES ('compiler', 'eu-west', 26.8, 6400);\nINSERT INTO services VALUES ('storage', 'ap-ne', 19.5, 11300);\nSELECT service, region, p95_ms, rps\nFROM services\nWHERE p95_ms >= $min_ms\nORDER BY p95_ms DESC\nLIMIT 20;"
+            },
+            {
+                id: "sql-capabilities",
+                heading: "Supported SQL Clauses and Aggregations",
+                table: {
+                    headers: ["Feature", "Supported Syntax", "Notes"],
+                    rows: [
+                        ["DDL / DML", "`CREATE TABLE`, `INSERT INTO`", "Define in-memory tables or ingest upstream `up.data` tables"],
+                        ["Parameters", "`$var`, `:var`, `{{var}}`", "Automatically tracked in `DagPlan`; safely interpolated from control or code cells"],
+                        ["Filtering", "`WHERE`, `AND`, `OR`, `LIKE`, comparisons", "Numeric and string predicates with operator precedence"],
+                        ["Joins", "`INNER JOIN ... ON`, `LEFT JOIN ... ON`", "Combine multiple tables cleanly inside a single cell"],
+                        ["Aggregations", "`GROUP BY`, `COUNT`, `SUM`, `AVG`, `MIN`, `MAX`", "Compute regional rollups and cohort summaries natively"],
+                        ["Shaping", "`ORDER BY ... ASC|DESC`, `LIMIT`, `OFFSET`", "Sort and paginate results before rendering as `application/vnd.up.table+json`"]
+                    ]
+                }
+            },
+            {
+                id: "sql-pitfalls",
+                heading: "Tips and Pitfalls",
+                callout: {
+                    tone: "warning",
+                    title: "Pitfall: Forgetting -- @into when referencing SQL results downstream",
+                    body: "Without a `-- @into result_name` directive at the top of the SQL cell, the query renders its interactive table output in place but does not publish a named variable into the DAG for downstream `up` code cells."
+                }
+            },
+            {
+                id: "related-guides",
+                heading: "Related Guides",
+                widget: {
+                    type: "related",
+                    slugs: ["data-and-plot-visualizers", "interactive-widgets", "reactive-dag", "markdown-and-math"]
+                }
+            }
+        ]
+    },
+    {
+        slug: "upterm-terminal-cells",
+        group: "Widgets, Data & Visualizers",
+        title: "Embedded UpTerm & Terminal Rendering",
+        subtitle: "Interactive terminal REPL, inline graphics protocol negotiation, and OSC 7770/7771/7772",
+        description: "Run notebooks directly inside upterm, Kitty, iTerm2, Sixel, or plain SSH terminals with inline plots, interactive OSC widgets, and cell-by-cell REPL commands.",
+        sections: [
+            {
+                id: "terminal-first-workflow",
+                heading: "Rich Notebooks Without Leaving Your Terminal",
+                paragraphs: [
+                    "Sometimes you are SSHed into a remote GPU box or reviewing a pipeline inside `upterm` where opening a browser is inconvenient. upnote renders syntax-highlighted cells, tables, charts, waveforms, and profiling timelines directly in your terminal.",
+                    "When running with `--render` or `upnote render`, upnote detects terminal capabilities automatically across **upterm OSC 7770/7771/7772**, **Kitty Graphics**, **iTerm2 Inline Images**, **Sixel**, and high-resolution **Unicode Braille** fallback."
+                ],
+                demo: {
+                    light: "/assets/demo_light.svg",
+                    dark: "/assets/demo_dark.svg",
+                    alt: "upnote CLI execution and terminal visualizer recording in UpLight theme",
+                    caption: "Real terminal session recorded with termrec using UpLight Light and Dark themes."
+                }
+            },
+            {
+                id: "upterm-osc-bridge",
+                heading: "Bidirectional upterm OSC 7770/7771/7772 Protocol",
+                table: {
+                    headers: ["Protocol Sequence", "Direction", "Purpose"],
+                    rows: [
+                        ["OSC 7770", "upnote -> upterm", "Inline rich cell output frames (plots, tables, tensors, audio waveforms)"],
+                        ["OSC 7771", "upnote -> upterm", "Declare interactive control widgets (`slider`, `tabs`, `checkbox`, `select`) inline in the terminal"],
+                        ["OSC 7772", "upterm -> upnote", "Stream user widget interaction events back to `parseUptermEventLine` for live reactive re-execution"]
+                    ]
+                }
+            },
+            {
+                id: "repl-and-render",
+                heading: "Cell-by-Cell Console REPL and Render CLI",
+                paragraphs: [
+                    "Launch `upnote repl <file.upnb>` for interactive inspection, or pass `--cmd` for one-shot scripting. The same colon commands work inside the Browser Studio embedded console."
+                ],
+                codeTitle: "Terminal Render & REPL Commands",
+                codeLang: "bash",
+                code: "upnote render examples/01_signal_explorer.upnb --protocol auto --profile\nupnote render examples/01_signal_explorer.upnb --protocol unicode --no-color\nupnote repl examples/01_signal_explorer.upnb --cmd \":dag\"\nupnote repl examples/01_signal_explorer.upnb --cmd \":widget freq 4.5\"",
+                widget: {
+                    type: "cli-output",
+                    title: "Real CLI Output (upnote repl --cmd :dag & upnote render)",
+                    command: "upnote repl examples/01_signal_explorer.upnb --cmd :dag",
+                    output: "waves=2 hasCycle=false cells=6\n\n01 Harmonic Signal Explorer (6 cells, protocol=unicode)\n------------------------------------------------------------\n[c1:markdown] w0 status=idle (0us, rss 0 B)\n# Harmonic Signal Explorer\n[c2:control] w0 status=idle  control Frequency (Hz) (freq = 3.0)\n[c3:control] w0 status=idle  control Damping (decay = 0.22)\n[c4:control] w0 status=idle  control Plot Geometry (geometry = line)"
+                }
+            },
+            {
+                id: "terminal-pitfalls",
+                heading: "Tips for SSH and Multiplexers",
+                callout: {
+                    tone: "tip",
+                    title: "Tip: Explicit protocol override over tmux or SSH",
+                    body: "Some terminal multiplexers strip environment variables used for auto-detection. Pass `--protocol unicode` for universal SSH compatibility or `--protocol kitty` / `--protocol sixel` when passthrough is enabled."
+                }
+            },
+            {
+                id: "related-guides",
+                heading: "Related Guides",
+                widget: {
+                    type: "related",
+                    slugs: ["browser-studio", "data-and-plot-visualizers", "cli-headless-runs", "profiling-and-diagnostics"]
+                }
+            }
+        ]
+    }
+]

@@ -1,0 +1,296 @@
+// Chapters 4-7: Reactive Runtime (Reactive DAG Execution Model, Cell Dependency Graph & Caching, Parallel Kernel Execution, Cell Profiling & Diagnostics)
+
+export const DOCS_REACTIVE_RUNTIME = [
+    {
+        slug: "reactive-dag",
+        group: "Reactive Runtime",
+        title: "Reactive DAG Execution Model",
+        subtitle: "Scope-aware static AST dependency analysis, multi-def detection, and Auto vs Lazy modes",
+        description: "Learn how upnote replaces Jupyter hidden state with lexical-scope static AST dependency analysis, topological wave ordering, and deterministic reactive execution.",
+        sections: [
+            {
+                id: "hidden-state-problem",
+                heading: "Solving Jupyter Hidden State",
+                callout: {
+                    tone: "info",
+                    title: "Guaranteed reproducibility by construction",
+                    body: "In upnote, the outputs shown on screen always match the code currently in your cells. There is no stale global interpreter state left over from deleted or out-of-order cells."
+                },
+                paragraphs: [
+                    "In a classic Jupyter kernel, running cell 5, editing cell 2, and re-running cell 4 leaves cell 3 silently out of sync while keeping deleted variables alive in RAM. Even restarting the kernel often fails because cells no longer run top-to-bottom.",
+                    "upnote parses every cell through a dedicated lexer (`tokenizeUpSource`) and lexical scope walker (`ScopeWalker`) to extract exact top-level definitions (`defs`) and external symbol references (`refs`), compiling the notebook into a directed acyclic graph (`DagPlan`)."
+                ],
+                demo: {
+                    light: "/assets/studio_dag_light.png",
+                    dark: "/assets/studio_dag_dark.png",
+                    alt: "upnote Studio DAG tab showing reactive wave swimlanes and dependency edges",
+                    caption: "The Studio DAG tab inspects concurrent wave swimlanes (w0, w1) and exact symbol dependency edges across cells."
+                }
+            },
+            {
+                id: "scope-aware-ast",
+                heading: "Scope-Aware AST Analysis",
+                paragraphs: [
+                    "Naive regex scanners create false dependencies whenever a loop counter, closure parameter, or string literal shares a name with a global variable in another cell. upnote's `ScopeWalker` tracks nested lexical scopes so only genuine cross-cell bindings form DAG edges:"
+                ],
+                bullets: [
+                    "**Local shadowing**: Function parameters, `for x in x` loop variables, `catch` bindings, and block-scoped locals never leak as external references.",
+                    "**Destructuring & receivers**: `[a, b] = pair`, `{ host, port } = cfg`, and type receiver extensions like `func [float].mean() -> float` are tracked accurately.",
+                    "**Comments and literals**: Variable names inside comments, single/double quotes, or triple-quoted strings are completely ignored.",
+                    "**Member access vs globals**: Accessing `row.mean` does not create a false dependency on a top-level variable named `mean`, while receiver calls like `revenues.mean()` correctly link to the defining cell."
+                ],
+                codeTitle: "Reactive Receiver & Downstream Consumer (up)",
+                codeLang: "up",
+                runnable: true,
+                code: "func [float].mean() -> float {\n    total = 0.0\n    for v in it { total += v }\n    return total / float(len(it))\n}\n\nrevenues = [248.0, 210.5, 189.2, 165.0]\nprint(\"mean=\", formatFloat(revenues.mean(), 1))"
+            },
+            {
+                id: "try-dag-live",
+                heading: "Experience Selective Reactive Invalidation",
+                paragraphs: [
+                    "Drag `base_rate` or `growth_pct` below and watch `c3` recompute immediately while the independent branch `c4` stays cached at `0ms`. Then drag `tax_pct` and observe that only `c4` runs."
+                ],
+                widget: {
+                    type: "live-runner",
+                    preset: "dag"
+                }
+            },
+            {
+                id: "auto-vs-lazy",
+                heading: "Auto Mode vs Lazy Mode",
+                paragraphs: [
+                    "Switch between **Auto** (default) and **Lazy** mode from the Studio toolbar or via `POST /api/notebook/mode`. In Auto mode, editing a cell or dragging a slider immediately re-runs its transitive downstream dependents. In Lazy mode, edits mark downstream cells stale so you can refactor three or four upstream cells before triggering a single batch wave run."
+                ],
+                table: {
+                    headers: ["Mode", "Behavior on Edit", "Best Workflow"],
+                    rows: [
+                        ["Auto", "Immediately executes dirty cell + transitive downstream waves", "Interactive exploration, widget dashboards, signal tuning"],
+                        ["Lazy", "Marks dependents stale without executing until Run All", "Heavy ML training loops, large SQL/ETL refactors"]
+                    ]
+                }
+            },
+            {
+                id: "dag-pitfalls",
+                heading: "Pitfalls: Cycles and Multiple Definitions",
+                callout: {
+                    tone: "warning",
+                    title: "Pitfall: Circular dependencies and duplicate globals",
+                    body: "If Cell A references `y` (defined in Cell B) and Cell B references `x` (defined in Cell A), `DagPlan.hasCycle` blocks execution before compilation and highlights `plan.cycleNodes` in the DAG view. Likewise, assigning the same global variable in two cells raises a static `MultiDefError` warning in `upnote check` and the Variable Inspector."
+                },
+                bullets: [
+                    "**Fix cycles by factoring shared inputs**: Extract common constants or helper functions into a wave-0 cell that both branches read.",
+                    "**Avoid mutating globals across cells**: Prefer returning a new value (`filtered_rows = ...`) in each downstream cell instead of appending in-place to an upstream list."
+                ]
+            },
+            {
+                id: "related-guides",
+                heading: "Related Guides",
+                widget: {
+                    type: "related",
+                    slugs: ["caching-and-invalidation", "parallel-kernel", "interactive-widgets", "comparison"]
+                }
+            }
+        ]
+    },
+    {
+        slug: "caching-and-invalidation",
+        group: "Reactive Runtime",
+        title: "Cell Dependency Graph & Caching",
+        subtitle: "SHA-256 content hashes, parameterized native binary cache, and warm millisecond reruns",
+        description: "Understand upnote's two-tier caching architecture: content-hash output memoization and parameterized native LLVM binary caching for instant widget interactivity.",
+        sections: [
+            {
+                id: "two-tier-cache",
+                heading: "Two-Tier Caching Architecture",
+                paragraphs: [
+                    "Compiling native LLVM code for every slider tick would feel sluggish if every cell recompiled from scratch. On the other hand, blindly reusing stale outputs like Jupyter leads to silent corruption.",
+                    "upnote solves both problems with two orthogonal caches:"
+                ],
+                steps: [
+                    { title: "Tier 1: Content-Hash Output Memoization", text: "Each cell hashes its source code, widget values, and the signatures of all upstream dependencies using SHA-256. If the composite hash matches the last run, upnote skips execution entirely in sub-millisecond time." },
+                    { title: "Tier 2: Parameterized Native Binary Cache", text: "When a slider or `--set` flag changes, the cell's code structure is unchanged even though its bound runtime values differ. upnote caches the compiled native LLVM binary under `/tmp/upnote_bincache` keyed by code structure hash and passes updated widget bindings at runtime, re-evaluating dirty cells natively in milliseconds with zero recompilation." }
+                ]
+            },
+            {
+                id: "warm-run-example",
+                heading: "Cold vs Warm Reactive Execution",
+                paragraphs: [
+                    "Run a notebook once to populate the parameterized binary cache, then pass updated `--set` parameters or adjust widgets in the Browser Studio. Only dirty downstream cells execute, and they invoke the cached native binary directly."
+                ],
+                codeTitle: "Inspect and Manage the Binary Cache",
+                codeLang: "bash",
+                code: "upnote run examples/01_signal_explorer.upnb\nupnote run examples/01_signal_explorer.upnb --set freq=3.5\nupnote cache stats\nupnote run examples/01_signal_explorer.upnb --no-cache\nupnote cache clear",
+                widget: {
+                    type: "cli-output",
+                    title: "Real CLI Output (Warm Cache Hit & Cache Stats)",
+                    command: "upnote run --set freq=3.5 && upnote cache stats",
+                    output: "ran 5 cells (0 cached, 0 failed) in 8.58ms across 2 waves (1.32x speedup, peak RSS 2.54 MB)\nran 3 cells (0 cached, 0 failed) in 10.65ms across 2 waves (1.50x speedup, peak RSS 2.52 MB)\n{\"dir\":\"/tmp/upnote_bincache\",\"entries\":3,\"bytes\":163968}"
+                }
+            },
+            {
+                id: "selective-invalidation",
+                heading: "Sub-DAG Slicing on Single Cell Edits",
+                paragraphs: [
+                    "When you press `Shift+Enter` on cell `c4` or pass `--cell c4`, upnote computes the reachable downstream closure of `c4` inside `DagPlan`. Upstream cells whose hashes are clean and sibling branches outside `c4`'s transitive dependents remain untouched."
+                ],
+                codeTitle: "Run Only One Cell and Its Dependents",
+                codeLang: "bash",
+                code: "upnote run examples/02_data_analytics.upnb --cell c5 --profile"
+            },
+            {
+                id: "cache-pitfalls",
+                heading: "Pitfalls: Side Effects and External Files",
+                callout: {
+                    tone: "warning",
+                    title: "Pitfall: Non-deterministic or external-I/O cells",
+                    body: "Because Tier-1 memoization keys on cell source and upstream signatures, a cell that reads a mutated file on disk (`file.readAll(\"latest.csv\")`), queries a live HTTP API, or depends on wall-clock time will hit cache if its source text did not change. Use `--no-cache` in CLI runs or click the **Run Fresh (Bypass Cache)** icon in Studio whenever external data changes."
+                },
+                bullets: [
+                    "**Make external paths reactive parameters**: Bind `dataset_path` to a `ui.text` or `ui.dropdown` widget so switching files automatically busts the cell hash.",
+                    "**Keep CI deterministic**: Pass `--no-cache` in release validation pipelines when benchmarking cold compilation latency."
+                ]
+            },
+            {
+                id: "related-guides",
+                heading: "Related Guides",
+                widget: {
+                    type: "related",
+                    slugs: ["reactive-dag", "parallel-kernel", "profiling-and-diagnostics", "cli-headless-runs"]
+                }
+            }
+        ]
+    },
+    {
+        slug: "parallel-kernel",
+        group: "Reactive Runtime",
+        title: "Parallel Kernel Execution",
+        subtitle: "UpFlow concurrent wave scheduling, process isolation, timeout recovery, and cooperative cancellation",
+        description: "Scale multi-branch data and ML notebooks across CPU cores with UpFlow parallel wave scheduling, per-cell timeouts, and non-polluting failure isolation.",
+        sections: [
+            {
+                id: "wave-scheduling",
+                heading: "Concurrent Waves With UpFlow",
+                paragraphs: [
+                    "Standard Python notebook kernels execute cells strictly one at a time behind the Global Interpreter Lock (GIL), even when four data ingestion or model evaluation cells have zero dependencies on each other.",
+                    "upnote partitions `DagPlan` into topological **waves** (`w0`, `w1`, `w2`, ...). Every cell inside the same wave has all of its upstream inputs already satisfied and zero mutual dependencies, so upnote dispatches them concurrently across native worker threads using `UpFlow`."
+                ],
+                widget: {
+                    type: "live-runner",
+                    preset: "parallel"
+                }
+            },
+            {
+                id: "isolation-and-recovery",
+                heading: "Process Isolation, Timeouts, and Cancellation",
+                paragraphs: [
+                    "Each cell executes in an isolated native worker process with bounded runtime and memory telemetry. If a cell hits an infinite loop, panics, or exceeds its timeout, the kernel terminates only that worker cleanly without corrupting sibling waves or requiring a full kernel restart."
+                ],
+                steps: [
+                    { title: "Per-cell timeout protection", text: "Runaway loops are forcibly terminated via `kernelExecWorkerTimeout` and reported with a clear timeout diagnostic while leaving the rest of the session healthy." },
+                    { title: "Cooperative cancellation (Stop button)", text: "Click the Studio **Interrupt** icon (or `POST /api/kernel/interrupt`) to cancel in-flight waves immediately; subsequent edits resume smoothly without stale lock state." },
+                    { title: "Zero state pollution after errors", text: "A failing cell records status `error` and halts only its own downstream dependents. Sibling branches in the same wave complete normally." }
+                ],
+                codeTitle: "Parallel Training & Evaluation Notebook (up)",
+                codeLang: "up",
+                runnable: true,
+                code: "func [float].minVal() -> float {\n    best = 1000000.0\n    for v in it { if v < best { best = v } }\n    return best\n}\n\nlosses = trainCurve(lr = 0.015, optimizer = \"adamw\")\nprint(\"min_loss=\", formatFloat(losses.minVal(), 4))"
+            },
+            {
+                id: "ml-parallel-demo",
+                heading: "Real Studio Execution of Parallel Waves",
+                demo: {
+                    light: "/assets/studio_ml_light.png",
+                    dark: "/assets/studio_ml_dark.png",
+                    alt: "upnote Browser Studio running Neural Training Monitor with parallel waves",
+                    caption: "examples/06_ml_training.upnb running reactive hyperparameters, training metrics, and monochrome loss curves in Browser Studio."
+                }
+            },
+            {
+                id: "parallel-pitfalls",
+                heading: "Pitfalls: Shared Output Files Across Parallel Branches",
+                callout: {
+                    tone: "warning",
+                    title: "Pitfall: Writing to the same filename from two wave-1 cells",
+                    body: "Because independent cells in the same wave execute concurrently, two cells that both write to `output.csv` will race. Give each branch a distinct output path or funnel writes through a single downstream wave-2 aggregation cell."
+                }
+            },
+            {
+                id: "related-guides",
+                heading: "Related Guides",
+                widget: {
+                    type: "related",
+                    slugs: ["reactive-dag", "caching-and-invalidation", "profiling-and-diagnostics", "comparison"]
+                }
+            }
+        ]
+    },
+    {
+        slug: "profiling-and-diagnostics",
+        group: "Reactive Runtime",
+        title: "Cell Profiling & Performance Diagnostics",
+        subtitle: "Per-cell compile latency, native execution time, CPU time, peak RSS, and hotspot timelines",
+        description: "Measure exact compile vs execution latency, peak RSS memory (VmHWM), heap allocations, and parallel speedup in both CLI and Browser Studio.",
+        sections: [
+            {
+                id: "why-profile",
+                heading: "Built-In Telemetry on Every Run",
+                paragraphs: [
+                    "In Jupyter, finding why a notebook became slow requires sprinkling `%%time` or third-party memory profilers into every cell and remembering to strip them out before sharing.",
+                    "upnote records high-resolution telemetry natively on every cell run: wall time, LLVM compile time, isolated native execution time, CPU time, peak resident memory (`VmHWM` / `ru_maxrss`), allocation counts, cache hits, and overall parallel wave speedup."
+                ],
+                demo: {
+                    light: "/assets/studio_profile_light.png",
+                    dark: "/assets/studio_profile_dark.png",
+                    alt: "upnote Studio Profile tab showing per-cell latency bars, memory, and hotspot diagnostics",
+                    caption: "The Studio Profile tab displays wave speedup, peak RSS, compile vs execute split bars, and ranked hotspot cells."
+                }
+            },
+            {
+                id: "cli-profiler",
+                heading: "CLI Timeline and Machine-Readable JSON",
+                paragraphs: [
+                    "Use `upnote profile <file.upnb>` for an ASCII/ANSI wave Gantt chart directly in your terminal, or pass `--json` to archive latency and memory metrics in CI."
+                ],
+                codeTitle: "CLI Profiling Commands",
+                codeLang: "bash",
+                code: "upnote profile examples/02_data_analytics.upnb --no-color\nupnote profile examples/02_data_analytics.upnb --json > profile.json\nupnote run examples/06_ml_training.upnb --no-cache --profile",
+                widget: {
+                    type: "cli-output",
+                    title: "Real CLI Output (upnote profile --no-color)",
+                    command: "upnote profile examples/02_data_analytics.upnb --no-color",
+                    output: "Profile Timeline: 02 Regional Revenue Analytics\n  wall=452.99ms  compile=678.72ms  exec=696us  cpu=696us  speedup=1.55x\n  peak_rss=2.13 MB  allocs=40  waves=2  executed=5  cached=0  hotspot=c5 (278.35ms)\n------------------------------------------------------------------------------\n  c2     w0 [                            ] wall=0us       cmp=0us      exe=0us      rss=0 B\n  c3     w0 [                            ] wall=0us       cmp=0us      exe=0us      rss=0 B\n  c4     w0 [####################        ] wall=170.10ms  cmp=166.33ms exe=178us    rss=2.09 MB\n  c5     w1 [########################### ] wall=278.35ms  cmp=267.55ms exe=368us    rss=2.13 MB\n  c6     w1 [#########################   ] wall=254.45ms  cmp=244.84ms exe=150us    rss=2.09 MB"
+                }
+            },
+            {
+                id: "reading-metrics",
+                heading: "Interpreting Compile vs Execute Bars",
+                table: {
+                    headers: ["Metric", "Meaning", "Optimization Action"],
+                    rows: [
+                        ["cmp (compile)", "Cold LLVM compilation latency for the cell binary", "Keep stable helper functions in upstream cells so warm runs reuse `/tmp/upnote_bincache`"],
+                        ["exe (execute)", "Isolated native runtime of the compiled cell", "Vectorize hot loops or split independent branches into parallel wave cells"],
+                        ["rss (peak RSS)", "Kernel `VmHWM` resident memory high-water mark", "Stream or filter rows in an upstream SQL / `up.data` cell before plotting"],
+                        ["speedup", "`sum(cell_walls) / total_wall` across DAG waves", "Eliminate accidental linear chains to unlock multi-core `UpFlow` concurrency"]
+                    ]
+                }
+            },
+            {
+                id: "profile-pitfalls",
+                heading: "Tips for Accurate Benchmarking",
+                callout: {
+                    tone: "tip",
+                    title: "Tip: Separate cold compilation from steady-state latency",
+                    body: "Run once to warm `/tmp/upnote_bincache` before profiling interactive widget latency, and run with `--no-cache` when auditing cold start performance in CI."
+                }
+            },
+            {
+                id: "related-guides",
+                heading: "Related Guides",
+                widget: {
+                    type: "related",
+                    slugs: ["caching-and-invalidation", "parallel-kernel", "cli-headless-runs", "comparison"]
+                }
+            }
+        ]
+    }
+]

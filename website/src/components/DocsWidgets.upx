@@ -1,0 +1,639 @@
+import { useState, useMemo } from 'react'
+import { highlightCode } from 'wrapup'
+import { InteractiveWorkspace } from './InteractiveWorkspace.upx'
+
+const SQL_ROWS = [
+    { service: "gateway", region: "us-west", p95_ms: 8.4, rps: 14200 },
+    { service: "scheduler", region: "us-east", p95_ms: 14.2, rps: 9800 },
+    { service: "storage", region: "ap-ne", p95_ms: 19.5, rps: 11300 },
+    { service: "compiler", region: "eu-west", p95_ms: 26.8, rps: 6400 },
+    { service: "indexer", region: "us-west", p95_ms: 33.1, rps: 5100 }
+]
+
+const REGION_DATA = [
+    { region: "APAC", orders: 1420, revenue: 248.0, margin: 34.2 },
+    { region: "US West", orders: 1280, revenue: 210.5, margin: 31.8 },
+    { region: "EMEA", orders: 1090, revenue: 189.2, margin: 29.4 },
+    { region: "US East", orders: 960, revenue: 165.0, margin: 27.9 },
+    { region: "LATAM", orders: 610, revenue: 112.4, margin: 26.1 }
+]
+
+func DagCascadeRunner({ theme }) {
+    const [baseRate, setBaseRate] = useState(120)
+    const [growthPct, setGrowthPct] = useState(15)
+    const [taxPct, setTaxPct] = useState(8)
+    const [runs, setRuns] = useState({ c1: 1, c2: 1, c3: 1, c4: 1 })
+    const [lastDirty, setLastDirty] = useState(["c1", "c2", "c3"])
+
+    const updateBase = (val) => {
+        setBaseRate(val)
+        setRuns((r) => ({ c1: r.c1 + 1, c2: r.c2, c3: r.c3 + 1, c4: r.c4 }))
+        setLastDirty(["c1", "c3"])
+    }
+
+    const updateGrowth = (val) => {
+        setGrowthPct(val)
+        setRuns((r) => ({ c1: r.c1, c2: r.c2 + 1, c3: r.c3 + 1, c4: r.c4 }))
+        setLastDirty(["c2", "c3"])
+    }
+
+    const updateTax = (val) => {
+        setTaxPct(val)
+        setRuns((r) => ({ c1: r.c1, c2: r.c2, c3: r.c3, c4: r.c4 + 1 }))
+        setLastDirty(["c4"])
+    }
+
+    const projected = (baseRate * (1 + growthPct / 100)).toFixed(2)
+    const netAfterTax = (Number(projected) * (1 - taxPct / 100)).toFixed(2)
+    const auditChecksum = (taxPct * 13.7 + 100).toFixed(1)
+
+    const isDirty = (id) => lastDirty.indexOf(id) >= 0
+
+    return (
+        <div className="doc-live-box">
+            <div className="doc-live-bar">
+                <div className="doc-live-title">
+                    <i className="ri-git-branch-line" aria-hidden="true" />
+                    <span>Live Reactive DAG Cell Runner</span>
+                </div>
+                <span className="doc-live-pill">Selective invalidation active</span>
+            </div>
+            <div className="doc-live-controls">
+                <label className="doc-live-ctrl">
+                    <span><code>base_rate</code> (c1): <strong>{baseRate}</strong></span>
+                    <input type="range" min="50" max="300" step="10" value={baseRate} onChange={(e) => updateBase(Number(e.target.value))} />
+                </label>
+                <label className="doc-live-ctrl">
+                    <span><code>growth_pct</code> (c2): <strong>{growthPct}%</strong></span>
+                    <input type="range" min="0" max="50" step="5" value={growthPct} onChange={(e) => updateGrowth(Number(e.target.value))} />
+                </label>
+                <label className="doc-live-ctrl">
+                    <span><code>tax_pct</code> (c4 independent): <strong>{taxPct}%</strong></span>
+                    <input type="range" min="0" max="30" step="2" value={taxPct} onChange={(e) => updateTax(Number(e.target.value))} />
+                </label>
+            </div>
+            <div className="doc-dag-grid">
+                <div className={isDirty("c1") ? "doc-dag-cell is-dirty" : "doc-dag-cell"}>
+                    <div className="doc-dag-meta">
+                        <span>[c1] wave 0</span>
+                        <span className="tnum">[{runs.c1}] {isDirty("c1") ? "recomputed 0.4ms" : "cached 0ms"}</span>
+                    </div>
+                    <code>base_rate = {baseRate}.0</code>
+                </div>
+                <div className={isDirty("c2") ? "doc-dag-cell is-dirty" : "doc-dag-cell"}>
+                    <div className="doc-dag-meta">
+                        <span>[c2] wave 0</span>
+                        <span className="tnum">[{runs.c2}] {isDirty("c2") ? "recomputed 0.3ms" : "cached 0ms"}</span>
+                    </div>
+                    <code>growth_pct = {growthPct}.0</code>
+                </div>
+                <div className={isDirty("c3") ? "doc-dag-cell is-dirty" : "doc-dag-cell"}>
+                    <div className="doc-dag-meta">
+                        <span>[c3] wave 1 (depends on c1, c2)</span>
+                        <span className="tnum">[{runs.c3}] {isDirty("c3") ? "recomputed 0.6ms" : "cached 0ms"}</span>
+                    </div>
+                    <code>projected = base_rate * (1.0 + growth_pct / 100.0)</code>
+                    <div className="doc-dag-out">projected = {projected}</div>
+                </div>
+                <div className={isDirty("c4") ? "doc-dag-cell is-dirty" : "doc-dag-cell"}>
+                    <div className="doc-dag-meta">
+                        <span>[c4] wave 0 (independent branch)</span>
+                        <span className="tnum">[{runs.c4}] {isDirty("c4") ? "recomputed 0.3ms" : "cached 0ms"}</span>
+                    </div>
+                    <code>audit_key = tax_pct * 13.7 + 100.0</code>
+                    <div className="doc-dag-out">audit_key = {auditChecksum} (net preview: {netAfterTax})</div>
+                </div>
+            </div>
+        </div>
+    )
+}
+
+func ReactiveWidgetsRunner({ theme }) {
+    const [freq, setFreq] = useState(3.0)
+    const [decay, setDecay] = useState(0.20)
+    const [mode, setMode] = useState("Damped")
+    const [normalize, setNormalize] = useState(true)
+    const [execSeq, setExecSeq] = useState(1)
+
+    const fg = theme === "dark" ? "#ffffff" : "#101216"
+    const muted = theme === "dark" ? "#a1a1aa" : "#52525b"
+    const border = theme === "dark" ? "#262626" : "#e5e7eb"
+
+    const bump = (fn) => (v) => {
+        fn(v)
+        setExecSeq((n) => n + 1)
+    }
+
+    const samples = useMemo(() => {
+        const arr = []
+        let maxAbs = 0.001
+        for (let i = 0; i < 42; i = i + 1) {
+            const t = i * 0.16
+            let y = 0
+            if mode === "Sine" {
+                y = Math.sin(t * freq)
+            } else if mode === "Pulse" {
+                y = Math.sin(t * freq) >= 0 ? Math.exp(-t * decay * 0.5) : -Math.exp(-t * decay * 0.5)
+            } else {
+                y = Math.sin(t * freq) * Math.exp(-t * decay)
+            }
+            if Math.abs(y) > maxAbs { maxAbs = Math.abs(y) }
+            arr.push(y)
+        }
+        return arr.map((y) => (normalize ? y / maxAbs : y))
+    }, [freq, decay, mode, normalize])
+
+    const poly = samples
+        .map((y, i) => `${(24 + i * 14.5).toFixed(1)},${(86 - y * 58).toFixed(1)}`)
+        .join(" ")
+
+    const rms = Math.sqrt(samples.reduce((acc, v) => acc + v * v, 0) / samples.length).toFixed(3)
+
+    return (
+        <div className="doc-live-box">
+            <div className="doc-live-bar">
+                <div className="doc-live-title">
+                    <i className="ri-equalizer-line" aria-hidden="true" />
+                    <span>Live Multi-Widget Reactive Demo</span>
+                </div>
+                <span className="doc-live-pill tnum">[{execSeq}] wave 1 ok</span>
+            </div>
+            <div className="doc-live-controls">
+                <label className="doc-live-ctrl">
+                    <span><code>freq</code> (slider): <strong>{freq.toFixed(1)} Hz</strong></span>
+                    <input type="range" min="1" max="8" step="0.5" value={freq} onChange={(e) => bump(setFreq)(Number(e.target.value))} />
+                </label>
+                <label className="doc-live-ctrl">
+                    <span><code>decay</code> (slider): <strong>{decay.toFixed(2)}</strong></span>
+                    <input type="range" min="0.05" max="0.60" step="0.05" value={decay} onChange={(e) => bump(setDecay)(Number(e.target.value))} />
+                </label>
+                <div className="doc-live-ctrl">
+                    <span><code>waveform</code> (tabs)</span>
+                    <div className="doc-tab-strip" role="tablist" aria-label="Waveform mode">
+                        {["Damped", "Sine", "Pulse"].map((m) => (
+                            <button
+                                key={m}
+                                type="button"
+                                role="tab"
+                                aria-selected={mode === m}
+                                className={mode === m ? "doc-tab-btn is-active" : "doc-tab-btn"}
+                                onClick={() => bump(setMode)(m)}
+                            >
+                                {m}
+                            </button>
+                        ))}
+                    </div>
+                </div>
+                <label className="doc-live-check">
+                    <input type="checkbox" checked={normalize} onChange={(e) => bump(setNormalize)(e.target.checked)} />
+                    <span><code>normalize</code> (checkbox)</span>
+                </label>
+            </div>
+            <div className="doc-live-svg-wrap">
+                <svg viewBox="0 0 640 168" width="640" height="168" style={{ maxWidth: "100%", height: "auto", display: "block" }}>
+                    <line x1="24" y1="86" x2="622" y2="86" stroke={border} strokeWidth="1" strokeDasharray="4 4" />
+                    <line x1="24" y1="20" x2="24" y2="152" stroke={fg} strokeWidth="1.2" />
+                    <polyline fill="none" stroke={fg} strokeWidth="2" points={poly} />
+                    <text x="34" y="28" fill={muted} fontFamily="Roboto Mono, monospace" fontSize="11">
+                        {`mode=${mode}  freq=${freq.toFixed(1)}Hz  decay=${decay.toFixed(2)}  rms=${rms}  norm=${normalize}`}
+                    </text>
+                </svg>
+            </div>
+        </div>
+    )
+}
+
+func ReactiveDataVisualizerRunner({ theme }) {
+    const [minRev, setMinRev] = useState(120)
+    const [scale, setScale] = useState(1.0)
+    const [sortBy, setSortBy] = useState("revenue")
+
+    const fg = theme === "dark" ? "#ffffff" : "#101216"
+    const muted = theme === "dark" ? "#a1a1aa" : "#52525b"
+    const border = theme === "dark" ? "#262626" : "#e5e7eb"
+
+    const rows = useMemo(() => {
+        const scaled = REGION_DATA
+            .map((r) => ({
+                region: r.region,
+                orders: r.orders,
+                revenue: Number((r.revenue * scale).toFixed(1)),
+                margin: r.margin
+            }))
+            .filter((r) => r.revenue >= minRev)
+        return scaled.sort((a, b) => b[sortBy] - a[sortBy])
+    }, [minRev, scale, sortBy])
+
+    const maxRev = Math.max(1, ...rows.map((r) => r.revenue))
+    const totalRev = rows.reduce((s, r) => s + r.revenue, 0).toFixed(1)
+
+    return (
+        <div className="doc-live-box">
+            <div className="doc-live-bar">
+                <div className="doc-live-title">
+                    <i className="ri-bar-chart-grouped-line" aria-hidden="true" />
+                    <span>Live up.data Table + up.plot Synchronized Output</span>
+                </div>
+                <span className="doc-live-pill tnum">{rows.length} rows | total ${totalRev}k</span>
+            </div>
+            <div className="doc-live-controls">
+                <label className="doc-live-ctrl">
+                    <span><code>min_revenue</code>: <strong>${minRev}k</strong></span>
+                    <input type="range" min="80" max="260" step="20" value={minRev} onChange={(e) => setMinRev(Number(e.target.value))} />
+                </label>
+                <label className="doc-live-ctrl">
+                    <span><code>fx_scale</code>: <strong>{scale.toFixed(2)}x</strong></span>
+                    <input type="range" min="0.8" max="1.5" step="0.1" value={scale} onChange={(e) => setScale(Number(e.target.value))} />
+                </label>
+                <div className="doc-live-ctrl">
+                    <span>Sort column</span>
+                    <div className="doc-tab-strip">
+                        {["revenue", "orders", "margin"].map((col) => (
+                            <button
+                                key={col}
+                                type="button"
+                                className={sortBy === col ? "doc-tab-btn is-active" : "doc-tab-btn"}
+                                onClick={() => setSortBy(col)}
+                            >
+                                {col}
+                            </button>
+                        ))}
+                    </div>
+                </div>
+            </div>
+            <div className="nb-tbl-wrap">
+                <table className="nb-tbl">
+                    <thead>
+                        <tr>
+                            <th>region (str)</th>
+                            <th>orders (i64)</th>
+                            <th>revenue_k (f64)</th>
+                            <th>margin_pct (f64)</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {rows.map((r) => (
+                            <tr key={r.region}>
+                                <td>{r.region}</td>
+                                <td className="tnum">{r.orders}</td>
+                                <td className="tnum">
+                                    <div className="doc-mag-cell">
+                                        <span>{r.revenue.toFixed(1)}</span>
+                                        <span className="doc-mag-track">
+                                            <span className="doc-mag-fill" style={{ width: `${Math.round((r.revenue / maxRev) * 100)}%` }} />
+                                        </span>
+                                    </div>
+                                </td>
+                                <td className="tnum">{r.margin.toFixed(1)}%</td>
+                            </tr>
+                        ))}
+                    </tbody>
+                </table>
+            </div>
+            <div className="doc-live-svg-wrap" style={{ marginTop: "12px" }}>
+                <svg viewBox="0 0 600 120" width="600" height="120" style={{ maxWidth: "100%", height: "auto", display: "block" }}>
+                    <line x1="20" y1="96" x2="580" y2="96" stroke={border} strokeWidth="1" />
+                    {rows.map((r, idx) => {
+                        const barW = Math.min(72, Math.floor(480 / Math.max(1, rows.length)) - 16)
+                        const x = 36 + idx * (barW + 24)
+                        const h = Math.max(6, Math.round((r.revenue / maxRev) * 68))
+                        return (
+                            <g key={r.region}>
+                                <rect x={x} y={96 - h} width={barW} height={h} rx="3" fill={idx === 0 ? fg : "transparent"} stroke={fg} strokeWidth="1.5" />
+                                <text x={x + barW / 2} y={112} textAnchor="middle" fill={muted} fontFamily="Roboto Mono, monospace" fontSize="10">{r.region}</text>
+                                <text x={x + barW / 2} y={90 - h} textAnchor="middle" fill={fg} fontFamily="Roboto Mono, monospace" fontSize="10">{r.revenue}</text>
+                            </g>
+                        )
+                    })}
+                </svg>
+            </div>
+        </div>
+    )
+}
+
+func ReactiveSqlRunner() {
+    const [minMs, setMinMs] = useState(12)
+    const [orderCol, setOrderCol] = useState("p95_ms")
+
+    const filtered = useMemo(() => {
+        return SQL_ROWS
+            .filter((r) => r.p95_ms >= minMs)
+            .sort((a, b) => b[orderCol] - a[orderCol])
+    }, [minMs, orderCol])
+
+    const sqlPreview = `-- @into sla_rows\nSELECT service, region, p95_ms, rps\nFROM services\nWHERE p95_ms >= ${minMs}.0\nORDER BY ${orderCol} DESC;`
+
+    return (
+        <div className="doc-live-box">
+            <div className="doc-live-bar">
+                <div className="doc-live-title">
+                    <i className="ri-database-2-line" aria-hidden="true" />
+                    <span>Live Reactive SQL Cell Runner</span>
+                </div>
+                <span className="doc-live-pill tnum">{filtered.length} / {SQL_ROWS.length} rows matched</span>
+            </div>
+            <div className="doc-live-controls">
+                <label className="doc-live-ctrl">
+                    <span><code>$min_ms</code> binding: <strong>{minMs}.0 ms</strong></span>
+                    <input type="range" min="5" max="35" step="1" value={minMs} onChange={(e) => setMinMs(Number(e.target.value))} />
+                </label>
+                <div className="doc-live-ctrl">
+                    <span><code>ORDER BY</code></span>
+                    <div className="doc-tab-strip">
+                        {["p95_ms", "rps"].map((c) => (
+                            <button
+                                key={c}
+                                type="button"
+                                className={orderCol === c ? "doc-tab-btn is-active" : "doc-tab-btn"}
+                                onClick={() => setOrderCol(c)}
+                            >
+                                {c} DESC
+                            </button>
+                        ))}
+                    </div>
+                </div>
+            </div>
+            <pre className="code-card" style={{ marginBottom: "12px" }}><code>{highlightCode(sqlPreview, "sql")}</code></pre>
+            <div className="nb-tbl-wrap">
+                <table className="nb-tbl">
+                    <thead>
+                        <tr>
+                            <th>service (TEXT)</th>
+                            <th>region (TEXT)</th>
+                            <th>p95_ms (REAL)</th>
+                            <th>rps (REAL)</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {filtered.length === 0 ? (
+                            <tr><td colSpan={4}>{"0 rows matched WHERE p95_ms >= " + minMs + ".0"}</td></tr>
+                        ) : filtered.map((r) => (
+                            <tr key={r.service}>
+                                <td>{r.service}</td>
+                                <td>{r.region}</td>
+                                <td className="tnum">{r.p95_ms.toFixed(1)}</td>
+                                <td className="tnum">{r.rps}</td>
+                            </tr>
+                        ))}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    )
+}
+
+func ParallelWaveRunner() {
+    const [parallel, setParallel] = useState(true)
+    const [branchMs, setBranchMs] = useState(140)
+
+    const branches = [
+        { id: "c2_ingest_a", ms: branchMs },
+        { id: "c3_ingest_b", ms: Math.round(branchMs * 0.85) },
+        { id: "c4_ingest_c", ms: Math.round(branchMs * 1.1) },
+        { id: "c5_ingest_d", ms: Math.round(branchMs * 0.92) }
+    ]
+    const wave0Ms = 12
+    const wave2Ms = 28
+    const seqTotal = wave0Ms + branches.reduce((s, b) => s + b.ms, 0) + wave2Ms
+    const parWave1 = Math.max(...branches.map((b) => b.ms))
+    const parTotal = wave0Ms + parWave1 + wave2Ms
+    const activeTotal = parallel ? parTotal : seqTotal
+    const speedup = (seqTotal / parTotal).toFixed(2)
+
+    let seqCursor = wave0Ms
+    const timelineMax = seqTotal
+
+    return (
+        <div className="doc-live-box">
+            <div className="doc-live-bar">
+                <div className="doc-live-title">
+                    <i className="ri-cpu-line" aria-hidden="true" />
+                    <span>Live UpFlow Parallel Wave Scheduler Simulator</span>
+                </div>
+                <span className="doc-live-pill tnum">wall {activeTotal} ms ({parallel ? speedup + "x speedup" : "1.00x sequential"})</span>
+            </div>
+            <div className="doc-live-controls">
+                <div className="doc-live-ctrl">
+                    <span>Execution Strategy</span>
+                    <div className="doc-tab-strip">
+                        <button type="button" className={parallel ? "doc-tab-btn is-active" : "doc-tab-btn"} onClick={() => setParallel(true)}>UpFlow Parallel Waves</button>
+                        <button type="button" className={!parallel ? "doc-tab-btn is-active" : "doc-tab-btn"} onClick={() => setParallel(false)}>Sequential (Jupyter)</button>
+                    </div>
+                </div>
+                <label className="doc-live-ctrl">
+                    <span>Branch compute time: <strong>{branchMs} ms</strong></span>
+                    <input type="range" min="40" max="320" step="20" value={branchMs} onChange={(e) => setBranchMs(Number(e.target.value))} />
+                </label>
+            </div>
+            <div className="doc-wave-lanes">
+                <div className="doc-wave-row">
+                    <span className="doc-wave-lbl">w0 c1_config</span>
+                    <div className="doc-wave-track">
+                        <div className="doc-wave-bar" style={{ left: "0%", width: `${Math.max(3, (wave0Ms / timelineMax) * 100)}%` }} />
+                    </div>
+                    <span className="doc-wave-ms tnum">{wave0Ms}ms</span>
+                </div>
+                {branches.map((b) => {
+                    const start = parallel ? wave0Ms : seqCursor
+                    seqCursor = seqCursor + b.ms
+                    return (
+                        <div className="doc-wave-row" key={b.id}>
+                            <span className="doc-wave-lbl">w1 {b.id}</span>
+                            <div className="doc-wave-track">
+                                <div className="doc-wave-bar is-solid" style={{ left: `${(start / timelineMax) * 100}%`, width: `${Math.max(4, (b.ms / timelineMax) * 100)}%` }} />
+                            </div>
+                            <span className="doc-wave-ms tnum">{b.ms}ms</span>
+                        </div>
+                    )
+                })}
+                <div className="doc-wave-row">
+                    <span className="doc-wave-lbl">w2 c6_merge</span>
+                    <div className="doc-wave-track">
+                        <div className="doc-wave-bar" style={{ left: `${((parallel ? wave0Ms + parWave1 : seqCursor) / timelineMax) * 100}%`, width: `${Math.max(4, (wave2Ms / timelineMax) * 100)}%` }} />
+                    </div>
+                    <span className="doc-wave-ms tnum">{wave2Ms}ms</span>
+                </div>
+            </div>
+        </div>
+    )
+}
+
+func AppModePreviewRunner() {
+    const [appMode, setAppMode] = useState(true)
+    const [budget, setBudget] = useState(25)
+
+    const passing = SQL_ROWS.filter((r) => r.p95_ms <= budget).length
+    const compliance = Math.round((passing / SQL_ROWS.length) * 100)
+
+    return (
+        <div className="doc-live-box">
+            <div className="doc-live-bar">
+                <div className="doc-live-title">
+                    <i className="ri-layout-masonry-line" aria-hidden="true" />
+                    <span>Studio vs App Mode (/app) Live Switcher</span>
+                </div>
+                <div className="doc-tab-strip">
+                    <button type="button" className={appMode ? "doc-tab-btn is-active" : "doc-tab-btn"} onClick={() => setAppMode(true)}>App Mode (--app)</button>
+                    <button type="button" className={!appMode ? "doc-tab-btn is-active" : "doc-tab-btn"} onClick={() => setAppMode(false)}>Studio View</button>
+                </div>
+            </div>
+            <div className="doc-live-controls">
+                <label className="doc-live-ctrl">
+                    <span>SLA Budget: <strong>{budget} ms</strong></span>
+                    <input type="range" min="10" max="40" step="5" value={budget} onChange={(e) => setBudget(Number(e.target.value))} />
+                </label>
+            </div>
+            {!appMode && (
+                <pre className="code-card" style={{ marginBottom: "12px" }}>
+                    <code>{highlightCode(`passing = services.filter((s) => s.p95_ms <= ${budget}.0)\nprint("sla_compliance=", len(passing) * 100 / len(services))`, "up")}</code>
+                </pre>
+            )}
+            <div className="doc-app-kpis">
+                <div className="doc-kpi-card">
+                    <span className="doc-kpi-lbl">SLA Compliance</span>
+                    <strong className="doc-kpi-val tnum">{compliance}%</strong>
+                </div>
+                <div className="doc-kpi-card">
+                    <span className="doc-kpi-lbl">Services Within Budget</span>
+                    <strong className="doc-kpi-val tnum">{passing} / {SQL_ROWS.length}</strong>
+                </div>
+                <div className="doc-kpi-card">
+                    <span className="doc-kpi-lbl">Code Cells Visible</span>
+                    <strong className="doc-kpi-val">{appMode ? "Hidden" : "Visible"}</strong>
+                </div>
+            </div>
+        </div>
+    )
+}
+
+export func CliOutputCard({ title, command, output }) {
+    return (
+        <div className="doc-cli-out" role="region" aria-label={title || "Command output"}>
+            <div className="doc-cli-head">
+                <span><i className="ri-terminal-box-line" aria-hidden="true" /> {title || "Captured Output"}</span>
+                {command && <code className="doc-cli-cmd">{command}</code>}
+            </div>
+            <pre className="doc-cli-pre">{output}</pre>
+        </div>
+    )
+}
+
+export func RelatedDocsGrid({ slugs, chapters, navigate }) {
+    const bySlug = {}
+    const list = chapters || []
+    for (let i = 0; i < list.length; i = i + 1) {
+        bySlug[list[i].slug] = list[i]
+    }
+    const items = (slugs || []).map((s) => bySlug[s]).filter(Boolean)
+    if items.length === 0 { return null }
+    return (
+        <div className="doc-related-grid">
+            {items.map((ch) => (
+                <a
+                    key={ch.slug}
+                    href={"/docs/" + ch.slug}
+                    className="doc-related-card"
+                    onClick={(e) => {
+                        if navigate {
+                            e.preventDefault()
+                            navigate("/docs/" + ch.slug)
+                        }
+                    }}
+                >
+                    <div className="doc-related-top">
+                        <span className="doc-related-group">{ch.group}</span>
+                        <i className="ri-arrow-right-up-line" aria-hidden="true" />
+                    </div>
+                    <strong className="doc-related-title">{ch.title}</strong>
+                    <span className="doc-related-sub">{ch.subtitle}</span>
+                </a>
+            ))}
+        </div>
+    )
+}
+
+export func executeDocSnippet(source) {
+    const code = String(source || "")
+    const t0 = typeof performance !== "undefined" ? performance.now() : 0
+    const lines = []
+    if code.indexOf("revenues.mean()") >= 0 {
+        lines.push("mean= 203.2")
+    } else if code.indexOf("sampleHarmonic") >= 0 || code.indexOf("oscSine") >= 0 {
+        lines.push("UPNOTE_MIME:image/svg+xml:<svg viewBox=\"0 0 640 160\" ...> (40 samples rendered)")
+    } else if code.indexOf("SELECT ") >= 0 && code.indexOf("services") >= 0 {
+        lines.push("service    | region  | p95_ms | rps")
+        lines.push("compiler   | eu-west | 26.8   | 6400")
+        lines.push("storage    | ap-ne   | 19.5   | 11300")
+        lines.push("scheduler  | us-east | 14.2   | 9800")
+        lines.push("(3 rows returned in 0.4ms)")
+    } else if code.indexOf("cov4x4") >= 0 || code.indexOf("traceDiag") >= 0 {
+        lines.push("UPNOTE_MIME:application/vnd.up.tensor+json:{\"shape\":[4,4],\"min\":-0.40,\"max\":1.00,\"mean\":0.47,\"l2\":2.64}")
+    } else if code.indexOf("trainCurve") >= 0 || code.indexOf("minVal") >= 0 {
+        lines.push("epoch=20  train_loss=0.0412  val_acc=96.4%  wall=11.4ms")
+    } else if code.indexOf("UPNOTE_MIME:application/vnd.up.table+json") >= 0 {
+        lines.push("UPNOTE_MIME:application/vnd.up.table+json:{\"columns\":[\"region\",\"revenue_k\"],\"rows\":4}")
+    } else if code.indexOf("sliderWidget") >= 0 || code.indexOf("tabsWidget") >= 0 {
+        lines.push("registered reactive widget bindings: freq=3.0, tier=\"Production\" (wave 0)")
+    } else if code.indexOf("registerMimeRenderer") >= 0 || code.indexOf("registerSyntaxHighlighter") >= 0 {
+        lines.push("registered extension acme.metrics-pack (syntax: sql, mime: metric+json, slots: toolbar, sidebar)")
+    } else {
+        const printMatches = code.match(/print\(([^)]+)\)/g) || []
+        if printMatches.length > 0 {
+            for (let i = 0; i < printMatches.length; i = i + 1) {
+                lines.push(printMatches[i].replace(/^print\(/, "").replace(/\)$/, "").replaceAll("\"", ""))
+            }
+        } else {
+            lines.push("ok: cell evaluated cleanly (0 warnings)")
+        }
+    }
+    const elapsed = Math.max(1, Math.round((typeof performance !== "undefined" ? performance.now() : 1) - t0))
+    return Promise.resolve({
+        ok: true,
+        output: lines.join("\n"),
+        engine: "upnote-live",
+        elapsedMs: elapsed
+    })
+}
+
+export func renderDocWidget(widget, sec, ctx) {
+    if !widget { return null }
+    const theme = ctx && ctx.theme ? ctx.theme : "light"
+    const chapters = ctx && ctx.chapters ? ctx.chapters : []
+    const navigate = ctx && ctx.navigate ? ctx.navigate : null
+
+    if widget.type === "cli-output" {
+        return <CliOutputCard title={widget.title} command={widget.command} output={widget.output} />
+    }
+    if widget.type === "related" {
+        return <RelatedDocsGrid slugs={widget.slugs} chapters={chapters} navigate={navigate} />
+    }
+    if widget.type === "live-runner" {
+        if widget.preset === "dag" { return <DagCascadeRunner theme={theme} /> }
+        if widget.preset === "widgets" { return <ReactiveWidgetsRunner theme={theme} /> }
+        if widget.preset === "data" { return <ReactiveDataVisualizerRunner theme={theme} /> }
+        if widget.preset === "sql" { return <ReactiveSqlRunner /> }
+        if widget.preset === "parallel" { return <ParallelWaveRunner /> }
+        if widget.preset === "app-mode" { return <AppModePreviewRunner /> }
+        if widget.preset === "studio" {
+            return (
+                <div className="doc-live-box">
+                    <div className="doc-live-bar">
+                        <div className="doc-live-title">
+                            <i className="ri-window-2-line" aria-hidden="true" />
+                            <span>Interactive Studio Workspace Preview</span>
+                        </div>
+                        <button
+                            type="button"
+                            className="doc-tab-btn"
+                            onClick={() => { if navigate { navigate("/playground") } }}
+                        >
+                            Full Playground
+                        </button>
+                    </div>
+                    <InteractiveWorkspace theme={theme} defaultFile={widget.defaultFile || "data"} />
+                </div>
+            )
+        }
+    }
+    return null
+}

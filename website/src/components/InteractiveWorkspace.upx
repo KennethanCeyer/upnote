@@ -10,8 +10,8 @@ const GALLERY_FILES = [
     { id: "image", name: "05_image_pipeline.upnb", pkg: "up.image", title: "Image Histogram Pipeline" }
 ]
 
-export func InteractiveWorkspace({ theme }) {
-    const [activeFile, setActiveFile] = useState("data")
+export func InteractiveWorkspace({ theme, defaultFile }) {
+    const [activeFile, setActiveFile] = useState(defaultFile || "data")
     const [paramA, setParamA] = useState(3.0)
     const [paramB, setParamB] = useState(0.22)
     const [locked, setLocked] = useState(false)

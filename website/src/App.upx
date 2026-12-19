@@ -16,10 +16,11 @@ import {
     applyTheme,
     toggleThemeValue
 } from 'wrapup'
-import { DOC_CHAPTERS, DOC_GROUPS, findDocChapter } from './data/docs.upx'
+import { DOC_CHAPTERS, DOC_GROUPS, findDocChapter, resolveDocSlug } from './data/docs.upx'
 import { REFERENCE_ITEMS, REFERENCE_STATS } from './data/reference.upx'
 import { BrandMark } from './components/BrandMark.upx'
 import { InteractiveWorkspace } from './components/InteractiveWorkspace.upx'
+import { executeDocSnippet, renderDocWidget } from './components/DocsWidgets.upx'
 import { BenchmarksPage } from './pages/BenchmarksPage.upx'
 
 const INSTALL_CMD = "curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/upnote/main/install.sh | sh"
@@ -271,10 +272,14 @@ export func App({ initialPath = "/" }) {
                     <DocsLayout
                         chapters={DOC_CHAPTERS}
                         groups={DOC_GROUPS}
-                        activeSlug={docSlug}
+                        activeSlug={resolveDocSlug(docSlug)}
                         navigate={navigate}
                         theme={theme}
+                        onExecuteCode={executeDocSnippet}
+                        onOpenPlayground={() => navigate("/playground")}
+                        renderWidget={(widget, sec) => renderDocWidget(widget, sec, { theme, chapters: DOC_CHAPTERS, navigate })}
                         editUrl="https://github.com/KennethanCeyer/upnote/edit/main/website/src/data/docs.upx"
+                        issueUrl="https://github.com/KennethanCeyer/upnote/issues/new?labels=documentation"
                     />
                 </div>
             ) : (
