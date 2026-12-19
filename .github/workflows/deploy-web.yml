@@ -49,17 +49,14 @@ jobs:
         uses: actions/upload-pages-artifact@v3
         with:
           path: website/dist
-      - name: Authenticate to GCP WIF (optional until subdomain bound)
-        continue-on-error: true
+      - name: Authenticate to GCP WIF
         uses: google-github-actions/auth@v2
         with:
           workload_identity_provider: "projects/273130293226/locations/global/workloadIdentityPools/github-actions-pool/providers/github-oidc"
           service_account: "github-web-deploy@uplang-web-prod.iam.gserviceaccount.com"
       - name: Set up Google Cloud SDK
-        continue-on-error: true
         uses: google-github-actions/setup-gcloud@v2
       - name: Rsync to gs://uplang-web-prod-sites/note
-        continue-on-error: true
         run: |
           gcloud storage rsync -r --delete-unmatched-destination-objects \
             --project="uplang-web-prod" \
