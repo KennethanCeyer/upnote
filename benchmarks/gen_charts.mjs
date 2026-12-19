@@ -30,9 +30,9 @@ function buildSvg(data, theme) {
   const muted = isDark ? "#a1a1aa" : "#52525b";
   const grid = isDark ? "#262626" : "#eaeaea";
   const barHiFill = isDark ? "#ffffff" : "#101216";
-  const barAlt1Fill = isDark ? "#1c1c1e" : "#f0f0f2";
-  const barAlt2Fill = isDark ? "#111111" : "#fafafa";
-  const barAltStroke = isDark ? "#71717a" : "#52525b";
+  const barSecFill = isDark ? "#52525b" : "#a1a1aa";
+  const barTrackFill = isDark ? "#18181b" : "#f0f0f2";
+  const barAltStroke = isDark ? "#52525b" : "#a1a1aa";
 
   const s = data.suites || {};
   const panels = [];
@@ -90,7 +90,7 @@ function buildSvg(data, theme) {
   const maxBarW = 220;
 
   const env = data.environment || {};
-  const runText = env.runId ? `, CI Run #${env.runId}` : "";
+  const runText = env.runId ? `, CI Run ${env.runId}` : "";
   const subtitle = env.machineType && env.machineType !== "local"
     ? `Isolated GCP ${env.machineType} (${env.cpuPlatform || env.cpu}, ${env.vcpus} vCPU, ${env.memoryGb || 31.3} GB RAM, Ubuntu 24.04${runText})`
     : `Measured on ${env.os || "host"} (${env.vcpus || 1} vCPU), median of 5 or more verified runs`;
@@ -129,13 +129,14 @@ function buildSvg(data, theme) {
     p.items.forEach((it, ii) => {
       const by = 30 + ii * 26;
       const bw = Math.max(4, (Number(it.val || 0) / panelMax) * maxBarW);
-      const fill = it.hi ? barHiFill : (ii % 2 === 1 ? barAlt1Fill : barAlt2Fill);
+      const fill = it.hi ? barHiFill : barSecFill;
       const stroke = it.hi ? barHiFill : barAltStroke;
       const lblCls = it.hi ? "lbl-hi" : "lbl";
       const valCls = it.hi ? "val-hi" : "val";
       out.push(`    <text x="${axisX - 10}" y="${(by + 10.5).toFixed(1)}" text-anchor="end" class="${lblCls}">${esc(it.label)}</text>`);
-      out.push(`    <rect x="${axisX}" y="${by}" width="${bw.toFixed(1)}" height="14" rx="3" ry="3" fill="${fill}" stroke="${stroke}" stroke-width="1"/>`);
-      out.push(`    <text x="${(axisX + bw + 8).toFixed(1)}" y="${(by + 10.5).toFixed(1)}" class="${valCls}">${esc(fmtMs(it.val))}</text>`);
+      out.push(`    <rect x="${axisX}" y="${by}" width="${maxBarW}" height="14" rx="3" ry="3" fill="${barTrackFill}"/>`);
+      out.push(`    <rect x="${axisX}" y="${by}" width="${bw.toFixed(1)}" height="14" rx="3" ry="3" fill="${fill}" stroke="${stroke}" stroke-width="0.5"/>`);
+      out.push(`    <text x="${(axisX + maxBarW + 8).toFixed(1)}" y="${(by + 10.5).toFixed(1)}" class="${valCls}">${esc(fmtMs(it.val))}</text>`);
     });
     out.push(`  </g>`);
   });

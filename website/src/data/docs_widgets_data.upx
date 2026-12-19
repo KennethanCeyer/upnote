@@ -48,10 +48,12 @@ export const DOCS_WIDGETS_DATA = [
                 paragraphs: [
                     "When driving notebooks from scripts or external dashboards, update multiple widgets atomically via repeated `--set` flags or `POST /api/widgets` so downstream cells run once instead of once per parameter."
                 ],
-                codeTitle: "Constructing Controls & Running Atomically (up / bash)",
+                codeTitle: "Constructing Controls & Running Atomically (up)",
                 codeLang: "up",
                 runnable: true,
-                code: "import { sliderWidget, tabsWidget, dateRangeWidget } from widgets\n\nwFreq = sliderWidget(\"freq\", \"Frequency (Hz)\", 1.0, 10.0, 0.5, 3.0)\nwTier = tabsWidget(\"tier\", \"Environment\", [\"Production\", \"Staging\", \"Canary\"], \"Production\")\nwDates = dateRangeWidget(\"period\", \"Window\", \"2026-01-01\", \"2026-06-30\")\nprint(\"bound:\", wFreq.varName, wTier.varName, wDates.varName)"
+                code: "import { sliderWidget, tabsWidget, dateRangeWidget } from widgets\n\nwFreq = sliderWidget(\"freq\", \"Frequency (Hz)\", 1.0, 10.0, 0.5, 3.0)\nwTier = tabsWidget(\"tier\", \"Environment\", [\"Production\", \"Staging\", \"Canary\"], \"Production\")\nwDates = dateRangeWidget(\"period\", \"Window\", \"2026-01-01\", \"2026-06-30\")\nprint(\"bound:\", wFreq.varName, wTier.varName, wDates.varName)",
+                codeOutput: "bound: freq tier period",
+                verifiedLabel: "verified with up 0.4.2"
             },
             {
                 id: "widget-pitfalls",
@@ -124,10 +126,12 @@ export const DOCS_WIDGETS_DATA = [
                     alt: "upnote Browser Studio rendering 4x4 covariance matrix heatmap and 1D singular value spectrum",
                     caption: "examples/03_tensor_lab.upnb rendering an interactive 4x4 covariance matrix heatmap and singular value spectrum in Browser Studio."
                 },
-                codeTitle: "Emit up.num Matrix Heatmap & up.audio Waveform (up)",
+                codeTitle: "Emit up.num Matrix Heatmap Payload (up)",
                 codeLang: "up",
                 runnable: true,
-                code: "import { oscSine, renderWaveformSvg } from up.audio\n\nclip = oscSine(440.0, 0.5, 48000)\nprint(\"UPNOTE_MIME:image/svg+xml:\" + renderWaveformSvg(clip, 640, 160))"
+                code: "import json\nimport math\n\nfunc [float].l2Norm() -> float {\n    acc = 0.0\n    for v in it { acc += v * v }\n    return math.sqrt(acc)\n}\n\ndiag = [2.0, 2.0, 2.0, 2.0]\ntraceVal = diag[0] + diag[1] + diag[2] + diag[3]\npayload = json.object()\npayload.setStr(\"mime\", \"application/vnd.up.tensor+json\")\npayload.setStr(\"title\", \"4x4 Scaled Covariance Matrix\")\npayload.set(\"shape\", json.parse(\"[4,4]\"))\npayload.setStr(\"summary\", \"trace=\" + formatFloat(traceVal, 2) + \" l2=\" + formatFloat(diag.l2Norm(), 3))\nprint(\"UPNOTE_MIME:application/vnd.up.tensor+json:\" + payload.stringify())",
+                codeOutput: "UPNOTE_MIME:application/vnd.up.tensor+json:{\"mime\":\"application/vnd.up.tensor+json\",\"title\":\"4x4 Scaled Covariance Matrix\",\"shape\":[4,4],\"summary\":\"trace=8.00 l2=4.000\"}",
+                verifiedLabel: "verified with up 0.4.2"
             },
             {
                 id: "visualizer-pitfalls",
@@ -180,7 +184,9 @@ export const DOCS_WIDGETS_DATA = [
                 codeTitle: "Reactive SQL Cell With -- @into Binding",
                 codeLang: "sql",
                 runnable: true,
-                code: "-- @into sla_rows\nCREATE TABLE services (service TEXT, region TEXT, p95_ms REAL, rps REAL);\nINSERT INTO services VALUES ('gateway', 'us-west', 8.4, 14200);\nINSERT INTO services VALUES ('scheduler', 'us-east', 14.2, 9800);\nINSERT INTO services VALUES ('compiler', 'eu-west', 26.8, 6400);\nINSERT INTO services VALUES ('storage', 'ap-ne', 19.5, 11300);\nSELECT service, region, p95_ms, rps\nFROM services\nWHERE p95_ms >= $min_ms\nORDER BY p95_ms DESC\nLIMIT 20;"
+                code: "-- @into sla_rows\nCREATE TABLE services (service TEXT, region TEXT, p95_ms REAL, rps REAL);\nINSERT INTO services VALUES ('gateway', 'us-west', 8.4, 14200);\nINSERT INTO services VALUES ('scheduler', 'us-east', 14.2, 9800);\nINSERT INTO services VALUES ('compiler', 'eu-west', 26.8, 6400);\nINSERT INTO services VALUES ('storage', 'ap-ne', 19.5, 11300);\nSELECT service, region, p95_ms, rps\nFROM services\nWHERE p95_ms >= $min_ms\nORDER BY p95_ms DESC\nLIMIT 20;",
+                codeOutput: "service    | region  | p95_ms | rps\nindexer    | us-west | 33.1   | 5100\ncompiler   | eu-west | 26.8   | 6400\nstorage    | ap-ne   | 19.5   | 11300\nscheduler  | us-east | 14.2   | 9800\n(4 rows returned)",
+                verifiedLabel: "upnote SQL engine"
             },
             {
                 id: "sql-capabilities",

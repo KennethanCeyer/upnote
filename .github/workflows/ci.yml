@@ -136,11 +136,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Install website deps & uptrans
+      - name: Install website deps, uptrans & up
         run: |
+          set -euo pipefail
           mkdir -p "$HOME/.local/bin"
           curl -fsSL "https://github.com/KennethanCeyer/uptrans/releases/download/v0.2.2/uptrans-linux-x86_64" -o "$HOME/.local/bin/uptrans"
           chmod +x "$HOME/.local/bin/uptrans"
+          curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/v0.4.2/install.sh | UP_VERSION=v0.4.2 sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           echo "UPTRANS_BIN=$HOME/.local/bin/uptrans" >> "$GITHUB_ENV"
           echo "UPX_BIN=$HOME/.local/bin/uptrans" >> "$GITHUB_ENV"
           cd website && npm install --no-audit --no-fund
@@ -155,3 +158,7 @@ jobs:
           test -f dist/docs/index.html
           test -f dist/reference/index.html
           test -f dist/playground/index.html
+      - name: 100% per-snippet verification (website + docs + README)
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          node scripts/verify-snippets.mjs

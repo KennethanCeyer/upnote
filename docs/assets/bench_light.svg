@@ -10,7 +10,7 @@
   </style>
   <rect width="972" height="498" rx="10" fill="#ffffff"/>
   <text x="24" y="34" class="title">Reactive Notebook Latency (upnote vs Jupyter and Marimo)</text>
-  <text x="24" y="54" class="sub">Isolated GCP n2-standard-8 (Intel Ice Lake, 8 vCPU, 31.3 GB RAM, Ubuntu 24.04, CI Run #50096823291)</text>
+  <text x="24" y="54" class="sub">Isolated GCP n2-standard-8 (Intel Ice Lake, 8 vCPU, 31.3 GB RAM, Ubuntu 24.04, CI Run 50096823291)</text>
   <g transform="translate(24,80)">
     <text x="0" y="14" class="panel">DAG reactive plan, 24 cells (lower is better)</text>
     <line x1="195.0" y1="24" x2="195.0" y2="106" stroke="#eaeaea" stroke-width="1"/>
@@ -19,13 +19,16 @@
     <line x1="360.0" y1="24" x2="360.0" y2="106" stroke="#eaeaea" stroke-width="1"/>
     <line x1="140" y1="24" x2="140" y2="106" stroke="#101216" stroke-width="1.5"/>
     <text x="130" y="40.5" text-anchor="end" class="lbl-hi">upnote (-O3)</text>
-    <rect x="140" y="30" width="4.0" height="14" rx="3" ry="3" fill="#101216" stroke="#101216" stroke-width="1"/>
-    <text x="152.0" y="40.5" class="val-hi">1.8 ms</text>
+    <rect x="140" y="30" width="220" height="14" rx="3" ry="3" fill="#f0f0f2"/>
+    <rect x="140" y="30" width="4.0" height="14" rx="3" ry="3" fill="#101216" stroke="#101216" stroke-width="0.5"/>
+    <text x="368.0" y="40.5" class="val-hi">1.8 ms</text>
     <text x="130" y="66.5" text-anchor="end" class="lbl">Jupyter (AST)</text>
-    <rect x="140" y="56" width="7.5" height="14" rx="3" ry="3" fill="#f0f0f2" stroke="#52525b" stroke-width="1"/>
-    <text x="155.5" y="66.5" class="val">24.8 ms</text>
+    <rect x="140" y="56" width="220" height="14" rx="3" ry="3" fill="#f0f0f2"/>
+    <rect x="140" y="56" width="7.5" height="14" rx="3" ry="3" fill="#a1a1aa" stroke="#a1a1aa" stroke-width="0.5"/>
+    <text x="368.0" y="66.5" class="val">24.8 ms</text>
     <text x="130" y="92.5" text-anchor="end" class="lbl">Marimo</text>
-    <rect x="140" y="82" width="220.0" height="14" rx="3" ry="3" fill="#fafafa" stroke="#52525b" stroke-width="1"/>
+    <rect x="140" y="82" width="220" height="14" rx="3" ry="3" fill="#f0f0f2"/>
+    <rect x="140" y="82" width="220.0" height="14" rx="3" ry="3" fill="#a1a1aa" stroke="#a1a1aa" stroke-width="0.5"/>
     <text x="368.0" y="92.5" class="val">725 ms</text>
   </g>
   <g transform="translate(498,80)">
@@ -36,14 +39,17 @@
     <line x1="360.0" y1="24" x2="360.0" y2="106" stroke="#eaeaea" stroke-width="1"/>
     <line x1="140" y1="24" x2="140" y2="106" stroke="#101216" stroke-width="1.5"/>
     <text x="130" y="40.5" text-anchor="end" class="lbl-hi">upnote (-O3)</text>
-    <rect x="140" y="30" width="5.6" height="14" rx="3" ry="3" fill="#101216" stroke="#101216" stroke-width="1"/>
-    <text x="153.6" y="40.5" class="val-hi">35.5 ms</text>
+    <rect x="140" y="30" width="220" height="14" rx="3" ry="3" fill="#f0f0f2"/>
+    <rect x="140" y="30" width="5.6" height="14" rx="3" ry="3" fill="#101216" stroke="#101216" stroke-width="0.5"/>
+    <text x="368.0" y="40.5" class="val-hi">35.5 ms</text>
     <text x="130" y="66.5" text-anchor="end" class="lbl">Jupyter</text>
-    <rect x="140" y="56" width="220.0" height="14" rx="3" ry="3" fill="#f0f0f2" stroke="#52525b" stroke-width="1"/>
+    <rect x="140" y="56" width="220" height="14" rx="3" ry="3" fill="#f0f0f2"/>
+    <rect x="140" y="56" width="220.0" height="14" rx="3" ry="3" fill="#a1a1aa" stroke="#a1a1aa" stroke-width="0.5"/>
     <text x="368.0" y="66.5" class="val">1,400 ms</text>
     <text x="130" y="92.5" text-anchor="end" class="lbl">Marimo</text>
-    <rect x="140" y="82" width="99.7" height="14" rx="3" ry="3" fill="#fafafa" stroke="#52525b" stroke-width="1"/>
-    <text x="247.7" y="92.5" class="val">635 ms</text>
+    <rect x="140" y="82" width="220" height="14" rx="3" ry="3" fill="#f0f0f2"/>
+    <rect x="140" y="82" width="99.7" height="14" rx="3" ry="3" fill="#a1a1aa" stroke="#a1a1aa" stroke-width="0.5"/>
+    <text x="368.0" y="92.5" class="val">635 ms</text>
   </g>
   <g transform="translate(24,212)">
     <text x="0" y="14" class="panel">Warm dirty cell execution, 3 cells (lower is better)</text>
@@ -53,13 +59,16 @@
     <line x1="360.0" y1="24" x2="360.0" y2="106" stroke="#eaeaea" stroke-width="1"/>
     <line x1="140" y1="24" x2="140" y2="106" stroke="#101216" stroke-width="1.5"/>
     <text x="130" y="40.5" text-anchor="end" class="lbl-hi">upnote (warm)</text>
-    <rect x="140" y="30" width="4.0" height="14" rx="3" ry="3" fill="#101216" stroke="#101216" stroke-width="1"/>
-    <text x="152.0" y="40.5" class="val-hi">1.7 ms</text>
+    <rect x="140" y="30" width="220" height="14" rx="3" ry="3" fill="#f0f0f2"/>
+    <rect x="140" y="30" width="4.0" height="14" rx="3" ry="3" fill="#101216" stroke="#101216" stroke-width="0.5"/>
+    <text x="368.0" y="40.5" class="val-hi">1.7 ms</text>
     <text x="130" y="66.5" text-anchor="end" class="lbl">Jupyter (warm)</text>
-    <rect x="140" y="56" width="11.1" height="14" rx="3" ry="3" fill="#f0f0f2" stroke="#52525b" stroke-width="1"/>
-    <text x="159.1" y="66.5" class="val">7.2 ms</text>
+    <rect x="140" y="56" width="220" height="14" rx="3" ry="3" fill="#f0f0f2"/>
+    <rect x="140" y="56" width="11.1" height="14" rx="3" ry="3" fill="#a1a1aa" stroke="#a1a1aa" stroke-width="0.5"/>
+    <text x="368.0" y="66.5" class="val">7.2 ms</text>
     <text x="130" y="92.5" text-anchor="end" class="lbl">Marimo (warm)</text>
-    <rect x="140" y="82" width="220.0" height="14" rx="3" ry="3" fill="#fafafa" stroke="#52525b" stroke-width="1"/>
+    <rect x="140" y="82" width="220" height="14" rx="3" ry="3" fill="#f0f0f2"/>
+    <rect x="140" y="82" width="220.0" height="14" rx="3" ry="3" fill="#a1a1aa" stroke="#a1a1aa" stroke-width="0.5"/>
     <text x="368.0" y="92.5" class="val">143 ms</text>
   </g>
   <g transform="translate(498,212)">
@@ -70,13 +79,16 @@
     <line x1="360.0" y1="24" x2="360.0" y2="106" stroke="#eaeaea" stroke-width="1"/>
     <line x1="140" y1="24" x2="140" y2="106" stroke="#101216" stroke-width="1.5"/>
     <text x="130" y="40.5" text-anchor="end" class="lbl-hi">upnote (dirty)</text>
-    <rect x="140" y="30" width="7.6" height="14" rx="3" ry="3" fill="#101216" stroke="#101216" stroke-width="1"/>
-    <text x="155.6" y="40.5" class="val-hi">5.9 ms</text>
+    <rect x="140" y="30" width="220" height="14" rx="3" ry="3" fill="#f0f0f2"/>
+    <rect x="140" y="30" width="7.6" height="14" rx="3" ry="3" fill="#101216" stroke="#101216" stroke-width="0.5"/>
+    <text x="368.0" y="40.5" class="val-hi">5.9 ms</text>
     <text x="130" y="66.5" text-anchor="end" class="lbl">Jupyter (warm)</text>
-    <rect x="140" y="56" width="73.7" height="14" rx="3" ry="3" fill="#f0f0f2" stroke="#52525b" stroke-width="1"/>
-    <text x="221.7" y="66.5" class="val">56.8 ms</text>
+    <rect x="140" y="56" width="220" height="14" rx="3" ry="3" fill="#f0f0f2"/>
+    <rect x="140" y="56" width="73.7" height="14" rx="3" ry="3" fill="#a1a1aa" stroke="#a1a1aa" stroke-width="0.5"/>
+    <text x="368.0" y="66.5" class="val">56.8 ms</text>
     <text x="130" y="92.5" text-anchor="end" class="lbl">Marimo (warm)</text>
-    <rect x="140" y="82" width="220.0" height="14" rx="3" ry="3" fill="#fafafa" stroke="#52525b" stroke-width="1"/>
+    <rect x="140" y="82" width="220" height="14" rx="3" ry="3" fill="#f0f0f2"/>
+    <rect x="140" y="82" width="220.0" height="14" rx="3" ry="3" fill="#a1a1aa" stroke="#a1a1aa" stroke-width="0.5"/>
     <text x="368.0" y="92.5" class="val">170 ms</text>
   </g>
   <g transform="translate(24,344)">
@@ -87,13 +99,16 @@
     <line x1="360.0" y1="24" x2="360.0" y2="106" stroke="#eaeaea" stroke-width="1"/>
     <line x1="140" y1="24" x2="140" y2="106" stroke="#101216" stroke-width="1.5"/>
     <text x="130" y="40.5" text-anchor="end" class="lbl-hi">upnote (UpFlow)</text>
-    <rect x="140" y="30" width="99.9" height="14" rx="3" ry="3" fill="#101216" stroke="#101216" stroke-width="1"/>
-    <text x="247.9" y="40.5" class="val-hi">109 ms</text>
+    <rect x="140" y="30" width="220" height="14" rx="3" ry="3" fill="#f0f0f2"/>
+    <rect x="140" y="30" width="99.9" height="14" rx="3" ry="3" fill="#101216" stroke="#101216" stroke-width="0.5"/>
+    <text x="368.0" y="40.5" class="val-hi">109 ms</text>
     <text x="130" y="66.5" text-anchor="end" class="lbl">Jupyter (seq)</text>
-    <rect x="140" y="56" width="110.0" height="14" rx="3" ry="3" fill="#f0f0f2" stroke="#52525b" stroke-width="1"/>
-    <text x="258.0" y="66.5" class="val">120 ms</text>
+    <rect x="140" y="56" width="220" height="14" rx="3" ry="3" fill="#f0f0f2"/>
+    <rect x="140" y="56" width="110.0" height="14" rx="3" ry="3" fill="#a1a1aa" stroke="#a1a1aa" stroke-width="0.5"/>
+    <text x="368.0" y="66.5" class="val">120 ms</text>
     <text x="130" y="92.5" text-anchor="end" class="lbl">Marimo (seq)</text>
-    <rect x="140" y="82" width="220.0" height="14" rx="3" ry="3" fill="#fafafa" stroke="#52525b" stroke-width="1"/>
+    <rect x="140" y="82" width="220" height="14" rx="3" ry="3" fill="#f0f0f2"/>
+    <rect x="140" y="82" width="220.0" height="14" rx="3" ry="3" fill="#a1a1aa" stroke="#a1a1aa" stroke-width="0.5"/>
     <text x="368.0" y="92.5" class="val">240 ms</text>
   </g>
   <g transform="translate(498,344)">
@@ -104,13 +119,16 @@
     <line x1="360.0" y1="24" x2="360.0" y2="106" stroke="#eaeaea" stroke-width="1"/>
     <line x1="140" y1="24" x2="140" y2="106" stroke="#101216" stroke-width="1.5"/>
     <text x="130" y="40.5" text-anchor="end" class="lbl-hi">upnote (-O3)</text>
-    <rect x="140" y="30" width="4.0" height="14" rx="3" ry="3" fill="#101216" stroke="#101216" stroke-width="1"/>
-    <text x="152.0" y="40.5" class="val-hi">3.6 ms</text>
+    <rect x="140" y="30" width="220" height="14" rx="3" ry="3" fill="#f0f0f2"/>
+    <rect x="140" y="30" width="4.0" height="14" rx="3" ry="3" fill="#101216" stroke="#101216" stroke-width="0.5"/>
+    <text x="368.0" y="40.5" class="val-hi">3.6 ms</text>
     <text x="130" y="66.5" text-anchor="end" class="lbl">Jupyter</text>
-    <rect x="140" y="56" width="149.7" height="14" rx="3" ry="3" fill="#f0f0f2" stroke="#52525b" stroke-width="1"/>
-    <text x="297.7" y="66.5" class="val">1,030 ms</text>
+    <rect x="140" y="56" width="220" height="14" rx="3" ry="3" fill="#f0f0f2"/>
+    <rect x="140" y="56" width="149.7" height="14" rx="3" ry="3" fill="#a1a1aa" stroke="#a1a1aa" stroke-width="0.5"/>
+    <text x="368.0" y="66.5" class="val">1,030 ms</text>
     <text x="130" y="92.5" text-anchor="end" class="lbl">Marimo</text>
-    <rect x="140" y="82" width="220.0" height="14" rx="3" ry="3" fill="#fafafa" stroke="#52525b" stroke-width="1"/>
+    <rect x="140" y="82" width="220" height="14" rx="3" ry="3" fill="#f0f0f2"/>
+    <rect x="140" y="82" width="220.0" height="14" rx="3" ry="3" fill="#a1a1aa" stroke="#a1a1aa" stroke-width="0.5"/>
     <text x="368.0" y="92.5" class="val">1,513 ms</text>
   </g>
 </svg>

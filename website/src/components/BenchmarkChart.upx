@@ -1,0 +1,244 @@
+import { BenchmarkChart as WrapupBenchmarkChart } from 'wrapup'
+import { BENCHMARK_DATA } from '../data/benchmarks.upx'
+
+const SOURCE_BASE = "https://github.com/KennethanCeyer/upnote/blob/main/benchmarks/bench_upnote.py"
+
+func buildSuites() {
+    const s = BENCHMARK_DATA.suites || {}
+    const suites = []
+
+    if s.dag_plan_24 {
+        suites.push({
+            id: "dag_plan_24",
+            label: "DAG Plan (24c)",
+            title: "DAG Reactive Plan & Check (24 cells)",
+            unitTime: "ms",
+            unitMem: "MB",
+            sourceUrl: SOURCE_BASE,
+            note: "24-cell diamond reactive DAG topology; Python AST + Kahn topological sort for Jupyter. Verified v23=58.",
+            rows: [
+                {
+                    lang: "upnote (-O3)",
+                    time: s.dag_plan_24.upnote.median_ms,
+                    mem: s.dag_plan_24.upnote.peak_rss_mb,
+                    highlight: true
+                },
+                {
+                    lang: "Jupyter (AST)",
+                    time: s.dag_plan_24.jupyter_python_ast.median_ms,
+                    mem: s.dag_plan_24.jupyter_python_ast.peak_rss_mb
+                },
+                {
+                    lang: "Marimo",
+                    time: s.dag_plan_24.marimo.median_ms,
+                    mem: s.dag_plan_24.marimo.peak_rss_mb
+                }
+            ]
+        })
+    }
+
+    if s.cold_exec {
+        suites.push({
+            id: "cold_exec",
+            label: "Cold Exec (3c)",
+            title: "Cold Cell Execution (3 cells)",
+            unitTime: "ms",
+            unitMem: "MB",
+            sourceUrl: SOURCE_BASE,
+            note: "Full process and kernel boot across 3 cells with verified output parity (sum=460.4441).",
+            rows: [
+                {
+                    lang: "upnote (-O3)",
+                    time: s.cold_exec.upnote.median_ms,
+                    mem: s.cold_exec.upnote.peak_rss_mb,
+                    highlight: true
+                },
+                {
+                    lang: "Marimo",
+                    time: s.cold_exec.marimo.median_ms,
+                    mem: s.cold_exec.marimo.peak_rss_mb
+                },
+                {
+                    lang: "Jupyter",
+                    time: s.cold_exec.jupyter.median_ms,
+                    mem: s.cold_exec.jupyter.peak_rss_mb
+                }
+            ]
+        })
+    }
+
+    if s.warm_exec {
+        suites.push({
+            id: "warm_exec",
+            label: "Warm Dirty (3c)",
+            title: "Warm Dirty Cell Execution (3 cells)",
+            unitTime: "ms",
+            noMem: true,
+            sourceUrl: SOURCE_BASE,
+            note: "Parameterized native binary cache exec (0 compile) vs persistent Jupyter ZMQ kernel and Marimo app.run(). Unchanged cache hit in upnote is 0.3 ms.",
+            rows: [
+                {
+                    lang: "upnote (warm dirty)",
+                    time: s.warm_exec.upnote_warm_server_exec.median_ms,
+                    highlight: true
+                },
+                {
+                    lang: "Jupyter (warm kernel)",
+                    time: s.warm_exec.jupyter_warm_kernel.median_ms
+                },
+                {
+                    lang: "Marimo (warm app)",
+                    time: s.warm_exec.marimo_warm_app.median_ms
+                }
+            ]
+        })
+    }
+
+    if s.cascade_reactive {
+        suites.push({
+            id: "cascade_reactive",
+            label: "8-Cell Cascade",
+            title: "Dependency Cascade (8 cells, dirty branch)",
+            unitTime: "ms",
+            noMem: true,
+            sourceUrl: SOURCE_BASE,
+            note: "Mutating gain skips the untouched 300k-iteration branch in upnote; warm rerun for Jupyter and Marimo. Verified o3=-4136.19.",
+            rows: [
+                {
+                    lang: "upnote (dirty branch)",
+                    time: s.cascade_reactive.upnote_dirty_cascade.median_ms,
+                    highlight: true
+                },
+                {
+                    lang: "Jupyter (warm rerun)",
+                    time: s.cascade_reactive.jupyter_warm_full_rerun.median_ms
+                },
+                {
+                    lang: "Marimo (warm rerun)",
+                    time: s.cascade_reactive.marimo_warm_app_run.median_ms
+                }
+            ]
+        })
+    }
+
+    if s.parallel_4way {
+        suites.push({
+            id: "parallel_4way",
+            label: "4-Way Parallel",
+            title: "Parallel Compute Wave (4 branches)",
+            unitTime: "ms",
+            noMem: true,
+            sourceUrl: SOURCE_BASE,
+            note: "4 independent 250k sin branches joined in wave 2; upnote runs branches concurrently via UpFlow (2.13x parallel speedup). Verified total=-3382.86.",
+            rows: [
+                {
+                    lang: "upnote (UpFlow 4-way)",
+                    time: s.parallel_4way.upnote_parallel_wave.median_ms,
+                    highlight: true
+                },
+                {
+                    lang: "Jupyter (warm seq)",
+                    time: s.parallel_4way.jupyter_warm_sequential.median_ms
+                },
+                {
+                    lang: "Marimo (warm seq)",
+                    time: s.parallel_4way.marimo_warm_sequential.median_ms
+                }
+            ]
+        })
+    }
+
+    if s.export {
+        suites.push({
+            id: "export",
+            label: "HTML Export",
+            title: "Export Standalone HTML (24 cells)",
+            unitTime: "ms",
+            unitMem: "MB",
+            sourceUrl: SOURCE_BASE,
+            note: "Standalone static HTML export for a 24-cell notebook. Marimo export html bundles execution and HTML generation.",
+            rows: [
+                {
+                    lang: "upnote (-O3 HTML)",
+                    time: s.export.upnote_html.median_ms,
+                    mem: s.export.upnote_html.peak_rss_mb,
+                    highlight: true
+                },
+                {
+                    lang: "Jupyter (nbconvert)",
+                    time: s.export.jupyter_html.median_ms,
+                    mem: s.export.jupyter_html.peak_rss_mb
+                },
+                {
+                    lang: "Marimo (export html)",
+                    time: s.export.marimo_html.median_ms,
+                    mem: s.export.marimo_html.peak_rss_mb
+                }
+            ]
+        })
+    }
+
+    if s.rss_memory {
+        suites.push({
+            id: "rss_memory",
+            label: "Peak RSS",
+            title: "Peak Resident Memory (CLI / Server vs Cold Peers)",
+            unitTime: "MB",
+            noMem: true,
+            sourceUrl: SOURCE_BASE,
+            note: "Measured via Linux kernel VmHWM / GNU time %M. upnote cold LLVM compilation peaks at 63.91 MB before settling at 2.85-3.50 MB.",
+            rows: [
+                {
+                    lang: "upnote (CLI)",
+                    time: s.rss_memory.upnote_cli_mb,
+                    highlight: true
+                },
+                {
+                    lang: "upnote (warm server)",
+                    time: s.rss_memory.upnote_server_mb
+                },
+                {
+                    lang: "Marimo (cold)",
+                    time: s.rss_memory.marimo_cold_mb
+                },
+                {
+                    lang: "Jupyter (cold)",
+                    time: s.rss_memory.jupyter_cold_mb
+                }
+            ]
+        })
+    }
+
+    return suites
+}
+
+func buildEnv() {
+    const env = BENCHMARK_DATA.environment || {}
+    const v = BENCHMARK_DATA.versions || {}
+    return {
+        cpu: (env.machineType || "n2-standard-8") + " (" + (env.cpuPlatform || env.cpu || "Intel Ice Lake") + ", " + String(env.vcpus || 8) + " vCPU)",
+        ram: String(env.memoryGb || 31.3) + " GB RAM",
+        os: env.os || "Ubuntu 24.04.5 LTS (x86_64)",
+        compiler: (v.upnote || "upnote 0.2.0") + " (" + (v.up || "up 0.3.0") + ", -O3) vs Python " + (v.python || "3.12.3") + ", Jupyter nbclient " + (v.jupyter_nbclient || "0.11.0") + ", Marimo " + (v.marimo || "0.26.1"),
+        rules: [
+            "Measured on an isolated ephemeral GCP n2-standard-8 VM with OS page caches dropped before timing (CI Run " + String(env.runId || "50096823291") + ").",
+            "Warmup followed by median of at least 5 verified iterations per engine.",
+            "Every run asserts strict cross-engine numerical and HTML output parity before recording timings.",
+            "Lower wall latency and lower peak RSS are better; ratio column compares each peer against the highlighted upnote baseline."
+        ]
+    }
+}
+
+export const UPNOTE_BENCH_SUITES = buildSuites()
+export const UPNOTE_BENCH_ENV = buildEnv()
+
+export func BenchmarkChart({ compact, syncHash, defaultSuiteId }) {
+    return <WrapupBenchmarkChart
+        suites={UPNOTE_BENCH_SUITES}
+        env={UPNOTE_BENCH_ENV}
+        compact={Boolean(compact)}
+        syncHash={syncHash !== false}
+        defaultSuiteId={defaultSuiteId || "dag_plan_24"}
+        ariaLabel="upnote benchmark suites"
+    />
+}

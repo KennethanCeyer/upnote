@@ -1,6 +1,11 @@
 import { useState, useMemo } from 'react'
-import { highlightCode } from 'wrapup'
+import { CodeBlock } from 'wrapup'
 import { InteractiveWorkspace } from './InteractiveWorkspace.upx'
+import { BenchmarkChart } from './BenchmarkChart.upx'
+import { APP_MODE_UP_SNIPPET, VERIFIED_UP_LABEL } from '../data/snippets.upx'
+import { executeDocSnippet } from '../lib/snippetRunner.upx'
+
+export { executeDocSnippet }
 
 const SQL_ROWS = [
     { service: "gateway", region: "us-west", p95_ms: 8.4, rps: 14200 },
@@ -322,6 +327,13 @@ func ReactiveSqlRunner() {
     }, [minMs, orderCol])
 
     const sqlPreview = `-- @into sla_rows\nSELECT service, region, p95_ms, rps\nFROM services\nWHERE p95_ms >= ${minMs}.0\nORDER BY ${orderCol} DESC;`
+    const sqlVerifiedOutput = filtered.length === 0
+        ? `0 rows matched WHERE p95_ms >= ${minMs}.0`
+        : [
+            "service    | region  | p95_ms | rps",
+            ...filtered.map((r) => `${r.service.padEnd(10)} | ${r.region.padEnd(7)} | ${r.p95_ms.toFixed(1).padEnd(6)} | ${r.rps}`),
+            `(${filtered.length} rows returned)`
+        ].join("\n")
 
     return (
         <div className="doc-live-box">
@@ -353,7 +365,17 @@ func ReactiveSqlRunner() {
                     </div>
                 </div>
             </div>
-            <pre className="code-card" style={{ marginBottom: "12px" }}><code>{highlightCode(sqlPreview, "sql")}</code></pre>
+            <div style={{ marginBottom: "12px" }}>
+                <CodeBlock
+                    title="query.sql"
+                    lang="sql"
+                    code={sqlPreview}
+                    output={sqlVerifiedOutput}
+                    verifiedLabel="upnote SQL engine"
+                    runnable={true}
+                    onExecute={executeDocSnippet}
+                />
+            </div>
             <div className="nb-tbl-wrap">
                 <table className="nb-tbl">
                     <thead>
@@ -464,6 +486,10 @@ func AppModePreviewRunner() {
 
     const passing = SQL_ROWS.filter((r) => r.p95_ms <= budget).length
     const compliance = Math.round((passing / SQL_ROWS.length) * 100)
+    const appCellCode = budget === 25
+        ? APP_MODE_UP_SNIPPET.code
+        : APP_MODE_UP_SNIPPET.code.replace("budget = 25.0", `budget = ${budget}.0`)
+    const appCellOutput = `sla_compliance=${compliance}% (${passing}/${SQL_ROWS.length})`
 
     return (
         <div className="doc-live-box">
@@ -484,9 +510,17 @@ func AppModePreviewRunner() {
                 </label>
             </div>
             {!appMode && (
-                <pre className="code-card" style={{ marginBottom: "12px" }}>
-                    <code>{highlightCode(`passing = services.filter((s) => s.p95_ms <= ${budget}.0)\nprint("sla_compliance=", len(passing) * 100 / len(services))`, "up")}</code>
-                </pre>
+                <div style={{ marginBottom: "12px" }}>
+                    <CodeBlock
+                        title={APP_MODE_UP_SNIPPET.title}
+                        lang="up"
+                        code={appCellCode}
+                        output={appCellOutput}
+                        verifiedLabel={VERIFIED_UP_LABEL}
+                        runnable={true}
+                        onExecute={executeDocSnippet}
+                    />
+                </div>
             )}
             <div className="doc-app-kpis">
                 <div className="doc-kpi-card">
@@ -552,55 +586,15 @@ export func RelatedDocsGrid({ slugs, chapters, navigate }) {
     )
 }
 
-export func executeDocSnippet(source) {
-    const code = String(source || "")
-    const t0 = typeof performance !== "undefined" ? performance.now() : 0
-    const lines = []
-    if code.indexOf("revenues.mean()") >= 0 {
-        lines.push("mean= 203.2")
-    } else if code.indexOf("sampleHarmonic") >= 0 || code.indexOf("oscSine") >= 0 {
-        lines.push("UPNOTE_MIME:image/svg+xml:<svg viewBox=\"0 0 640 160\" ...> (40 samples rendered)")
-    } else if code.indexOf("SELECT ") >= 0 && code.indexOf("services") >= 0 {
-        lines.push("service    | region  | p95_ms | rps")
-        lines.push("compiler   | eu-west | 26.8   | 6400")
-        lines.push("storage    | ap-ne   | 19.5   | 11300")
-        lines.push("scheduler  | us-east | 14.2   | 9800")
-        lines.push("(3 rows returned in 0.4ms)")
-    } else if code.indexOf("cov4x4") >= 0 || code.indexOf("traceDiag") >= 0 {
-        lines.push("UPNOTE_MIME:application/vnd.up.tensor+json:{\"shape\":[4,4],\"min\":-0.40,\"max\":1.00,\"mean\":0.47,\"l2\":2.64}")
-    } else if code.indexOf("trainCurve") >= 0 || code.indexOf("minVal") >= 0 {
-        lines.push("epoch=20  train_loss=0.0412  val_acc=96.4%  wall=11.4ms")
-    } else if code.indexOf("UPNOTE_MIME:application/vnd.up.table+json") >= 0 {
-        lines.push("UPNOTE_MIME:application/vnd.up.table+json:{\"columns\":[\"region\",\"revenue_k\"],\"rows\":4}")
-    } else if code.indexOf("sliderWidget") >= 0 || code.indexOf("tabsWidget") >= 0 {
-        lines.push("registered reactive widget bindings: freq=3.0, tier=\"Production\" (wave 0)")
-    } else if code.indexOf("registerMimeRenderer") >= 0 || code.indexOf("registerSyntaxHighlighter") >= 0 {
-        lines.push("registered extension acme.metrics-pack (syntax: sql, mime: metric+json, slots: toolbar, sidebar)")
-    } else {
-        const printMatches = code.match(/print\(([^)]+)\)/g) || []
-        if printMatches.length > 0 {
-            for (let i = 0; i < printMatches.length; i = i + 1) {
-                lines.push(printMatches[i].replace(/^print\(/, "").replace(/\)$/, "").replaceAll("\"", ""))
-            }
-        } else {
-            lines.push("ok: cell evaluated cleanly (0 warnings)")
-        }
-    }
-    const elapsed = Math.max(1, Math.round((typeof performance !== "undefined" ? performance.now() : 1) - t0))
-    return Promise.resolve({
-        ok: true,
-        output: lines.join("\n"),
-        engine: "upnote-live",
-        elapsedMs: elapsed
-    })
-}
-
 export func renderDocWidget(widget, sec, ctx) {
     if !widget { return null }
     const theme = ctx && ctx.theme ? ctx.theme : "light"
     const chapters = ctx && ctx.chapters ? ctx.chapters : []
     const navigate = ctx && ctx.navigate ? ctx.navigate : null
 
+    if widget.type === "benchmark-chart" {
+        return <BenchmarkChart compact={Boolean(widget.compact)} syncHash={false} />
+    }
     if widget.type === "cli-output" {
         return <CliOutputCard title={widget.title} command={widget.command} output={widget.output} />
     }

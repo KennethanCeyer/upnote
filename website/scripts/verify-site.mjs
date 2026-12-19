@@ -39,6 +39,30 @@ for (const fp of upxSources) {
     hits.length === 0,
     `${rel}: contains raw HTML entities in .upx source (${hits.slice(0, 5).join(", ")}); use UTF-8 or JS string expressions instead`
   );
+  check(
+    !/<pre[^>]*className=["']code-card["']/.test(src),
+    `${rel}: uses raw <pre className="code-card">; upgrade to <CodeBlock> with Run + output`
+  );
+}
+
+// 1b. Strictly monochrome bench SVGs (zero off-palette purple #500968)
+const benchSvgPaths = [
+  path.join(rootDir, "public", "assets", "bench_dark.svg"),
+  path.join(rootDir, "public", "assets", "bench_light.svg"),
+  path.resolve(rootDir, "..", "docs", "assets", "bench_dark.svg"),
+  path.resolve(rootDir, "..", "docs", "assets", "bench_light.svg"),
+];
+const ALLOWED_BENCH_HEX = new Set([
+  "#000000", "#101216", "#18181b", "#262626", "#52525b",
+  "#71717a", "#a1a1aa", "#eaeaea", "#f0f0f2", "#ffffff",
+]);
+for (const sp of benchSvgPaths) {
+  check(fs.existsSync(sp), `Missing benchmark SVG: ${sp}`);
+  if (!fs.existsSync(sp)) continue;
+  const svgText = fs.readFileSync(sp, "utf8");
+  const hexes = [...svgText.matchAll(/#[0-9a-fA-F]{3,8}/g)].map((m) => m[0].toLowerCase());
+  const bad = hexes.filter((h) => !ALLOWED_BENCH_HEX.has(h));
+  check(bad.length === 0, `${path.relative(path.resolve(rootDir, ".."), sp)}: contains non-monochrome hex (${[...new Set(bad)].join(", ")})`);
 }
 
 const docSlugs = [
@@ -117,6 +141,33 @@ for (const { route, expectedNav, isDocChapter } of requiredRoutes) {
   check(html.includes('class="wu-footer-eco"'), `${route}: missing ecosystem section in SiteFooter`);
   check(/wu-footer-eco-link is-current"[^>]*title="upnote"/.test(html), `${route}: upnote not highlighted as current in SiteFooter`);
   check(html.includes("Powered by"), `${route}: missing Powered by @wrapup attribution`);
+
+  // Interactive monochrome BenchmarkChart replaces static bench_*.svg on website routes
+  check(
+    !/src="\/assets\/bench_(?:light|dark)\.svg"/.test(html),
+    `${route}: still embeds static bench_*.svg; use interactive <BenchmarkChart /> instead`
+  );
+  if (route === "/" || route === "/benchmarks" || route === "/docs/comparison") {
+    check(html.includes('data-testid="wu-benchmark-chart"'), `${route}: missing interactive <BenchmarkChart />`);
+    check(html.includes('class="chart-track"'), `${route}: missing monochrome .chart-track bars`);
+  }
+
+  // Runnable snippets with Run button and verified .code-output
+  if (
+    route === "/" ||
+    route === "/benchmarks" ||
+    route === "/extensions" ||
+    route === "/playground" ||
+    route === "/docs/reactive-dag" ||
+    route === "/docs/parallel-kernel" ||
+    route === "/docs/interactive-widgets" ||
+    route === "/docs/data-and-plot-visualizers" ||
+    route === "/docs/sql-cells" ||
+    route === "/docs/extensions-sdk"
+  ) {
+    check(html.includes("code-run-btn"), `${route}: missing Run button (.code-run-btn) on runnable snippet`);
+    check(html.includes("code-output-verified"), `${route}: missing verified execution output (.code-output-verified)`);
+  }
 
   // No literal double-escaped HTML entities or broken [object Object] renderings in SSR markup
   const dblHits = [...html.matchAll(DOUBLE_ESCAPED_ENTITY_RE)].map((m) => m[0]);

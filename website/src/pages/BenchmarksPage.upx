@@ -1,5 +1,8 @@
 import { CodeBlock } from 'wrapup'
 import { BENCHMARK_DATA } from '../data/benchmarks.upx'
+import { BENCH_UP_SNIPPET, VERIFIED_UP_LABEL } from '../data/snippets.upx'
+import { BenchmarkChart } from '../components/BenchmarkChart.upx'
+import { executeDocSnippet } from '../lib/snippetRunner.upx'
 
 const REPRO_CMD = `gh workflow run bench-n2-gcp.yml -R KennethanCeyer/up --ref main \\
   -f ref=main -f suite=repo -f target_repo=upnote -f target_ref=main \\
@@ -13,8 +16,7 @@ func fmtMs(v) {
     return `${Math.round(n).toLocaleString("en-US")} ms`
 }
 
-export func BenchmarksPage({ theme }) {
-    const suffix = theme === "light" ? "light" : "dark"
+export func BenchmarksPage({ theme, navigate }) {
     const env = BENCHMARK_DATA.environment || {}
     const v = BENCHMARK_DATA.versions || {}
     const s = BENCHMARK_DATA.suites || {}
@@ -81,11 +83,25 @@ export func BenchmarksPage({ theme }) {
             </section>
 
             <section className="sec">
-                <h2>Latency Comparison</h2>
-                <p className="sec-sub">Warmup followed by median of at least 5 verified iterations per engine. Lower wall time is faster.</p>
-                <div className="card" style={{ padding: "14px" }}>
-                    <img className="chart-img" src={`/assets/bench_${suffix}.svg`} alt="upnote vs Jupyter and Marimo latency comparison" />
-                </div>
+                <h2>Interactive Latency & Memory Comparison</h2>
+                <p className="sec-sub">Warmup followed by median of at least 5 verified iterations per engine. Switch workloads or toggle Time vs Peak RSS below. Lower is better.</p>
+                <BenchmarkChart syncHash={true} />
+            </section>
+
+            <section className="sec">
+                <h2>Benchmarked 4-Way Compute Kernel (up)</h2>
+                <p className="sec-sub">Each branch runs independently in wave 1 via UpFlow and merges into a single wave 2 aggregate with verified numerical parity across engines.</p>
+                <CodeBlock
+                    title={BENCH_UP_SNIPPET.title}
+                    lang="up"
+                    code={BENCH_UP_SNIPPET.code}
+                    output={BENCH_UP_SNIPPET.output}
+                    verifiedLabel={VERIFIED_UP_LABEL}
+                    runnable={true}
+                    onExecute={executeDocSnippet}
+                    actionLabel={navigate ? "Playground" : undefined}
+                    onAction={navigate ? () => navigate("/playground") : undefined}
+                />
             </section>
 
             <section className="sec">

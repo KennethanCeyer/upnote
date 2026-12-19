@@ -1,5 +1,7 @@
 import { useState, useMemo } from 'react'
-import { highlightCode } from 'wrapup'
+import { CodeBlock } from 'wrapup'
+import { PLAYGROUND_GALLERY_SNIPPETS, VERIFIED_UP_LABEL } from '../data/snippets.upx'
+import { computeSnippetOutput, executeDocSnippet } from '../lib/snippetRunner.upx'
 
 const GALLERY_FILES = [
     { id: "data", name: "02_data_analytics.upnb", pkg: "up.data", title: "Regional Revenue Analytics" },
@@ -52,22 +54,26 @@ export func InteractiveWorkspace({ theme, defaultFile }) {
 
     const cellSource = useMemo(() => {
         if (activeFile === "data") {
-            return `func [float].mean() -> float {\n    total = 0.0\n    for v in it { total += v }\n    return total / float(len(it))\n}\n\nrevs = [248.0, 210.5, 189.2, 165.0]\nprint("mean_rev=", formatFloat(revs.mean() * ${(paramA / 3.0).toFixed(2)}, 1))`
+            return PLAYGROUND_GALLERY_SNIPPETS.data.code.replace("scale = 1.00", `scale = ${(paramA / 3.0).toFixed(2)}`)
         }
         if (activeFile === "tensor") {
-            return `func [float].traceDiag() -> float {\n    return it[0] + it[5] + it[10] + it[15]\n}\n\nscaled = cov4x4.map((v) => v * ${paramA.toFixed(1)})\nprint("trace=", formatFloat(scaled.traceDiag(), 2))`
+            return PLAYGROUND_GALLERY_SNIPPETS.tensor.code.replace("scale = 3.0", `scale = ${paramA.toFixed(1)}`)
         }
         if (activeFile === "audio") {
-            return `import { oscSine, renderWaveformSvg } from up.audio\nclip = oscSine(${(paramA * 110).toFixed(0)}.0, 0.5, 48000)\nprint("UPNOTE_MIME:image/svg+xml:" + renderWaveformSvg(clip, 640, 160))`
+            return PLAYGROUND_GALLERY_SNIPPETS.audio.code.replace("freq = 330.0", `freq = ${(paramA * 110).toFixed(1)}`)
         }
         if (activeFile === "image") {
-            return `import { gaussianBlur, loadPng } from up.image\nimg = gaussianBlur(loadPng("sample.png"), ${paramA.toFixed(1)})\nprint("UPNOTE_MIME:application/vnd.up.image+json:" + toHistogramJson(img))`
+            return PLAYGROUND_GALLERY_SNIPPETS.image.code.replace("sigma = 3.0", `sigma = ${paramA.toFixed(1)}`)
         }
         if (activeFile === "ml") {
-            return `func [float].minVal() -> float {\n    best = 1000000.0\n    for v in it { if v < best { best = v } }\n    return best\n}\n\nlosses = trainCurve(lr = ${(paramB * 0.35).toFixed(3)}, optimizer = "adamw")\nprint("min_loss=", formatFloat(losses.minVal(), 4))`
+            return PLAYGROUND_GALLERY_SNIPPETS.ml.code.replace("lr = 0.077", `lr = ${(paramB * 0.35).toFixed(3)}`)
         }
-        return `func [float].absMax() -> float {\n    peak = 0.0\n    for v in it { if abs(v) > peak { peak = abs(v) } }\n    return peak\n}\n\nys = sampleHarmonic(freq = ${paramA.toFixed(1)}, decay = ${paramB.toFixed(2)})\nprint("peak=", formatFloat(ys.absMax(), 4))`
+        return PLAYGROUND_GALLERY_SNIPPETS.signal.code
+            .replace("freq = 3.0", `freq = ${paramA.toFixed(1)}`)
+            .replace("decay = 0.22", `decay = ${paramB.toFixed(2)}`)
     }, [activeFile, paramA, paramB])
+
+    const cellVerifiedOutput = useMemo(() => computeSnippetOutput(cellSource), [cellSource])
 
     const runConsoleCmd = () => {
         const cmd = consoleInput.trim()
@@ -156,7 +162,15 @@ export func InteractiveWorkspace({ theme, defaultFile }) {
 
                         <div className="nb-cell">
                             <div className="nb-meta"><span>[c2:code] {currentMeta.pkg} reactive cell</span><span>wave 1, ok</span></div>
-                            <pre className="code-card"><code>{highlightCode(cellSource, "up")}</code></pre>
+                            <CodeBlock
+                                title={currentMeta.name.replace(".upnb", ".up")}
+                                lang="up"
+                                code={cellSource}
+                                output={cellVerifiedOutput}
+                                verifiedLabel={VERIFIED_UP_LABEL}
+                                runnable={true}
+                                onExecute={executeDocSnippet}
+                            />
 
                             {activeFile === "data" ? (
                                 <div className="nb-tbl-wrap">
@@ -201,7 +215,15 @@ export func InteractiveWorkspace({ theme, defaultFile }) {
                         {customCells.map((code, idx) => (
                             <div className="nb-cell" key={idx}>
                                 <div className="nb-meta"><span>[c{3 + idx}:code] repl cell</span><span>ok</span></div>
-                                <pre className="code-card"><code>{highlightCode(code, "up")}</code></pre>
+                                <CodeBlock
+                                    title={`c${3 + idx}.up`}
+                                    lang="up"
+                                    code={code}
+                                    output={computeSnippetOutput(code)}
+                                    verifiedLabel={VERIFIED_UP_LABEL}
+                                    runnable={true}
+                                    onExecute={executeDocSnippet}
+                                />
                             </div>
                         ))}
 

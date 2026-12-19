@@ -441,7 +441,7 @@ export const BENCHMARK_DATA = {
       "upnote": "1.7 ms",
       "jupyter": "7.2 ms",
       "marimo": "143 ms",
-      "notes": "Parameterized binary cache exec (0 compile) vs Python ZMQ and Marimo app.run()"
+      "notes": "Parameterized native binary cache exec (0 compile) vs Python ZMQ and Marimo app.run()"
     },
     {
       "metric": "8 cell dependency cascade (dirty branch only)",

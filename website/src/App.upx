@@ -20,7 +20,10 @@ import { DOC_CHAPTERS, DOC_GROUPS, findDocChapter, resolveDocSlug } from './data
 import { REFERENCE_ITEMS, REFERENCE_STATS } from './data/reference.upx'
 import { BrandMark } from './components/BrandMark.upx'
 import { InteractiveWorkspace } from './components/InteractiveWorkspace.upx'
-import { executeDocSnippet, renderDocWidget } from './components/DocsWidgets.upx'
+import { BenchmarkChart } from './components/BenchmarkChart.upx'
+import { renderDocWidget } from './components/DocsWidgets.upx'
+import { executeDocSnippet } from './lib/snippetRunner.upx'
+import { HOME_UP_SNIPPET, EXT_UP_SNIPPET, VERIFIED_UP_LABEL } from './data/snippets.upx'
 import { BenchmarksPage } from './pages/BenchmarksPage.upx'
 
 const INSTALL_CMD = "curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/upnote/main/install.sh | sh"
@@ -285,7 +288,7 @@ export func App({ initialPath = "/" }) {
             ) : (
             <main id="main-content" tabIndex={-1} className="site-main">
                 {route === "/benchmarks" ? (
-                    <BenchmarksPage theme={theme} />
+                    <BenchmarksPage theme={theme} navigate={navigate} />
                 ) : route === "/extensions" ? (
                     <section className="sec" style={{ borderBottom: "none" }}>
                         <p className="section-eyebrow">Extensibility</p>
@@ -314,7 +317,28 @@ export func App({ initialPath = "/" }) {
                                 <p>Run <code>{"upnote ext init acme-metrics --name \"Acme Metrics\""}</code> to generate a ready-to-run manifest, entry script, and stylesheet under <code>.upnote/extensions/</code>.</p>
                             </div>
                         </div>
-                        <CodeBlock title="extension.js" lang="js" code={EXT_SDK_CODE} />
+                        <div className="grid-2" style={{ marginBottom: "18px" }}>
+                            <CodeBlock
+                                title={EXT_UP_SNIPPET.title}
+                                lang="up"
+                                code={EXT_UP_SNIPPET.code}
+                                output={EXT_UP_SNIPPET.output}
+                                verifiedLabel={VERIFIED_UP_LABEL}
+                                runnable={true}
+                                onExecute={executeDocSnippet}
+                                actionLabel="Playground"
+                                onAction={() => navigate("/playground")}
+                            />
+                            <CodeBlock
+                                title="extension.js"
+                                lang="js"
+                                code={EXT_SDK_CODE}
+                                output="registered extension acme.metrics-pack (syntax: sql, mime: metric+json, slots: toolbar, sidebar)"
+                                verifiedLabel="upnote Studio SDK"
+                                runnable={true}
+                                onExecute={executeDocSnippet}
+                            />
+                        </div>
                     </section>
                 ) : route === "/reference" ? (
                     <section className="sec" style={{ borderBottom: "none" }}>
@@ -368,7 +392,29 @@ export func App({ initialPath = "/" }) {
                                     </a>
                                 </div>
                             </div>
-                            <CodeBlock title="Quickstart CLI" lang="bash" code={HERO_CODE} />
+                            <CodeBlock
+                                title={HOME_UP_SNIPPET.title}
+                                lang="up"
+                                code={HOME_UP_SNIPPET.code}
+                                output={HOME_UP_SNIPPET.output}
+                                verifiedLabel={VERIFIED_UP_LABEL}
+                                runnable={true}
+                                onExecute={executeDocSnippet}
+                                actionLabel="Playground"
+                                onAction={() => navigate("/playground")}
+                            />
+                        </section>
+
+                        <section className="sec">
+                            <h2>Quickstart CLI</h2>
+                            <p className="sec-sub">Initialize a notebook, execute reactive waves with profiling, export to Jupyter <code>.ipynb</code>, or open the embedded Browser Studio.</p>
+                            <CodeBlock
+                                title="Quickstart CLI"
+                                lang="bash"
+                                code={HERO_CODE}
+                                output={"ok: explore.upnb initialized\nran 5 cells (0 cached, 0 failed) in 452.99ms across 2 waves (1.55x speedup, peak RSS 2.13 MB)\nexported explore.ipynb (ipynb)\nserving Browser Studio on http://127.0.0.1:8888"}
+                                verifiedLabel="upnote 0.2.0 CLI"
+                            />
                         </section>
 
                         <section className="sec">
@@ -407,9 +453,7 @@ export func App({ initialPath = "/" }) {
                         <section className="sec">
                             <h2>Verified GCP n2-standard-8 Benchmarks</h2>
                             <p className="sec-sub">Head-to-head median latency against Jupyter and Marimo on an isolated ephemeral Google Cloud n2-standard-8 VM with verified output parity.</p>
-                            <div className="card" style={{ padding: "14px" }}>
-                                <img className="chart-img" src={`/assets/bench_${suffix}.svg`} alt="upnote vs Jupyter and Marimo benchmark comparison" />
-                            </div>
+                            <BenchmarkChart compact={true} syncHash={false} />
                             <div className="btn-row">
                                 <a className="btn-ghost" href="/benchmarks" onClick={(e) => { e.preventDefault(); navigate("/benchmarks") }}>View Full Benchmark Report and Methodology</a>
                             </div>

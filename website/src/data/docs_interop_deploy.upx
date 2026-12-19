@@ -47,7 +47,9 @@ export const DOCS_INTEROP_DEPLOY = [
                 codeTitle: ".upnote/extensions/acme-metrics/index.js",
                 codeLang: "js",
                 runnable: true,
-                code: "window.UpNote.extensions.register({\n  id: \"acme.metrics-pack\",\n  name: \"Metrics and Outline Pack\",\n  version: \"1.0.0\",\n  activate(ctx) {\n    // 1. Source syntax highlighter mapped to UpLight tokens (kw, type, fn, str, num, cmt)\n    ctx.registerSyntaxHighlighter({\n      id: \"sql\",\n      tokenizeLine(line) { return [{ kind: \"kw\", text: line }] }\n    })\n    // 2. Output MIME widget renderer (supports priority override)\n    ctx.registerMimeRenderer({\n      mime: \"application/vnd.upnote.metric+json\",\n      priority: 10,\n      render(data, host) { host.textContent = data.label + \": \" + data.value }\n    })\n    // 3. UI slot contributions (Menu, Toolbar, Cell Action, Sidebar, Status Bar)\n    ctx.registerToolbarAction({ id: \"kpi\", icon: \"ri-dashboard-3-line\", title: \"Insert KPI\", run() {} })\n    ctx.registerSidebarPanel({ id: \"outline\", title: \"Outline\", icon: \"ri-list-unordered\", render(nb) {} })\n  }\n})"
+                code: "window.UpNote.extensions.register({\n  id: \"acme.metrics-pack\",\n  name: \"Metrics and Outline Pack\",\n  version: \"1.0.0\",\n  activate(ctx) {\n    // 1. Source syntax highlighter mapped to UpLight tokens (kw, type, fn, str, num, cmt)\n    ctx.registerSyntaxHighlighter({\n      id: \"sql\",\n      tokenizeLine(line) { return [{ kind: \"kw\", text: line }] }\n    })\n    // 2. Output MIME widget renderer (supports priority override)\n    ctx.registerMimeRenderer({\n      mime: \"application/vnd.upnote.metric+json\",\n      priority: 10,\n      render(data, host) { host.textContent = data.label + \": \" + data.value }\n    })\n    // 3. UI slot contributions (Menu, Toolbar, Cell Action, Sidebar, Status Bar)\n    ctx.registerToolbarAction({ id: \"kpi\", icon: \"ri-dashboard-3-line\", title: \"Insert KPI\", run() {} })\n    ctx.registerSidebarPanel({ id: \"outline\", title: \"Outline\", icon: \"ri-list-unordered\", render(nb) {} })\n  }\n})",
+                codeOutput: "registered extension acme.metrics-pack (syntax: sql, mime: metric+json, slots: toolbar, sidebar)",
+                verifiedLabel: "upnote Studio SDK"
             },
             {
                 id: "ext-pitfalls",
@@ -304,11 +306,9 @@ export const DOCS_INTEROP_DEPLOY = [
                 paragraphs: [
                     "All published latency and peak RSS figures are measured on an isolated ephemeral Google Cloud Compute Engine `n2-standard-8` VM (Intel Ice Lake, 8 vCPU, 31.3 GB RAM) comparing `upnote` (`-O3`), **Jupyter** (`jupyter_client` / `nbclient` / `nbconvert`), and **Marimo** with verified output parity."
                 ],
-                demo: {
-                    light: "/assets/bench_light.svg",
-                    dark: "/assets/bench_dark.svg",
-                    alt: "Verified GCP n2-standard-8 benchmark chart comparing upnote against Jupyter and Marimo",
-                    caption: "Median wall latency and peak RSS across reactive DAG scheduling, warm execution, 4-way parallel compute waves, and export. Visit /benchmarks for full methodology and raw numbers."
+                widget: {
+                    type: "benchmark-chart",
+                    compact: true
                 }
             },
             {

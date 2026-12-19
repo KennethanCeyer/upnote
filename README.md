@@ -63,6 +63,19 @@ upnote serve examples/02_data_analytics.upnb --port 8888
 
 Open `http://127.0.0.1:8888` in your browser. Click any cell's gutter play button or press `Shift+Enter` to run it and its reactive downstream cells, create folders and notebooks from the Explorer header, or use the top Menu Bar (`File`, `Edit`, `View`, `Run`, `Kernel`, `Extensions`) and icon-only toolbar.
 
+Write idiomatic reactive `up` cells with receiver extensions and emit rich ecosystem visualizers:
+
+```up
+func [float].mean() -> float {
+    total = 0.0
+    for v in it { total += v }
+    return total / float(len(it))
+}
+
+revenues = [248.0, 210.5, 189.2, 165.0]
+print("mean=", formatFloat(revenues.mean(), 1))
+```
+
 Protect remote or shared sessions with a password or static bearer token:
 
 ```bash

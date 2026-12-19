@@ -31,11 +31,14 @@ jobs:
       - name: Install dependencies
         working-directory: website
         run: npm install --no-audit --no-fund
-      - name: Install uptrans compiler
+      - name: Install uptrans & up compilers
         run: |
+          set -euo pipefail
           mkdir -p "$HOME/.local/bin"
           curl -fsSL "https://github.com/KennethanCeyer/uptrans/releases/download/v0.2.2/uptrans-linux-x86_64" -o "$HOME/.local/bin/uptrans"
           chmod +x "$HOME/.local/bin/uptrans"
+          curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/v0.4.2/install.sh | UP_VERSION=v0.4.2 sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           echo "UPTRANS_BIN=$HOME/.local/bin/uptrans" >> "$GITHUB_ENV"
           echo "UPX_BIN=$HOME/.local/bin/uptrans" >> "$GITHUB_ENV"
       - name: Build & verify static SSR site
@@ -45,6 +48,10 @@ jobs:
           test -f dist/index.html
           test -f dist/docs/index.html
           cp dist/index.html dist/404.html
+      - name: 100% per-snippet verification (website + docs + README)
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          node scripts/verify-snippets.mjs
       - name: Upload GitHub Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:

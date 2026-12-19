@@ -7,11 +7,12 @@
   "scripts": {
     "gen-docs": "node ../scripts/gen-docs.mjs",
     "verify": "node scripts/verify-site.mjs",
+    "test:snippets": "node ../scripts/verify-snippets.mjs",
     "build": "node ../scripts/gen-docs.mjs && node scripts/build.mjs && node scripts/verify-site.mjs"
   },
   "dependencies": {
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "wrapup": "https://github.com/KennethanCeyer/wrapup/releases/download/v0.2.14/wrapup-0.2.14.tgz"
+    "wrapup": "https://github.com/KennethanCeyer/wrapup/releases/download/v0.2.17/wrapup-0.2.17.tgz"
   }
 }
