@@ -23,6 +23,7 @@ import { InteractiveWorkspace } from './components/InteractiveWorkspace.upx'
 import { BenchmarkChart } from './components/BenchmarkChart.upx'
 import { renderDocWidget } from './components/DocsWidgets.upx'
 import { executeDocSnippet } from './lib/snippetRunner.upx'
+import { trackPageView } from './lib/analytics.upx'
 import { HOME_UP_SNIPPET, EXT_UP_SNIPPET, VERIFIED_UP_LABEL } from './data/snippets.upx'
 import { BenchmarksPage } from './pages/BenchmarksPage.upx'
 
@@ -188,6 +189,11 @@ export func App({ initialPath = "/" }) {
     }, [])
 
     useEffect(() => {
+        if typeof document !== "undefined" {
+            const meta = getRouteMeta(route)
+            document.title = meta.title
+            trackPageView(route, meta)
+        }
         if route === "/reference" || route.startsWith("/docs") {
             setTimeout(() => { scrollToCurrentHash(88) }, 40)
         }

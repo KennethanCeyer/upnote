@@ -2,6 +2,7 @@ import { useState, useMemo } from 'react'
 import { CodeBlock } from 'wrapup'
 import { PLAYGROUND_GALLERY_SNIPPETS, VERIFIED_UP_LABEL } from '../data/snippets.upx'
 import { computeSnippetOutput, executeDocSnippet } from '../lib/snippetRunner.upx'
+import { trackCodeRun } from '../lib/analytics.upx'
 
 const GALLERY_FILES = [
     { id: "data", name: "02_data_analytics.upnb", pkg: "up.data", title: "Regional Revenue Analytics" },
@@ -79,17 +80,29 @@ export func InteractiveWorkspace({ theme, defaultFile }) {
         const cmd = consoleInput.trim()
         if (!cmd) return
         let resp = `evaluated: ${cmd}`
-        if (cmd === ":help") resp = "Commands: :dag, :ls, :cells, :add <code>, :lock"
-        else if (cmd === ":dag") resp = `waves=2 hasCycle=false active=${currentMeta.name}`
-        else if (cmd === ":ls") resp = GALLERY_FILES.map((f) => f.name).join("  ")
-        else if (cmd === ":cells") resp = `[c1:control] [c2:code] (${2 + customCells.length} cells)`
-        else if (cmd === ":lock") { setLocked(true); resp = "workspace locked" }
+        let cmdKind = "custom"
+        if (cmd === ":help") { resp = "Commands: :dag, :ls, :cells, :add <code>, :lock"; cmdKind = "repl_help" }
+        else if (cmd === ":dag") { resp = `waves=2 hasCycle=false active=${currentMeta.name}`; cmdKind = "repl_dag" }
+        else if (cmd === ":ls") { resp = GALLERY_FILES.map((f) => f.name).join("  "); cmdKind = "repl_ls" }
+        else if (cmd === ":cells") { resp = `[c1:control] [c2:code] (${2 + customCells.length} cells)`; cmdKind = "repl_cells" }
+        else if (cmd === ":lock") { setLocked(true); resp = "workspace locked"; cmdKind = "repl_lock" }
         else if (cmd.startsWith(":add ")) {
             setCustomCells((prev) => [...prev, cmd.slice(5)])
             resp = `added code cell c${3 + customCells.length}`
+            cmdKind = "repl_add"
         }
         setConsoleLog((prev) => [...prev.slice(-6), `upnote> ${cmd}`, resp])
         setConsoleInput("")
+        trackCodeRun({
+            site: "upnote",
+            surface: "workspace",
+            preset: cmdKind,
+            modified: cmdKind === "custom" || cmdKind === "repl_add",
+            codeLines: 1,
+            ok: true,
+            engine: "upnote_repl",
+            elapsedMs: 1
+        })
     }
 
     const dataRows = [
@@ -239,7 +252,7 @@ export func InteractiveWorkspace({ theme, defaultFile }) {
                                     placeholder=":help | :dag | :ls | :add print(42) | :lock"
                                     style={{ flex: 1, minWidth: 0, padding: "7px 10px", borderRadius: "7px", border: `1px solid ${border}`, background: surf, color: fg, fontFamily: "var(--font-mono)", fontSize: "12px" }}
                                 />
-                                <button type="button" onClick={runConsoleCmd} style={{ flexShrink: 0, minHeight: "36px", padding: "7px 14px", borderRadius: "7px", border: `1px solid ${border}`, background: "transparent", color: fg, fontFamily: "var(--font-sans)", fontWeight: 600, fontSize: "12px", cursor: "pointer" }}>Run</button>
+                                <button type="button" onClick={runConsoleCmd} data-ga-event="code_run" data-ga-site="upnote" data-ga-surface="workspace" style={{ flexShrink: 0, minHeight: "36px", padding: "7px 14px", borderRadius: "7px", border: `1px solid ${border}`, background: "transparent", color: fg, fontFamily: "var(--font-sans)", fontWeight: 600, fontSize: "12px", cursor: "pointer" }}>Run</button>
                             </div>
                         </div>
                     </div>

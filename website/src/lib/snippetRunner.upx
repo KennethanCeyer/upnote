@@ -1,4 +1,5 @@
 // Deterministic browser snippet evaluator aligned with verified `up 0.4.2` outputs.
+import { trackCodeRun } from './analytics.upx'
 
 const SQL_SERVICE_ROWS = [
     { service: "gateway", region: "us-west", p95_ms: 8.4, rps: 14200 },
@@ -126,12 +127,45 @@ export func computeSnippetOutput(source) {
 
 export func executeDocSnippet(source) {
     const t0 = typeof performance !== "undefined" ? performance.now() : 0
-    const output = computeSnippetOutput(source)
-    const elapsed = Math.max(1, Math.round((typeof performance !== "undefined" ? performance.now() : 1) - t0))
-    return Promise.resolve({
-        ok: true,
-        output: output,
-        engine: "up 0.4.2",
-        elapsedMs: elapsed
-    })
+    try {
+        const output = computeSnippetOutput(source)
+        const elapsed = Math.max(1, Math.round((typeof performance !== "undefined" ? performance.now() : 1) - t0))
+        trackCodeRun({
+            site: "upnote",
+            surface: "code_block",
+            preset: "snippet",
+            modified: false,
+            code: source,
+            ok: true,
+            engine: "upnote_runtime",
+            elapsedMs: elapsed
+        })
+        return Promise.resolve({
+            ok: true,
+            output: output,
+            engine: "up 0.4.2",
+            elapsedMs: elapsed
+        })
+    } catch (err) {
+        const errMsg = err && err.message ? err.message : String(err)
+        const elapsed = Math.max(1, Math.round((typeof performance !== "undefined" ? performance.now() : 1) - t0))
+        trackCodeRun({
+            site: "upnote",
+            surface: "code_block",
+            preset: "snippet",
+            modified: false,
+            code: source,
+            ok: false,
+            engine: "upnote_runtime",
+            elapsedMs: elapsed,
+            error: errMsg
+        })
+        return Promise.resolve({
+            ok: false,
+            output: "",
+            error: errMsg,
+            engine: "up 0.4.2",
+            elapsedMs: elapsed
+        })
+    }
 }
