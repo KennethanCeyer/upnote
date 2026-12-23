@@ -4,9 +4,10 @@ import os
 import json
 import bytes
 import math
+import strings
 import { CellOutput, Notebook } from model
 import { buildNotebookDag } from dag
-import { buildNotebookProfile, formatDurationUs, formatMemoryBytes, profPadRight, profRepeat, renderProfileTimeline } from profiler
+import { buildNotebookProfile, formatDurationUs, formatMemoryBytes, renderProfileTimeline } from profiler
 import { encodeUptermWidgetOsc } from widgets
 import { encodeUptermOutputOsc, highlightUpAnsi } from visualizers
 
@@ -176,9 +177,9 @@ func renderBrailleChart(ys: List<float>, cols: int, rows: int) -> str {
     sb = StrBuf()
     for r in range(ch) {
         if r == 0 {
-            sb.append("  " + profPadRight(formatFloat(yMax, 2), 7) + " │")
+            sb.append("  " + strings.padRight(formatFloat(yMax, 2), 7, " ") + " │")
         } else if r == ch - 1 {
-            sb.append("  " + profPadRight(formatFloat(yMin, 2), 7) + " │")
+            sb.append("  " + strings.padRight(formatFloat(yMin, 2), 7, " ") + " │")
         } else {
             sb.append("          │")
         }
@@ -203,7 +204,7 @@ func renderBrailleChart(ys: List<float>, cols: int, rows: int) -> str {
         }
         sb.append("\n")
     }
-    sb.append("          └" + profRepeat("─", cw) + "\n")
+    sb.append("          └" + strings.repeat("─", cw) + "\n")
     return sb.str()
 }
 
@@ -323,37 +324,37 @@ func renderTerminalTableJson(rawJson: str, maxRows: int, ansi: bool) -> str {
         sb.append("  ┌")
         for c in range(nc) {
             if c > 0 { sb.append("┬") }
-            sb.append(profRepeat("─", widths[c] + 2))
+            sb.append(strings.repeat("─", widths[c] + 2))
         }
         sb.append("┐\n  │")
         for c in range(nc) {
-            cell = profPadRight(colNames[c], widths[c])
+            cell = strings.padRight(colNames[c], widths[c], " ")
             if ansi { sb.append(" " + esc + "[1m" + cell + esc + "[0m │") }
             else { sb.append(" " + cell + " │") }
         }
         sb.append("\n  │")
         for c in range(nc) {
-            cell = profPadRight(colTypes[c], widths[c])
+            cell = strings.padRight(colTypes[c], widths[c], " ")
             if ansi { sb.append(" " + esc + "[2m" + cell + esc + "[0m │") }
             else { sb.append(" " + cell + " │") }
         }
         sb.append("\n  ├")
         for c in range(nc) {
             if c > 0 { sb.append("┼") }
-            sb.append(profRepeat("─", widths[c] + 2))
+            sb.append(strings.repeat("─", widths[c] + 2))
         }
         sb.append("┤\n")
         for r in range(len(rowCells)) {
             sb.append("  │")
             for c in range(nc) {
-                sb.append(" " + profPadRight(rowCells[r][c], widths[c]) + " │")
+                sb.append(" " + strings.padRight(rowCells[r][c], widths[c], " ") + " │")
             }
             sb.append("\n")
         }
         sb.append("  └")
         for c in range(nc) {
             if c > 0 { sb.append("┴") }
-            sb.append(profRepeat("─", widths[c] + 2))
+            sb.append(strings.repeat("─", widths[c] + 2))
         }
         sb.append("┘\n")
         sb.append("  shape: (" + str(totalRows) + ", " + str(nc) + ")\n")

@@ -173,12 +173,18 @@ func kernelExecWorkerTimeout(upBin: str, srcPath: str, binPath: str, outPath: st
     } else {
         targetBin = binPath
         if useBinCache { targetBin = binPath + "." + str(os.pid()) + "_" + str(time.nowNs()) + ".tmp" }
-        buildCmd = upBin + " build -O0 -o \"" + targetBin + "\" \"" + srcPath + "\" > \"" + outPath + "\" 2>&1"
-        buildRc = process.exec(buildCmd)
+        buildRes = process.run([upBin, "build", "-O0", "-o", targetBin, srcPath], "", "", 0)
+        buildRc = buildRes.code()
         compileUs = time.nowUs() - t0
         if len(srcPath) > 0 && file.exists(srcPath) { _ = file.remove(srcPath) }
         if buildRc != 0 {
             if file.exists(targetBin) { _ = file.remove(targetBin) }
+            bOut = buildRes.stdout()
+            bErr = buildRes.stderr()
+            if len(bErr) > 0 {
+                if len(bOut) > 0 { bOut = bOut + "\n" + bErr } else { bOut = bErr }
+            }
+            _ = file.writeAll(outPath, bOut)
             return str(buildRc) + "|" + str(compileUs) + "|0|" + str(compileUs) + "|0"
         }
         if useBinCache {
@@ -192,28 +198,30 @@ func kernelExecWorkerTimeout(upBin: str, srcPath: str, binPath: str, outPath: st
         }
     }
     tRun0 = time.nowUs()
-    runCmd = "\"" + execBin + "\"" + argStr + " > \"" + outPath + "\" 2>&1"
-    if os.platform() == "windows" {
-        if timeoutMs > 0 {
-            runCmd = "powershell -NoProfile -Command \"$p = Start-Process -FilePath '" + execBin + "' -RedirectStandardOutput '" + outPath + "' -PassThru -NoNewWindow; if (-not $p.WaitForExit(" + str(timeoutMs) + ")) { $p.Kill(); exit 124 } else { exit $p.ExitCode }\""
-        } else {
-            runCmd = "call \"" + execBin + "\"" + argStr + " > \"" + outPath + "\" 2>&1"
+    argv = [execBin]
+    if len(argStr) > 0 {
+        rawArgs = argStr.trim().split(" ")
+        for ai in range(len(rawArgs)) {
+            a = rawArgs[ai].trim()
+            if len(a) > 0 { argv.push(a) }
         }
-    } else if timeoutMs > 0 {
-        wholeSec = timeoutMs / 1000
-        remMs = timeoutMs - wholeSec * 1000
-        fracStr = str(remMs)
-        if remMs < 10 { fracStr = "00" + fracStr } else if remMs < 100 { fracStr = "0" + fracStr }
-        sleepDur = str(wholeSec) + "." + fracStr
-        runCmd = "sh -c '\"" + execBin + "\"" + argStr + " > \"" + outPath + "\" 2>&1 & pid=$!; (sleep " + sleepDur + "; if kill -0 $pid 2>/dev/null; then printf \"\\nCell execution timed out after " + str(timeoutMs) + " ms\\n\" >> \"" + outPath + "\"; kill -9 $pid 2>/dev/null; fi) & wpid=$!; wait $pid; rc=$?; kill $wpid 2>/dev/null; wait $wpid 2>/dev/null; exit $rc'"
     }
-    runRc = process.exec(runCmd)
+    runRes = process.run(argv, "", "", timeoutMs)
     tRun1 = time.nowUs()
     execWallUs = tRun1 - tRun0
     totalWallUs = tRun1 - t0
-    if timeoutMs > 0 && runRc != 0 && file.exists(outPath) {
-        if file.readAll(outPath).contains("Cell execution timed out after") { runRc = 124 }
+    runRc = runRes.code()
+    combined = runRes.stdout()
+    rErr = runRes.stderr()
+    if len(rErr) > 0 {
+        if len(combined) > 0 { combined = combined + "\n" + rErr } else { combined = rErr }
     }
+    if runRes.timedOut() {
+        runRc = 124
+        if len(combined) > 0 { combined = combined + "\n" }
+        combined = combined + "Cell execution timed out after " + str(timeoutMs) + " ms\n"
+    }
+    _ = file.writeAll(outPath, combined)
     if len(srcPath) > 0 && file.exists(srcPath) { _ = file.remove(srcPath) }
     if !useBinCache {
         if file.exists(execBin) { _ = file.remove(execBin) }
@@ -680,7 +688,7 @@ func runReactiveWidgets(nb: Notebook, varNames: List<str>, newValues: List<str>)
     }
     plan = buildNotebookDag(nb)
     if plan.hasCycle { throw Error("Cannot execute notebook: circular reactive cell dependency detected") }
-    dirtySet = Map<int, bool>()
+    dirtySet = Set<int>()
     dirtyList = List<int>()
     for vi in range(len(varNames)) {
         vn = varNames[vi]
@@ -691,7 +699,7 @@ func runReactiveWidgets(nb: Notebook, varNames: List<str>, newValues: List<str>)
         for di in range(len(ds)) {
             cIdx = ds[di]
             if !dirtySet.has(cIdx) {
-                dirtySet.set(cIdx, true)
+                dirtySet.add(cIdx)
                 dirtyList.push(cIdx)
                 _ = nb.cells[cIdx].invalidateCache()
             }

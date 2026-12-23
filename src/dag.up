@@ -214,13 +214,13 @@ func buildNotebookDag(nb: Notebook) -> DagPlan {
         c = nb.cells[i]
         if c.kind == "code" || c.kind == "sql" {
             info = cellInfos[i]
-            depAdded = Map<int, bool>()
+            depAdded = Set<int>()
             for k in range(len(info.refs)) {
                 t = info.refs[k]
                 if defOwner.has(t) {
                     srcIdx = defOwner.get(t)
                     if srcIdx != i && !depAdded.has(srcIdx) {
-                        depAdded.set(srcIdx, true)
+                        depAdded.add(srcIdx)
                         deps[i].push(srcIdx)
                         adj[srcIdx].push(i)
                         inDeg[i] = inDeg[i] + 1
@@ -232,7 +232,7 @@ func buildNotebookDag(nb: Notebook) -> DagPlan {
                 if recvOwner.has(rt) {
                     srcIdx = recvOwner.get(rt)
                     if srcIdx != i && !depAdded.has(srcIdx) {
-                        depAdded.set(srcIdx, true)
+                        depAdded.add(srcIdx)
                         deps[i].push(srcIdx)
                         adj[srcIdx].push(i)
                         inDeg[i] = inDeg[i] + 1
@@ -278,8 +278,8 @@ func buildNotebookDag(nb: Notebook) -> DagPlan {
 ## @param startIdx Index of the modified cell or widget.
 ## @return Downstream cell indices in topological execution order (including startIdx).
 func reactiveDownstream(plan: DagPlan, startIdx: int) -> List<int> {
-    dirty = Map<int, bool>()
-    dirty.set(startIdx, true)
+    dirty = Set<int>()
+    dirty.add(startIdx)
     affected = List<int>()
     for oi in range(len(plan.order)) {
         idx = plan.order[oi]
@@ -293,7 +293,7 @@ func reactiveDownstream(plan: DagPlan, startIdx: int) -> List<int> {
             if dirty.has(ds[di]) { isHit = true }
         }
         if isHit {
-            dirty.set(idx, true)
+            dirty.add(idx)
             affected.push(idx)
         }
     }
@@ -306,7 +306,7 @@ func reactiveDownstream(plan: DagPlan, startIdx: int) -> List<int> {
 ## @param targetIdx Target cell index.
 ## @return Ordered list of upstream cell indices required before targetIdx.
 func transitiveUpstream(plan: DagPlan, targetIdx: int) -> List<int> {
-    needed = Map<int, bool>()
+    needed = Set<int>()
     queue = List<int>()
     queue.push(targetIdx)
     head = 0
@@ -317,7 +317,7 @@ func transitiveUpstream(plan: DagPlan, targetIdx: int) -> List<int> {
         for di in range(len(ds)) {
             upIdx = ds[di]
             if !needed.has(upIdx) {
-                needed.set(upIdx, true)
+                needed.add(upIdx)
                 queue.push(upIdx)
             }
         }
@@ -336,14 +336,14 @@ func transitiveUpstream(plan: DagPlan, targetIdx: int) -> List<int> {
 ## @param dirtyIndices Cell indices that require re-execution.
 ## @return Compact list of parallel waves containing only dirty cells.
 func buildSubDagWaves(plan: DagPlan, dirtyIndices: List<int>) -> List<List<int>> {
-    dirtyMap = Map<int, bool>()
-    for i in range(len(dirtyIndices)) { dirtyMap.set(dirtyIndices[i], true) }
+    dirtySet = Set<int>()
+    for i in range(len(dirtyIndices)) { dirtySet.add(dirtyIndices[i]) }
     subWaves = List<List<int>>()
     for wi in range(len(plan.waves)) {
         w = plan.waves[wi]
         kept = List<int>()
         for ci in range(len(w)) {
-            if dirtyMap.has(w[ci]) { kept.push(w[ci]) }
+            if dirtySet.has(w[ci]) { kept.push(w[ci]) }
         }
         if len(kept) > 0 { subWaves.push(kept) }
     }
@@ -381,8 +381,8 @@ func computeCellFingerprints(nb: Notebook, plan: DagPlan) -> List<str> {
 ## @param plan Precomputed DagPlan.
 ## @return Ordered list of VariableInfo records for the variable inspector sidebar.
 func inspectNotebookVariables(nb: Notebook, plan: DagPlan) -> List<VariableInfo> {
-    multiSet = Map<str, bool>()
-    for mi in range(len(plan.multiDefs)) { multiSet.set(plan.multiDefs[mi].symbol, true) }
+    multiSet = Set<str>()
+    for mi in range(len(plan.multiDefs)) { multiSet.add(plan.multiDefs[mi].symbol) }
     n = len(nb.cells)
     out = List<VariableInfo>()
     for i in range(n) {

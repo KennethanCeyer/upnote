@@ -123,11 +123,11 @@ func tokenizeUpSource(src: str) -> List<ScopeToken> {
 ## Add a unique string to an output list using a deduplication set.
 ##
 ## @param out Target list.
-## @param seen Deduplication map.
+## @param seen Deduplication set.
 ## @param item String to append if unseen.
-func pushUniqueStr(out: List<str>, seen: Map<str, bool>, item: str) -> nil {
+func pushUniqueStr(out: List<str>, seen: Set<str>, item: str) -> nil {
     if len(item) > 0 && !seen.has(item) {
-        seen.set(item, true)
+        seen.add(item)
         out.push(item)
     }
 }
@@ -252,7 +252,7 @@ func inferAssignMeta(toks: List<ScopeToken>, eqIdx: int) -> str {
 ## Stateful lexical scope walker computing exact definitions, local bindings, shadowing, and external references.
 class ScopeWalker {
     toks: List<ScopeToken>
-    scopes: List<Map<str, bool>>
+    scopes: List<Set<str>>
     exprLambdaDepths: List<int>
     classDepths: List<int>
     enumDepths: List<int>
@@ -260,13 +260,13 @@ class ScopeWalker {
     deferredBinds: List<str>
     deferredBindDepth: int
     defs: List<str>
-    defSeen: Map<str, bool>
+    defSeen: Set<str>
     recvDefs: List<str>
-    recvDefSeen: Map<str, bool>
+    recvDefSeen: Set<str>
     refs: List<str>
-    refSeen: Map<str, bool>
+    refSeen: Set<str>
     recvRefs: List<str>
-    recvRefSeen: Map<str, bool>
+    recvRefSeen: Set<str>
     syms: List<SymbolDefInfo>
     atStmtStart: bool
 
@@ -274,12 +274,12 @@ class ScopeWalker {
     ##
     ## @param toks Token list produced by tokenizeUpSource.
     func init(toks: List<ScopeToken>) {
-        this.toks = toks; this.scopes = [Map<str, bool>()]; this.exprLambdaDepths = List<int>()
+        this.toks = toks; this.scopes = [Set<str>()]; this.exprLambdaDepths = List<int>()
         this.classDepths = List<int>(); this.enumDepths = List<int>(); this.pendingVars = List<str>()
         this.deferredBinds = List<str>(); this.deferredBindDepth = -1; this.defs = List<str>()
-        this.defSeen = Map<str, bool>(); this.recvDefs = List<str>(); this.recvDefSeen = Map<str, bool>()
-        this.refs = List<str>(); this.refSeen = Map<str, bool>(); this.recvRefs = List<str>()
-        this.recvRefSeen = Map<str, bool>(); this.syms = List<SymbolDefInfo>(); this.atStmtStart = true
+        this.defSeen = Set<str>(); this.recvDefs = List<str>(); this.recvDefSeen = Set<str>()
+        this.refs = List<str>(); this.refSeen = Set<str>(); this.recvRefs = List<str>()
+        this.recvRefSeen = Set<str>(); this.syms = List<SymbolDefInfo>(); this.atStmtStart = true
     }
 
     ## Return current lexical nesting depth (0 at cell top-level).
@@ -305,7 +305,7 @@ class ScopeWalker {
     ## @param name Identifier to bind.
     func bindTop(name: str) -> nil {
         if len(name) > 0 && !isIgnoredScopeIdent(name) {
-            this.scopes[len(this.scopes) - 1].set(name, true)
+            this.scopes[len(this.scopes) - 1].add(name)
         }
     }
 
@@ -422,8 +422,8 @@ class ScopeWalker {
         if afterArrowIdx < len(this.toks) && this.toks[afterArrowIdx].text == "{" {
             for pi in range(len(params)) { this.pendingVars.push(params[pi]) }
         } else {
-            frame = Map<str, bool>()
-            for pi in range(len(params)) { frame.set(params[pi], true) }
+            frame = Set<str>()
+            for pi in range(len(params)) { frame.add(params[pi]) }
             this.scopes.push(frame)
             this.exprLambdaDepths.push(this.depth())
         }
@@ -504,8 +504,8 @@ class ScopeWalker {
                 }
             }
             this.flushDeferred()
-            frame = Map<str, bool>()
-            for pi in range(len(this.pendingVars)) { frame.set(this.pendingVars[pi], true) }
+            frame = Set<str>()
+            for pi in range(len(this.pendingVars)) { frame.add(this.pendingVars[pi]) }
             this.pendingVars = List<str>()
             this.scopes.push(frame)
             this.atStmtStart = true
@@ -633,9 +633,9 @@ func analyzeUpCodeScope(src: str) -> CellScopeInfo {
 ## @return CellScopeInfo containing SQL definitions and reactive variable/table references.
 func analyzeSqlCellScope(src: str) -> CellScopeInfo {
     defs = List<str>()
-    defSeen = Map<str, bool>()
+    defSeen = Set<str>()
     refs = List<str>()
-    refSeen = Map<str, bool>()
+    refSeen = Set<str>()
     syms = List<SymbolDefInfo>()
     lines = src.split("\n")
     for li in range(len(lines)) {

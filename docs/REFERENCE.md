@@ -1,6 +1,6 @@
 # upnote API Reference
 
-Complete API reference for `upnote` covering 363 exported symbols across 24 modules.
+Complete API reference for `upnote` covering 360 exported symbols across 24 modules.
 
 ## Modules
 
@@ -16,12 +16,12 @@ Complete API reference for `upnote` covering 363 exported symbols across 24 modu
 | [Autosave & Snapshot History](#history) | `src/history.up` | 14 | Point-in-time notebook snapshots, cell-level diff calculation, and version restore. |
 | [Kernel Binary Cache & Codegen](#kernel_cache) | `src/kernel_cache.up` | 17 | Content-addressed native cell binary cache, parameterized widget codegen, and stdout/telemetry parsers. |
 | [Native up Kernel](#kernel) | `src/kernel.up` | 35 | UpFlow parallel wave execution, SQL cell evaluation, Auto/Lazy reactive modes, timeout enforcement, and cooperative cancellation. |
-| [Execution Profiler & Timeline](#profiler) | `src/profiler.up` | 11 | Per-cell wall, compile, exec, CPU, peak RSS, and allocation telemetry with parallel speedup analysis and Gantt timelines. |
+| [Execution Profiler & Timeline](#profiler) | `src/profiler.up` | 9 | Per-cell wall, compile, exec, CPU, peak RSS, and allocation telemetry with parallel speedup analysis and Gantt timelines. |
 | [Terminal & upterm Visualizers](#terminal) | `src/terminal.up` | 14 | Inline Kitty, iTerm2/OSC 1337, Sixel, upterm OSC 7770/7771, Unicode Braille charts, audio waveforms, and box-drawing tables. |
 | [Notebook Exporters](#export) | `src/export.up` | 10 | Standalone Light/Dark HTML with profiling panel, GitHub Markdown, runnable .up scripts, and upterm/terminal rendering. |
 | [Live Webview Assets (uptrans)](#webui_assets) | `src/webui_assets.up` | 4 | Embedded JavaScript and CSS assets compiled from webui/src/app.up via uptrans for self-contained live notebook serving. |
 | [Security & Authentication](#auth) | `src/auth.up` | 14 | Salted SHA-256 password verification, session cookies, and static bearer tokens. |
-| [Workspace File Explorer](#files) | `src/files.up` | 14 | Path-traversal-safe directory listing, folder and notebook creation, renaming, deletion, and file persistence for notebook workspaces. |
+| [Workspace File Explorer](#files) | `src/files.up` | 13 | Path-traversal-safe directory listing, folder and notebook creation, renaming, deletion, and file persistence for notebook workspaces. |
 | [Third-Party Extension Host](#extensions) | `src/extensions.up` | 15 | Workspace extension discovery, manifest validation, static asset serving, and CLI scaffolding. |
 | [Controllable & Custom Widgets](#widgets) | `src/widgets.up` | 23 | Widget builders, custom HTML widget registration, and upterm OSC 7771/7772 bidirectional events. |
 | [Ecosystem Visualizers & Syntax Highlighting](#visualizers) | `src/visualizers.up` | 14 | Rich HTML and upterm OSC 7770 visualizers for up.plot, up.data, up.num, up.audio, up.image, and up.ml plus up syntax highlighters. |
@@ -883,14 +883,14 @@ Returns: Ordered list of ScopeToken entries.
 ### `pushUniqueStr`
 
 ```up
-func pushUniqueStr(out: List<str>, seen: Map<str, bool>, item: str) -> nil
+func pushUniqueStr(out: List<str>, seen: Set<str>, item: str) -> nil
 ```
 
 Add a unique string to an output list using a deduplication set.
 
 Parameters:
 - `out`: Target list.
-- `seen`: Deduplication map.
+- `seen`: Deduplication set.
 - `item`: String to append if unseen.
 
 ### `parseParamList`
@@ -962,7 +962,7 @@ Stateful lexical scope walker computing exact definitions, local bindings, shado
 
 Fields:
 - `toks: List<ScopeToken>`
-- `scopes: List<Map<str, bool>>`
+- `scopes: List<Set<str>>`
 - `exprLambdaDepths: List<int>`
 - `classDepths: List<int>`
 - `enumDepths: List<int>`
@@ -970,13 +970,13 @@ Fields:
 - `deferredBinds: List<str>`
 - `deferredBindDepth: int`
 - `defs: List<str>`
-- `defSeen: Map<str, bool>`
+- `defSeen: Set<str>`
 - `recvDefs: List<str>`
-- `recvDefSeen: Map<str, bool>`
+- `recvDefSeen: Set<str>`
 - `refs: List<str>`
-- `refSeen: Map<str, bool>`
+- `refSeen: Set<str>`
 - `recvRefs: List<str>`
-- `recvRefSeen: Map<str, bool>`
+- `recvRefSeen: Set<str>`
 - `syms: List<SymbolDefInfo>`
 - `atStmtStart: bool`
 
@@ -2871,34 +2871,6 @@ Parameters:
 
 Returns: Formatted string such as "0 B", "512 KB", or "3.42 MB".
 
-### `profRepeat`
-
-```up
-func profRepeat(glyph: str, count: int) -> str
-```
-
-Repeat a UTF-8 glyph string count times for bar rendering.
-
-Parameters:
-- `glyph`: String to repeat.
-- `count`: Repetition count.
-
-Returns: Repeated string.
-
-### `profPadRight`
-
-```up
-func profPadRight(text: str, width: int) -> str
-```
-
-Pad a label string with trailing spaces to reach a target width.
-
-Parameters:
-- `text`: Input text.
-- `width`: Minimum character width.
-
-Returns: Right-padded string.
-
 ### `buildNotebookProfile`
 
 ```up
@@ -3332,7 +3304,7 @@ Fields:
 - `passwordSalt: str`
 - `passwordHash: str`
 - `apiToken: str`
-- `activeSessions: Map<str, bool>`
+- `activeSessions: Set<str>`
 
 ### `AuthConfig.init`
 
@@ -3561,19 +3533,6 @@ Parameters:
 - `relPath`: Candidate relative path.
 
 Returns: True when the path stays safely inside the workspace root.
-
-### `str.isLexAfter`
-
-```up
-func str.isLexAfter(other: str) -> bool
-```
-
-Compare two strings lexicographically by byte value (case-insensitive).
-
-Parameters:
-- `other`: Comparison string.
-
-Returns: True when this string sorts after other.
 
 ### `[WorkspaceFileEntry].sortExplorer`
 

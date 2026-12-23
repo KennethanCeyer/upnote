@@ -317,27 +317,20 @@ func sortSqlTable(tbl: SqlTable, orderSpec: str) -> nil {
     desc = len(parts) >= 2 && parts[len(parts) - 1].trim().toUpper() == "DESC"
     ci = tbl.colIndex(colName)
     if ci < 0 { return }
-    n = len(tbl.rows)
-    for i in range(n) {
-        for j in range(i + 1, n) {
-            a = tbl.rows[i][ci]
-            b = tbl.rows[j][ci]
-            cmp = 0
-            if sqlIsNumeric(a) && sqlIsNumeric(b) {
-                fa = a.toFloat()
-                fb = b.toFloat()
-                if fa > fb { cmp = 1 } else if fa < fb { cmp = -1 }
-            } else {
-                if a > b { cmp = 1 } else if a < b { cmp = -1 }
-            }
-            swap = (cmp > 0 && !desc) || (cmp < 0 && desc)
-            if swap {
-                tmp = tbl.rows[i]
-                tbl.rows[i] = tbl.rows[j]
-                tbl.rows[j] = tmp
-            }
+    tbl.rows.sort((ra, rb) => {
+        a = ra[ci]
+        b = rb[ci]
+        cmp = 0
+        if sqlIsNumeric(a) && sqlIsNumeric(b) {
+            fa = a.toFloat()
+            fb = b.toFloat()
+            if fa > fb { cmp = 1 } else if fa < fb { cmp = -1 }
+        } else {
+            if a > b { cmp = 1 } else if a < b { cmp = -1 }
         }
-    }
+        if desc { return -cmp }
+        return cmp
+    })
 }
 
 ## Execute a SELECT query against the in-memory table catalog and return the resulting SqlTable.

@@ -1,5 +1,6 @@
 # upnote: Strict per-cell profiling telemetry (wall, compile, exec, CPU, peak RSS, allocations) and timeline rendering
 
+import strings
 import { Notebook, noteJsonEscape } from model
 import { DagPlan } from dag
 
@@ -108,28 +109,6 @@ func formatMemoryBytes(byteCount: int) -> str {
         return formatFloat(float(byteCount) / 1024.0, 1) + " KB"
     }
     return formatFloat(float(byteCount) / (1024.0 * 1024.0), 2) + " MB"
-}
-
-## Repeat a UTF-8 glyph string count times for bar rendering.
-##
-## @param glyph String to repeat.
-## @param count Repetition count.
-## @return Repeated string.
-func profRepeat(glyph: str, count: int) -> str {
-    sb = StrBuf()
-    for i in range(count) { sb.append(glyph) }
-    return sb.str()
-}
-
-## Pad a label string with trailing spaces to reach a target width.
-##
-## @param text Input text.
-## @param width Minimum character width.
-## @return Right-padded string.
-func profPadRight(text: str, width: int) -> str {
-    pad = width - len(text)
-    if pad <= 0 { return text }
-    return text + profRepeat(" ", pad)
 }
 
 ## Build an aggregate NotebookProfile from an executed Notebook, its DagPlan, and wall-clock runtime.
@@ -245,9 +224,9 @@ func renderProfileTimeline(prof: NotebookProfile, ansi: bool) -> str {
     for i in range(len(prof.cells)) {
         c = prof.cells[i]
         if c.kind == "markdown" { continue }
-        tag = profPadRight(c.cellId, 6) + " w" + str(c.waveIndex) + " "
+        tag = strings.padRight(c.cellId, 6, " ") + " w" + str(c.waveIndex) + " "
         if c.cacheHit {
-            bar = profRepeat("░", 4) + profRepeat(" ", barWidth - 4)
+            bar = strings.repeat("░", 4) + strings.repeat(" ", barWidth - 4)
             sb.append("  " + tag + "[" + bar + "] CACHED   0us (rss " + formatMemoryBytes(c.peakRssBytes) + ")\n")
             continue
         }
@@ -260,11 +239,11 @@ func renderProfileTimeline(prof: NotebookProfile, ansi: bool) -> str {
         }
         if c.compileUs > 0 && compCols == 0 && totalCols >= 2 { compCols = 1 }
         execCols = totalCols - compCols
-        barStr = profRepeat("▓", compCols) + profRepeat("█", execCols) + profRepeat(" ", barWidth - totalCols)
+        barStr = strings.repeat("▓", compCols) + strings.repeat("█", execCols) + strings.repeat(" ", barWidth - totalCols)
         if ansi {
-            barStr = esc + "[36m" + profRepeat("▓", compCols) + esc + "[32m" + profRepeat("█", execCols) + esc + "[0m" + profRepeat(" ", barWidth - totalCols)
+            barStr = esc + "[36m" + strings.repeat("▓", compCols) + esc + "[32m" + strings.repeat("█", execCols) + esc + "[0m" + strings.repeat(" ", barWidth - totalCols)
         }
-        sb.append("  " + tag + "[" + barStr + "] wall=" + profPadRight(formatDurationUs(c.wallUs), 9) + " cmp=" + profPadRight(formatDurationUs(c.compileUs), 8) + " exe=" + profPadRight(formatDurationUs(c.execUs), 8) + " rss=" + formatMemoryBytes(c.peakRssBytes) + "\n")
+        sb.append("  " + tag + "[" + barStr + "] wall=" + strings.padRight(formatDurationUs(c.wallUs), 9, " ") + " cmp=" + strings.padRight(formatDurationUs(c.compileUs), 8, " ") + " exe=" + strings.padRight(formatDurationUs(c.execUs), 8, " ") + " rss=" + formatMemoryBytes(c.peakRssBytes) + "\n")
     }
     sb.append("──────────────────────────────────────────────────────────────────────────────\n")
     sb.append("  legend: ▓ compile  █ execute  ░ cache hit\n")

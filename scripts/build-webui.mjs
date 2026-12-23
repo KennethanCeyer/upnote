@@ -116,12 +116,11 @@ function compileWebUiAssets() {
     const combinedUpPath = path.join(tmpDir, "upnote-studio.up");
     const outJsPath = path.join(tmpDir, "upnote-app.js");
     fs.writeFileSync(combinedUpPath, combinedUpChunks.join("\n\n"), "utf8");
-    execFileSync(bin, ["emit-js", combinedUpPath, "-o", outJsPath, "--no-sourcemap", "--no-check"], {
+    execFileSync(bin, ["emit-js", combinedUpPath, "-o", outJsPath, "--format", "script", "--no-sourcemap", "--no-check"], {
       cwd: repoRoot,
       stdio: "inherit"
     });
-    const rawJs = fs.readFileSync(outJsPath, "utf8").trim();
-    const jsText = rawJs.replace(/^export\s+(?=(?:async\s+)?function\b)/gm, "");
+    const jsText = fs.readFileSync(outJsPath, "utf8").trim();
     if (jsText.includes(".innerHTML") || jsText.includes("window.confirm(") || jsText.includes("window.alert(")) {
       throw new Error("Security gate failed: compiled WebUI bundle contains forbidden .innerHTML, window.confirm, or window.alert");
     }

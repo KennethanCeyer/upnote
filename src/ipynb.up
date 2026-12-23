@@ -63,7 +63,7 @@ func appendIpynbCell(sb: StrBuf, c: Cell) -> nil {
 ## @return Valid .ipynb JSON string.
 func serializeIpynbJson(nb: Notebook) -> str {
     sb = StrBuf()
-    sb.append("{\"nbformat\":4,\"nbformat_minor\":5,\"metadata\":{\"kernelspec\":{\"name\":\"upnote\",\"display_name\":\"up 0.4 (upnote)\",\"language\":\"" + noteJsonEscape(nb.language) + "\"},\"title\":\"" + noteJsonEscape(nb.title) + "\",\"author\":\"" + noteJsonEscape(nb.author) + "\",\"executionMode\":\"" + noteJsonEscape(nb.executionMode) + "\"},\"cells\":[")
+    sb.append("{\"nbformat\":4,\"nbformat_minor\":5,\"metadata\":{\"kernelspec\":{\"name\":\"upnote\",\"display_name\":\"up 0.5 (upnote)\",\"language\":\"" + noteJsonEscape(nb.language) + "\"},\"title\":\"" + noteJsonEscape(nb.title) + "\",\"author\":\"" + noteJsonEscape(nb.author) + "\",\"executionMode\":\"" + noteJsonEscape(nb.executionMode) + "\"},\"cells\":[")
     for i in range(len(nb.cells)) {
         if i > 0 { sb.append(",") }
         appendIpynbCell(sb, nb.cells[i])

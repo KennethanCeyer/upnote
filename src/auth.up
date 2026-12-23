@@ -9,7 +9,7 @@ class AuthConfig {
     passwordSalt: str
     passwordHash: str
     apiToken: str
-    activeSessions: Map<str, bool>
+    activeSessions: Set<str>
 
     ## Initialize an AuthConfig (disabled by default when password and token are both empty).
     ##
@@ -19,7 +19,7 @@ class AuthConfig {
         this.passwordSalt = "upnote_v2_salt"
         this.passwordHash = ""
         this.apiToken = token
-        this.activeSessions = Map<str, bool>()
+        this.activeSessions = Set<str>()
         this.enabled = len(password) > 0 || len(token) > 0
         if len(password) > 0 {
             this.passwordHash = hashPasswordWithSalt(password, this.passwordSalt)
@@ -43,9 +43,9 @@ class AuthConfig {
     ## @return Session token string on success, or empty string on failure.
     func login(candidate: str) -> str {
         if !this.verifyPassword(candidate) { return "" }
-        seed = this.passwordSalt + ":" + str(time.nowMs()) + ":" + str(len(this.activeSessions))
+        seed = this.passwordSalt + ":" + str(time.nowMs()) + ":" + str(this.activeSessions.len())
         tok = crypto.sha256(seed)
-        this.activeSessions.set(tok, true)
+        this.activeSessions.add(tok)
         return tok
     }
 

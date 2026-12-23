@@ -379,7 +379,7 @@ func renderStudioWorkspaceHtml() -> str {
   <div class="sb-left">
     <span id="sbMode" class="sb-mode" title="Keyboard mode (Esc for Command, Enter for Edit)">CMD</span>
     <span class="sb-sep" aria-hidden="true"></span>
-    <span id="sbKernel">up 0.4 kernel</span>
+    <span id="sbKernel">up 0.5 kernel</span>
     <span class="sb-sep" aria-hidden="true"></span>
     <span id="sbStats">0 cells</span>
   </div>
