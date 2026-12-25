@@ -32,7 +32,7 @@ async function resolveBundler() {
   }
   fs.mkdirSync(cacheDir, { recursive: true });
   const target = path.join(cacheDir, "uptrans");
-  const resp = await fetch("https://github.com/KennethanCeyer/uptrans/releases/download/v0.3.0/uptrans-linux-x86_64", {
+  const resp = await fetch("https://github.com/KennethanCeyer/uptrans/releases/download/v0.3.1/uptrans-linux-x86_64", {
     redirect: "follow"
   });
   if (!resp.ok) throw new Error("Failed to download uptrans: " + resp.status);
@@ -122,14 +122,13 @@ async function main() {
       "--html",
       "index.html",
       "--public-dir",
-      "public",
-      "--no-check"
+      "public"
     ],
     { cwd: rootDir, stdio: "inherit" }
   );
 
   console.log("[build] emitting SSR modules via emit-js");
-  execFileSync(bin, ["emit-js", "src", "-o", ".ssr", "--no-check"], {
+  execFileSync(bin, ["emit-js", "src", "-o", ".ssr"], {
     cwd: rootDir,
     stdio: "inherit"
   });

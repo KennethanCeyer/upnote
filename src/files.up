@@ -1,8 +1,9 @@
 # upnote: Safe workspace file explorer service with path-traversal protection and folder/notebook CRUD
 
 import file
+import json
 import path
-import { createStarterNotebook, noteJsonEscape } from model
+import { createStarterNotebook } from model
 
 ## Metadata record for a single file or directory in the notebook workspace explorer.
 class WorkspaceFileEntry {
@@ -30,7 +31,7 @@ class WorkspaceFileEntry {
     func toJson() -> str {
         dStr = "false"
         if this.isDir { dStr = "true" }
-        return "{\"name\":\"" + noteJsonEscape(this.name) + "\",\"path\":\"" + noteJsonEscape(this.relPath) + "\",\"isDir\":" + dStr + ",\"size\":" + str(this.sizeBytes) + "}"
+        return "{\"name\":" + json.quote(this.name) + ",\"path\":" + json.quote(this.relPath) + ",\"isDir\":" + dStr + ",\"size\":" + str(this.sizeBytes) + "}"
     }
 }
 
@@ -102,7 +103,7 @@ func listWorkspaceEntries(rootDir: str, relDir: str) -> List<WorkspaceFileEntry>
 func listWorkspaceJson(rootDir: str, relDir: str) -> str {
     entries = listWorkspaceEntries(rootDir, relDir)
     sb = StrBuf()
-    sb.append("{\"root\":\"" + noteJsonEscape(relDir) + "\",\"entries\":[")
+    sb.append("{\"root\":" + json.quote(relDir) + ",\"entries\":[")
     for i in range(len(entries)) {
         if i > 0 { sb.append(",") }
         sb.append(entries[i].toJson())

@@ -116,7 +116,7 @@ function compileWebUiAssets() {
     const combinedUpPath = path.join(tmpDir, "upnote-studio.up");
     const outJsPath = path.join(tmpDir, "upnote-app.js");
     fs.writeFileSync(combinedUpPath, combinedUpChunks.join("\n\n"), "utf8");
-    execFileSync(bin, ["emit-js", combinedUpPath, "-o", outJsPath, "--format", "script", "--no-sourcemap", "--no-check"], {
+    execFileSync(bin, ["emit-js", combinedUpPath, "-o", outJsPath, "--format", "script", "--no-sourcemap"], {
       cwd: repoRoot,
       stdio: "inherit"
     });

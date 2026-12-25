@@ -15,7 +15,7 @@ let varFilterQuery = ""
 let runningCells = {}
 let runningStartMs = {}
 let elapsedTimerId = null
-let activeRunController = null
+let activeRunController: AbortController? = null
 let editingCells = {}
 let tableSortState = {}
 let tablePageState = {}
@@ -156,7 +156,7 @@ func appendChildren(parent, children) {
     }
 }
 
-func domEl(tag, attrs, children) {
+func domEl(tag, attrs = null, children = null) {
     const el = document.createElement(tag)
     if (attrs) {
         const keys = Object.keys(attrs)
@@ -188,7 +188,7 @@ func domEl(tag, attrs, children) {
 
 func iconEl(cls) { return domEl("i", { className: cls, "aria-hidden": "true" }) }
 
-func svgEl(tag, attrs, children) {
+func svgEl(tag, attrs = null, children = null) {
     const el = document.createElementNS(SVG_NS, tag)
     if (attrs) {
         const keys = Object.keys(attrs)
@@ -202,7 +202,7 @@ func svgEl(tag, attrs, children) {
     return el
 }
 
-func isSafeUrl(raw, isMedia) {
+func isSafeUrl(raw, isMedia = false) {
     const s = String(raw || "").trim()
     if (!s) { return false }
     const low = s.toLowerCase().replace(/[\u0000-\u0020]+/g, "")
@@ -360,7 +360,7 @@ func clearCellsRunning(ids) {
     }
 }
 
-func setStatus(msg, state) {
+func setStatus(msg, state = "") {
     const el = document.getElementById("statusMsg")
     if (el) { el.textContent = msg }
     const dot = document.getElementById("kernelDot")
@@ -369,7 +369,7 @@ func setStatus(msg, state) {
     }
 }
 
-func showToast(message, opts) {
+func showToast(message, opts = null) {
     const region = document.getElementById("toastRegion")
     if (!region) { return }
     const cfg = opts || {}

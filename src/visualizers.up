@@ -1,7 +1,7 @@
 # upnote: Rich ecosystem visualizers (up.data, up.num, up.audio, up.image, up.ml, up.plot), syntax highlighting, and upterm OSC 7770 bridge
 
 import json
-import { CellOutput, htmlEscape, isIdentChar, isUpKeyword, noteJsonEscape, sliceBytes } from model
+import { CellOutput, htmlEscape, isIdentChar, isUpKeyword, sliceBytes } from model
 
 ## Escape HTML special characters for visualizer markup.
 ##
@@ -375,6 +375,6 @@ func encodeUptermOutputOsc(out: CellOutput) -> str {
     if out.data.trim().startsWith("{") {
         return esc + "]7770;" + out.data + bel
     }
-    wrapped = "{\"mime\":\"" + noteJsonEscape(out.mime) + "\",\"svg\":\"" + noteJsonEscape(out.data) + "\"}"
+    wrapped = "{\"mime\":" + json.quote(out.mime) + ",\"svg\":" + json.quote(out.data) + "}"
     return esc + "]7770;" + wrapped + bel
 }

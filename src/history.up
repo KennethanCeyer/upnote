@@ -1,7 +1,8 @@
 # upnote: Autosave and versioned snapshot history with cell-level diff and restore
 
+import json
 import time
-import { Cell, Notebook, noteJsonEscape, parseUpnbJson } from model
+import { Cell, Notebook, parseUpnbJson } from model
 
 ## Immutable point-in-time snapshot of a Notebook document.
 class NotebookSnapshot {
@@ -76,10 +77,10 @@ func countSourceLines(src: str) -> int {
 ## @return Ordered list of CellDiff entries describing added, removed, modified, and unchanged cells.
 func diffNotebooks(before: Notebook, after: Notebook) -> List<CellDiff> {
     diffs = List<CellDiff>()
-    seen = Map<str, bool>()
+    seen = Set<str>()
     for i in range(len(after.cells)) {
         cur = after.cells[i]
-        seen.set(cur.id, true)
+        seen.add(cur.id)
         oldIdx = before.findCell(cur.id)
         if oldIdx < 0 {
             aLines = countSourceLines(cur.source)
@@ -126,11 +127,11 @@ func cellDiffsToJson(snapshotId: str, diffs: List<CellDiff>) -> str {
         else if ct == "modified" { modified += 1 }
     }
     sb = StrBuf()
-    sb.append("{\"snapshotId\":\"" + noteJsonEscape(snapshotId) + "\",\"added\":" + str(added) + ",\"removed\":" + str(removed) + ",\"modified\":" + str(modified) + ",\"diffs\":[")
+    sb.append("{\"snapshotId\":" + json.quote(snapshotId) + ",\"added\":" + str(added) + ",\"removed\":" + str(removed) + ",\"modified\":" + str(modified) + ",\"diffs\":[")
     for i in range(len(diffs)) {
         if i > 0 { sb.append(",") }
         d = diffs[i]
-        sb.append("{\"cellId\":\"" + noteJsonEscape(d.cellId) + "\",\"changeType\":\"" + noteJsonEscape(d.changeType) + "\",\"kind\":\"" + noteJsonEscape(d.kind) + "\",\"beforeLines\":" + str(d.beforeLines) + ",\"afterLines\":" + str(d.afterLines) + ",\"beforeSource\":\"" + noteJsonEscape(d.beforeSource) + "\",\"afterSource\":\"" + noteJsonEscape(d.afterSource) + "\",\"summary\":\"" + noteJsonEscape(d.summary) + "\"}")
+        sb.append("{\"cellId\":" + json.quote(d.cellId) + ",\"changeType\":" + json.quote(d.changeType) + ",\"kind\":" + json.quote(d.kind) + ",\"beforeLines\":" + str(d.beforeLines) + ",\"afterLines\":" + str(d.afterLines) + ",\"beforeSource\":" + json.quote(d.beforeSource) + ",\"afterSource\":" + json.quote(d.afterSource) + ",\"summary\":" + json.quote(d.summary) + "}")
     }
     sb.append("]}")
     return sb.str()
@@ -216,7 +217,7 @@ class SnapshotHistory {
         for i in range(n) {
             if i > 0 { sb.append(",") }
             s = this.snapshots[n - 1 - i]
-            sb.append("{\"id\":\"" + noteJsonEscape(s.id) + "\",\"label\":\"" + noteJsonEscape(s.label) + "\",\"timestampMs\":" + str(s.timestampMs) + ",\"cellCount\":" + str(s.cellCount) + "}")
+            sb.append("{\"id\":" + json.quote(s.id) + ",\"label\":" + json.quote(s.label) + ",\"timestampMs\":" + str(s.timestampMs) + ",\"cellCount\":" + str(s.cellCount) + "}")
         }
         sb.append("]}")
         return sb.str()

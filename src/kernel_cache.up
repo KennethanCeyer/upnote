@@ -2,9 +2,10 @@
 
 import crypto
 import file
+import json
 import os
 import path
-import { Cell, CellOutput, Notebook, WidgetSpec, noteJsonEscape, sliceBytes } from model
+import { Cell, CellOutput, Notebook, WidgetSpec, sliceBytes } from model
 
 ## Parsed internal profiling marker extracted from an instrumented cell binary.
 class CellProfMarker {
@@ -79,14 +80,14 @@ func kcWidgetDeclLine(w: WidgetSpec) -> str {
             dStart = w.value.sliceBytes(0, sep).trim()
             dEnd = w.value.sliceBytes(sep + 2, len(w.value) - sep - 2).trim()
         }
-        return w.varName + "_start = \"" + noteJsonEscape(dStart) + "\"\n" + w.varName + "_end = \"" + noteJsonEscape(dEnd) + "\"\n" + w.varName + " = \"" + noteJsonEscape(w.value) + "\""
+        return w.varName + "_start = " + json.quote(dStart) + "\n" + w.varName + "_end = " + json.quote(dEnd) + "\n" + w.varName + " = " + json.quote(w.value)
     }
     if w.kind == "table" {
         idx = 0
         if len(w.value.trim()) > 0 { idx = w.value.trim().toInt() }
         rowJson = "{}"
         if idx >= 0 && idx < len(w.options) { rowJson = w.options[idx] }
-        return w.varName + "_index = " + str(idx) + "\n" + w.varName + "_row = \"" + noteJsonEscape(rowJson) + "\"\n" + w.varName + " = \"" + noteJsonEscape(rowJson) + "\""
+        return w.varName + "_index = " + str(idx) + "\n" + w.varName + "_row = " + json.quote(rowJson) + "\n" + w.varName + " = " + json.quote(rowJson)
     }
     if w.kind == "checkbox" || w.kind == "toggle" {
         low = w.value.trim().toLower()
@@ -98,7 +99,7 @@ func kcWidgetDeclLine(w: WidgetSpec) -> str {
         if len(w.value.trim()) > 0 { cnt = w.value.trim().toInt() }
         return w.varName + " = " + str(cnt)
     }
-    return w.varName + " = \"" + noteJsonEscape(w.value) + "\""
+    return w.varName + " = " + json.quote(w.value)
 }
 
 ## Format a widget control binding as a value-invariant parameterized declaration reading UPW:<varName>=<hex> args at runtime.
@@ -168,7 +169,7 @@ func kcBinCacheStatsJson() -> str {
             }
         }
     }
-    return "{\"dir\":\"" + noteJsonEscape(dir) + "\",\"entries\":" + str(entries) + ",\"bytes\":" + str(totalBytes) + "}"
+    return "{\"dir\":" + json.quote(dir) + ",\"entries\":" + str(entries) + ",\"bytes\":" + str(totalBytes) + "}"
 }
 
 ## Remove all cached native cell binaries from the binary cache directory.
@@ -323,15 +324,15 @@ func __upnote_cpu_us(fallbackUs: int) -> int {
 ## @return Complete compilable .up source string with UPNOTE_PROF instrumentation and widget arg decoding.
 func kcBuildCellSource(preludeImports: List<str>, preludeTopDecls: List<str>, preludeBody: List<str>, cell: Cell) -> str {
     sb = StrBuf()
-    seenImp = Map<str, bool>()
+    seenImp = Set<str>()
     baseImps = ["import time", "import os", "import file"]
     for bi in range(len(baseImps)) {
-        seenImp.set(baseImps[bi], true)
+        seenImp.add(baseImps[bi])
         sb.append(baseImps[bi] + "\n")
     }
     for i in range(len(preludeImports)) {
         imp = preludeImports[i]
-        if !seenImp.has(imp) { seenImp.set(imp, true); sb.append(imp + "\n") }
+        if !seenImp.has(imp) { seenImp.add(imp); sb.append(imp + "\n") }
     }
     cellLines = cell.source.split("\n")
     cellTopDecls = List<str>()
@@ -342,7 +343,7 @@ func kcBuildCellSource(preludeImports: List<str>, preludeTopDecls: List<str>, pr
         ln = cellLines[i]
         tr = ln.trim()
         if !inTopBlock && tr.startsWith("import ") {
-            if !seenImp.has(tr) { seenImp.set(tr, true); sb.append(tr + "\n") }
+            if !seenImp.has(tr) { seenImp.add(tr); sb.append(tr + "\n") }
             continue
         }
         if !inTopBlock && (tr.startsWith("func ") || tr.startsWith("class ") || tr.startsWith("struct ") || tr.startsWith("enum ")) {

@@ -2,7 +2,7 @@
 
 import json
 import os
-import { Cell, Notebook, jsonEscape, noteJsonEscape, parseUpnbJson, parseWidgetJson, recoverUpnbJson } from model
+import { Cell, Notebook, jsonEscape, parseUpnbJson, parseWidgetJson, recoverUpnbJson } from model
 import { parseIpynbJson, serializeIpynbJson } from ipynb
 import { buildNotebookDag, dagToJson, variablesToJson } from dag
 import { buildNotebookProfile, profileToJson } from profiler
@@ -266,7 +266,7 @@ func routeExports(ctx: NoteServerContext, method: str, reqPath: str, body: str) 
         try {
             ctx.nb = parseIpynbJson(body)
             ctx.lastWallUs = 0
-            return NoteHttpResponse(200, "OK", "application/json", "{\"ok\":true,\"cells\":" + str(len(ctx.nb.cells)) + ",\"title\":\"" + noteJsonEscape(ctx.nb.title) + "\"}")
+            return NoteHttpResponse(200, "OK", "application/json", "{\"ok\":true,\"cells\":" + str(len(ctx.nb.cells)) + ",\"title\":" + json.quote(ctx.nb.title) + "}")
         } catch e {
             return NoteHttpResponse(400, "Bad Request", "application/json", "{\"error\":\"invalid ipynb payload\"}")
         }
@@ -335,7 +335,7 @@ func routeFilesAndExtensions(ctx: NoteServerContext, method: str, reqPath: str, 
         if !doc.isValid() || !doc.has("path") { return NoteHttpResponse(400, "Bad Request", "application/json", "{\"error\":\"path required\"}") }
         try {
             txt = readWorkspaceFile(ctx.rootDir, doc.get("path").asStr())
-            return NoteHttpResponse(200, "OK", "application/json", "{\"ok\":true,\"content\":\"" + noteJsonEscape(txt) + "\"}")
+            return NoteHttpResponse(200, "OK", "application/json", "{\"ok\":true,\"content\":" + json.quote(txt) + "}")
         } catch e { return NoteHttpResponse(404, "Not Found", "application/json", "{\"error\":\"file not found\"}") }
     }
     if method == "POST" && reqPath == "/api/files/create" {
@@ -555,7 +555,7 @@ func routeKernelAndWidgets(ctx: NoteServerContext, method: str, reqPath: str, bo
         nbFile = ctx.activePath
         if len(nbFile) == 0 { nbFile = "notebook.upnb" }
         out = ReplSession(ctx.nb, nbFile, ctx.rootDir).evalLine("" + doc.get("command").asStr())
-        return NoteHttpResponse(200, "OK", "application/json", "{\"ok\":true,\"output\":\"" + noteJsonEscape(out) + "\"}")
+        return NoteHttpResponse(200, "OK", "application/json", "{\"ok\":true,\"output\":" + json.quote(out) + "}")
     }
     return routePass()
 }

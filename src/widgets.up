@@ -1,7 +1,7 @@
 # upnote: Controllable widget builders (ui.slider/number/text/dropdown/checkbox/dateRange/tabs/table), custom registry, and upterm OSC 7771/7772 protocol
 
 import json
-import { WidgetSpec, htmlEscape, noteJsonEscape, sliceBytes } from model
+import { WidgetSpec, htmlEscape, sliceBytes } from model
 
 ## Descriptor for a user-registered custom widget template usable in web UI and upterm.
 class CustomWidgetDef {
@@ -270,10 +270,10 @@ func buttonWidget(varName: str, label: str) -> WidgetSpec {
 ## @return OSC 7771 framed escape sequence.
 func encodeUptermWidgetOsc(cellId: str, spec: WidgetSpec) -> str {
     sb = StrBuf()
-    sb.append(chr(27) + "]7771;{\"widgetId\":\"" + noteJsonEscape(spec.varName) + "\",\"cellId\":\"" + noteJsonEscape(cellId) + "\",\"kind\":\"" + noteJsonEscape(spec.kind) + "\",\"label\":\"" + noteJsonEscape(spec.label) + "\",\"value\":\"" + noteJsonEscape(spec.value) + "\",\"min\":" + formatFloat(spec.minVal, 4) + ",\"max\":" + formatFloat(spec.maxVal, 4) + ",\"step\":" + formatFloat(spec.step, 4) + ",\"options\":[")
+    sb.append(chr(27) + "]7771;{\"widgetId\":" + json.quote(spec.varName) + ",\"cellId\":" + json.quote(cellId) + ",\"kind\":" + json.quote(spec.kind) + ",\"label\":" + json.quote(spec.label) + ",\"value\":" + json.quote(spec.value) + ",\"min\":" + formatFloat(spec.minVal, 4) + ",\"max\":" + formatFloat(spec.maxVal, 4) + ",\"step\":" + formatFloat(spec.step, 4) + ",\"options\":[")
     for i in range(len(spec.options)) {
         if i > 0 { sb.append(",") }
-        sb.append("\"" + noteJsonEscape(spec.options[i]) + "\"")
+        sb.append(json.quote(spec.options[i]))
     }
     sb.append("]}" + chr(7))
     return sb.str()

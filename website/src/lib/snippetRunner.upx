@@ -1,4 +1,4 @@
-// Deterministic browser snippet evaluator aligned with verified `up 0.5.0` outputs.
+// Deterministic browser snippet evaluator aligned with verified `up 0.5.1` outputs.
 import { trackCodeRun } from './analytics.upx'
 
 const SQL_SERVICE_ROWS = [
@@ -143,7 +143,7 @@ export func executeDocSnippet(source) {
         return Promise.resolve({
             ok: true,
             output: output,
-            engine: "up 0.5.0",
+            engine: "up 0.5.1",
             elapsedMs: elapsed
         })
     } catch (err) {
@@ -164,7 +164,7 @@ export func executeDocSnippet(source) {
             ok: false,
             output: "",
             error: errMsg,
-            engine: "up 0.5.0",
+            engine: "up 0.5.1",
             elapsedMs: elapsed
         })
     }

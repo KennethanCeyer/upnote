@@ -1,7 +1,8 @@
 # upnote: Strict per-cell profiling telemetry (wall, compile, exec, CPU, peak RSS, allocations) and timeline rendering
 
+import json
 import strings
-import { Notebook, noteJsonEscape } from model
+import { Notebook } from model
 import { DagPlan } from dag
 
 ## Per-cell execution profile record capturing timing breakdown and memory footprint.
@@ -185,11 +186,11 @@ func buildNotebookProfile(nb: Notebook, plan: DagPlan, totalWallUs: int) -> Note
 ## @return Valid JSON string.
 func profileToJson(prof: NotebookProfile) -> str {
     sb = StrBuf()
-    sb.append("{\"title\":\"" + noteJsonEscape(prof.title) + "\",\"totalWallUs\":" + str(prof.totalWallUs) + ",\"sumCellWallUs\":" + str(prof.sumCellWallUs) + ",\"totalCompileUs\":" + str(prof.totalCompileUs) + ",\"totalExecUs\":" + str(prof.totalExecUs) + ",\"totalCpuUs\":" + str(prof.totalCpuUs) + ",\"peakRssBytes\":" + str(prof.peakRssBytes) + ",\"totalAllocs\":" + str(prof.totalAllocs) + ",\"executedCells\":" + str(prof.executedCells) + ",\"cachedCells\":" + str(prof.cachedCells) + ",\"failedCells\":" + str(prof.failedCells) + ",\"waveCount\":" + str(prof.waveCount) + ",\"parallelSpeedup\":" + formatFloat(prof.parallelSpeedup, 2) + ",\"hotspotCellId\":\"" + noteJsonEscape(prof.hotspotCellId) + "\",\"hotspotWallUs\":" + str(prof.hotspotWallUs) + ",\"cells\":[")
+    sb.append("{\"title\":" + json.quote(prof.title) + ",\"totalWallUs\":" + str(prof.totalWallUs) + ",\"sumCellWallUs\":" + str(prof.sumCellWallUs) + ",\"totalCompileUs\":" + str(prof.totalCompileUs) + ",\"totalExecUs\":" + str(prof.totalExecUs) + ",\"totalCpuUs\":" + str(prof.totalCpuUs) + ",\"peakRssBytes\":" + str(prof.peakRssBytes) + ",\"totalAllocs\":" + str(prof.totalAllocs) + ",\"executedCells\":" + str(prof.executedCells) + ",\"cachedCells\":" + str(prof.cachedCells) + ",\"failedCells\":" + str(prof.failedCells) + ",\"waveCount\":" + str(prof.waveCount) + ",\"parallelSpeedup\":" + formatFloat(prof.parallelSpeedup, 2) + ",\"hotspotCellId\":" + json.quote(prof.hotspotCellId) + ",\"hotspotWallUs\":" + str(prof.hotspotWallUs) + ",\"cells\":[")
     for i in range(len(prof.cells)) {
         if i > 0 { sb.append(",") }
         c = prof.cells[i]
-        sb.append("{\"id\":\"" + noteJsonEscape(c.cellId) + "\",\"kind\":\"" + noteJsonEscape(c.kind) + "\",\"wave\":" + str(c.waveIndex) + ",\"status\":\"" + noteJsonEscape(c.status) + "\",\"cacheHit\":" + str(c.cacheHit) + ",\"wallUs\":" + str(c.wallUs) + ",\"compileUs\":" + str(c.compileUs) + ",\"execUs\":" + str(c.execUs) + ",\"cpuUs\":" + str(c.cpuUs) + ",\"peakRssBytes\":" + str(c.peakRssBytes) + ",\"allocCount\":" + str(c.allocCount) + "}")
+        sb.append("{\"id\":" + json.quote(c.cellId) + ",\"kind\":" + json.quote(c.kind) + ",\"wave\":" + str(c.waveIndex) + ",\"status\":" + json.quote(c.status) + ",\"cacheHit\":" + str(c.cacheHit) + ",\"wallUs\":" + str(c.wallUs) + ",\"compileUs\":" + str(c.compileUs) + ",\"execUs\":" + str(c.execUs) + ",\"cpuUs\":" + str(c.cpuUs) + ",\"peakRssBytes\":" + str(c.peakRssBytes) + ",\"allocCount\":" + str(c.allocCount) + "}")
     }
     sb.append("]}")
     return sb.str()

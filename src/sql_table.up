@@ -1,7 +1,7 @@
 # upnote: In-memory relational SqlTable codec, up.data JSON bridge, and reactive $var SQL parameter interpolator
 
 import json
-import { isIdentChar, isIdentStart, noteJsonEscape, sliceBytes } from model
+import { isIdentChar, isIdentStart, sliceBytes } from model
 
 ## In-memory relational table used by the native upnote SQL engine.
 class SqlTable {
@@ -49,7 +49,7 @@ class SqlTable {
             if i > 0 { sb.append(",") }
             dt = "str"
             if i < len(this.dtypes) { dt = this.dtypes[i] }
-            sb.append("{\"name\":\"" + noteJsonEscape(this.columns[i]) + "\",\"dtype\":\"" + noteJsonEscape(dt) + "\"}")
+            sb.append("{\"name\":" + json.quote(this.columns[i]) + ",\"dtype\":" + json.quote(dt) + "}")
         }
         sb.append("],\"rows\":[")
         for r in range(len(this.rows)) {
@@ -62,13 +62,13 @@ class SqlTable {
                 if c < len(row) { val = row[c] }
                 dt = "str"
                 if c < len(this.dtypes) { dt = this.dtypes[c] }
-                sb.append("\"" + noteJsonEscape(this.columns[c]) + "\":")
+                sb.append(json.quote(this.columns[c]) + ":")
                 if (dt == "int" || dt == "float") && sqlIsNumeric(val) {
                     sb.append(val)
                 } else if dt == "bool" && (val == "true" || val == "false") {
                     sb.append(val)
                 } else {
-                    sb.append("\"" + noteJsonEscape(val) + "\"")
+                    sb.append(json.quote(val))
                 }
             }
             sb.append("}")

@@ -1,11 +1,12 @@
 # upnote: UpFlow parallel reactive wave kernel with SQL execution, timeout/cancellation, lazy/auto mode, and binary caching
 
 import file
+import json
 import os
 import path
 import process
 import time
-import { Cell, CellOutput, Notebook, WidgetSpec, noteJsonEscape } from model
+import { Cell, CellOutput, Notebook, WidgetSpec } from model
 import { DagPlan, buildNotebookDag, buildSubDagWaves, computeCellFingerprints, reactiveDownstream, transitiveUpstream } from dag
 import { buildNotebookProfile } from profiler
 import { executeSqlCell } from sql_engine
@@ -41,7 +42,7 @@ class KernelEvent {
     ##
     ## @return JSON representation of the KernelEvent.
     func toJson() -> str {
-        return "{\"seq\":" + str(this.seq) + ",\"kind\":\"" + noteJsonEscape(this.kind) + "\",\"cellId\":\"" + noteJsonEscape(this.cellId) + "\",\"wave\":" + str(this.waveIndex) + ",\"durationUs\":" + str(this.durationUs) + ",\"detail\":\"" + noteJsonEscape(this.detail) + "\"}"
+        return "{\"seq\":" + str(this.seq) + ",\"kind\":" + json.quote(this.kind) + ",\"cellId\":" + json.quote(this.cellId) + ",\"wave\":" + str(this.waveIndex) + ",\"durationUs\":" + str(this.durationUs) + ",\"detail\":" + json.quote(this.detail) + "}"
     }
 }
 

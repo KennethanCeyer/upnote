@@ -50,14 +50,6 @@ func str.isUpKeyword() -> bool {
     return it == "func" || it == "class" || it == "struct" || it == "enum" || it == "import" || it == "from" || it == "return" || it == "if" || it == "else" || it == "for" || it == "while" || it == "in" || it == "match" || it == "const" || it == "let" || it == "true" || it == "false" || it == "nil" || it == "try" || it == "catch" || it == "throw" || it == "up" || it == "down" || it == "test" || it == "as" || it == "pub" || it == "break" || it == "continue"
 }
 
-## Escape a string for safe JSON serialization.
-##
-## @param s Raw text string.
-## @return JSON-escaped inner text.
-func noteJsonEscape(s: str) -> str {
-    return s.jsonEscape()
-}
-
 ## Rich MIME output attached to an executed notebook cell.
 class CellOutput {
     mime: str
@@ -394,7 +386,7 @@ class Notebook {
     ## @return JSON string representing the full notebook document.
     func toUpnbJson() -> str {
         sb = StrBuf()
-        sb.append("{\"format\":\"upnote/1\",\"title\":\"" + noteJsonEscape(this.title) + "\",\"author\":\"" + noteJsonEscape(this.author) + "\",\"language\":\"" + noteJsonEscape(this.language) + "\",\"executionMode\":\"" + noteJsonEscape(this.executionMode) + "\",\"execSeq\":" + str(this.execSeq) + ",\"cells\":[")
+        sb.append("{\"format\":\"upnote/1\",\"title\":" + json.quote(this.title) + ",\"author\":" + json.quote(this.author) + ",\"language\":" + json.quote(this.language) + ",\"executionMode\":" + json.quote(this.executionMode) + ",\"execSeq\":" + str(this.execSeq) + ",\"cells\":[")
         for i in range(len(this.cells)) {
             if i > 0 { sb.append(",") }
             appendCompactUpnbCell(sb, this.cells[i])
@@ -408,7 +400,7 @@ class Notebook {
     ## @return Deterministically formatted multi-line JSON string.
     func toUpnbJsonPretty() -> str {
         sb = StrBuf()
-        sb.append("{\n  \"format\": \"upnote/1\",\n  \"title\": \"" + noteJsonEscape(this.title) + "\",\n  \"author\": \"" + noteJsonEscape(this.author) + "\",\n  \"language\": \"" + noteJsonEscape(this.language) + "\",\n  \"executionMode\": \"" + noteJsonEscape(this.executionMode) + "\",\n  \"execSeq\": " + str(this.execSeq) + ",\n  \"cells\": [\n")
+        sb.append("{\n  \"format\": \"upnote/1\",\n  \"title\": " + json.quote(this.title) + ",\n  \"author\": " + json.quote(this.author) + ",\n  \"language\": " + json.quote(this.language) + ",\n  \"executionMode\": " + json.quote(this.executionMode) + ",\n  \"execSeq\": " + str(this.execSeq) + ",\n  \"cells\": [\n")
         for i in range(len(this.cells)) {
             if i > 0 { sb.append(",\n") }
             appendPrettyUpnbCell(sb, this.cells[i])
@@ -423,19 +415,19 @@ class Notebook {
 ## @param sb Output StrBuf accumulator.
 ## @param c Cell to serialize.
 func appendCompactUpnbCell(sb: StrBuf, c: Cell) -> nil {
-    sb.append("{\"id\":\"" + noteJsonEscape(c.id) + "\",\"kind\":\"" + noteJsonEscape(c.kind) + "\",\"language\":\"" + noteJsonEscape(c.language) + "\",\"source\":\"" + noteJsonEscape(c.source) + "\",\"execCount\":" + str(c.execCount) + ",\"durationMs\":" + str(c.durationMs) + ",\"wallUs\":" + str(c.wallUs) + ",\"compileUs\":" + str(c.compileUs) + ",\"execUs\":" + str(c.execUs) + ",\"cpuUs\":" + str(c.cpuUs) + ",\"peakRssBytes\":" + str(c.peakRssBytes) + ",\"allocCount\":" + str(c.allocCount) + ",\"waveIndex\":" + str(c.waveIndex) + ",\"cacheHit\":" + str(c.cacheHit) + ",\"contentHash\":\"" + noteJsonEscape(c.contentHash) + "\",\"status\":\"" + noteJsonEscape(c.status) + "\",\"outputs\":[")
+    sb.append("{\"id\":" + json.quote(c.id) + ",\"kind\":" + json.quote(c.kind) + ",\"language\":" + json.quote(c.language) + ",\"source\":" + json.quote(c.source) + ",\"execCount\":" + str(c.execCount) + ",\"durationMs\":" + str(c.durationMs) + ",\"wallUs\":" + str(c.wallUs) + ",\"compileUs\":" + str(c.compileUs) + ",\"execUs\":" + str(c.execUs) + ",\"cpuUs\":" + str(c.cpuUs) + ",\"peakRssBytes\":" + str(c.peakRssBytes) + ",\"allocCount\":" + str(c.allocCount) + ",\"waveIndex\":" + str(c.waveIndex) + ",\"cacheHit\":" + str(c.cacheHit) + ",\"contentHash\":" + json.quote(c.contentHash) + ",\"status\":" + json.quote(c.status) + ",\"outputs\":[")
     for oi in range(len(c.outputs)) {
         if oi > 0 { sb.append(",") }
         o = c.outputs[oi]
-        sb.append("{\"mime\":\"" + noteJsonEscape(o.mime) + "\",\"data\":\"" + noteJsonEscape(o.data) + "\"}")
+        sb.append("{\"mime\":" + json.quote(o.mime) + ",\"data\":" + json.quote(o.data) + "}")
     }
     sb.append("]")
     if c.hasWidget {
         w = c.widget
-        sb.append(",\"widget\":{\"varName\":\"" + noteJsonEscape(w.varName) + "\",\"kind\":\"" + noteJsonEscape(w.kind) + "\",\"label\":\"" + noteJsonEscape(w.label) + "\",\"value\":\"" + noteJsonEscape(w.value) + "\",\"min\":" + formatFloat(w.minVal, 4) + ",\"max\":" + formatFloat(w.maxVal, 4) + ",\"step\":" + formatFloat(w.step, 4) + ",\"options\":[")
+        sb.append(",\"widget\":{\"varName\":" + json.quote(w.varName) + ",\"kind\":" + json.quote(w.kind) + ",\"label\":" + json.quote(w.label) + ",\"value\":" + json.quote(w.value) + ",\"min\":" + formatFloat(w.minVal, 4) + ",\"max\":" + formatFloat(w.maxVal, 4) + ",\"step\":" + formatFloat(w.step, 4) + ",\"options\":[")
         for k in range(len(w.options)) {
             if k > 0 { sb.append(",") }
-            sb.append("\"" + noteJsonEscape(w.options[k]) + "\"")
+            sb.append(json.quote(w.options[k]))
         }
         sb.append("]}")
     }
@@ -447,31 +439,31 @@ func appendCompactUpnbCell(sb: StrBuf, c: Cell) -> nil {
 ## @param sb Output StrBuf accumulator.
 ## @param c Cell to serialize.
 func appendPrettyUpnbCell(sb: StrBuf, c: Cell) -> nil {
-    sb.append("    {\n      \"id\": \"" + noteJsonEscape(c.id) + "\",\n      \"kind\": \"" + noteJsonEscape(c.kind) + "\",\n      \"language\": \"" + noteJsonEscape(c.language) + "\",\n      \"source\": [\n")
+    sb.append("    {\n      \"id\": " + json.quote(c.id) + ",\n      \"kind\": " + json.quote(c.kind) + ",\n      \"language\": " + json.quote(c.language) + ",\n      \"source\": [\n")
     srcLines = c.source.split("\n")
     for li in range(len(srcLines)) {
         if li > 0 { sb.append(",\n") }
         lineTxt = srcLines[li]
         if li + 1 < len(srcLines) { lineTxt = lineTxt + "\n" }
-        sb.append("        \"" + noteJsonEscape(lineTxt) + "\"")
+        sb.append("        " + json.quote(lineTxt))
     }
     sb.append("\n      ],\n")
-    sb.append("      \"status\": \"" + noteJsonEscape(c.status) + "\",\n")
+    sb.append("      \"status\": " + json.quote(c.status) + ",\n")
     sb.append("      \"execCount\": " + str(c.execCount) + ",\n")
     sb.append("      \"outputs\": [")
     for oi in range(len(c.outputs)) {
         if oi > 0 { sb.append(",") }
         o = c.outputs[oi]
-        sb.append("\n        {\"mime\": \"" + noteJsonEscape(o.mime) + "\", \"data\": \"" + noteJsonEscape(o.data) + "\"}")
+        sb.append("\n        {\"mime\": " + json.quote(o.mime) + ", \"data\": " + json.quote(o.data) + "}")
     }
     if len(c.outputs) > 0 { sb.append("\n      ") }
     sb.append("]")
     if c.hasWidget {
         w = c.widget
-        sb.append(",\n      \"widget\": {\n        \"varName\": \"" + noteJsonEscape(w.varName) + "\",\n        \"kind\": \"" + noteJsonEscape(w.kind) + "\",\n        \"label\": \"" + noteJsonEscape(w.label) + "\",\n        \"value\": \"" + noteJsonEscape(w.value) + "\",\n        \"min\": " + formatFloat(w.minVal, 4) + ",\n        \"max\": " + formatFloat(w.maxVal, 4) + ",\n        \"step\": " + formatFloat(w.step, 4) + ",\n        \"options\": [")
+        sb.append(",\n      \"widget\": {\n        \"varName\": " + json.quote(w.varName) + ",\n        \"kind\": " + json.quote(w.kind) + ",\n        \"label\": " + json.quote(w.label) + ",\n        \"value\": " + json.quote(w.value) + ",\n        \"min\": " + formatFloat(w.minVal, 4) + ",\n        \"max\": " + formatFloat(w.maxVal, 4) + ",\n        \"step\": " + formatFloat(w.step, 4) + ",\n        \"options\": [")
         for k in range(len(w.options)) {
             if k > 0 { sb.append(", ") }
-            sb.append("\"" + noteJsonEscape(w.options[k]) + "\"")
+            sb.append(json.quote(w.options[k]))
         }
         sb.append("]\n      }")
     }

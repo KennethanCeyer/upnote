@@ -1,13 +1,13 @@
 # upnote API Reference
 
-Complete API reference for `upnote` covering 360 exported symbols across 24 modules.
+Complete API reference for `upnote` covering 359 exported symbols across 24 modules.
 
 ## Modules
 
 | Module | Source | Symbols | Description |
 | --- | --- | ---: | --- |
 | [CLI Entry Point](#main) | `src/main.up` | 1 | Native binary entry point forwarding OS arguments to runCli. |
-| [Notebook Document Model](#model) | `src/model.up` | 46 | Notebook, Cell, CellOutput MIME records, interactive WidgetSpec controls, and compact/pretty .upnb codecs. |
+| [Notebook Document Model](#model) | `src/model.up` | 45 | Notebook, Cell, CellOutput MIME records, interactive WidgetSpec controls, and compact/pretty .upnb codecs. |
 | [Jupyter .ipynb Codec](#ipynb) | `src/ipynb.up` | 10 | Bidirectional Jupyter nbformat v4.5 (.ipynb) serializer, importer, and notebook file readers. |
 | [Scope-Aware AST Analyzer](#dag_scope) | `src/dag_scope.up` | 30 | Lexical tokenizer and scope-aware static def/ref analyzer for closures, loops, shadowing, classes, imports, destructuring, and SQL parameters. |
 | [Reactive Dependency DAG & Variable Inspector](#dag) | `src/dag.up` | 23 | Scope-aware dependency graph, cycle and multi-def detection, Kahn parallel wave scheduling, fingerprinting, and variable inspector. |
@@ -112,19 +112,6 @@ func str.isUpKeyword() -> bool
 Check whether this identifier token is a reserved up language keyword.
 
 Returns: True when reserved keyword.
-
-### `noteJsonEscape`
-
-```up
-func noteJsonEscape(s: str) -> str
-```
-
-Escape a string for safe JSON serialization.
-
-Parameters:
-- `s`: Raw text string.
-
-Returns: JSON-escaped inner text.
 
 ### `CellOutput`
 
@@ -3755,7 +3742,7 @@ Returns: Parsed ExtensionManifest record.
 ### `scanExtensionDir`
 
 ```up
-func scanExtensionDir(baseDir: str, source: str, seen: Map<str, bool>, acc: List<ExtensionManifest>) -> nil
+func scanExtensionDir(baseDir: str, source: str, seen: Set<str>, acc: List<ExtensionManifest>) -> nil
 ```
 
 Scan a single extensions base directory for valid extension.json subdirectories.
@@ -3763,7 +3750,7 @@ Scan a single extensions base directory for valid extension.json subdirectories.
 Parameters:
 - `baseDir`: Directory containing extension folders.
 - `source`: Source label ("workspace" or "example").
-- `seen`: Deduplication map keyed by extension ID.
+- `seen`: Deduplication set keyed by extension ID.
 - `acc`: Output list accumulating discovered manifests.
 
 ### `discoverWorkspaceExtensions`

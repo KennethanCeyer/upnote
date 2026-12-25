@@ -1,6 +1,6 @@
 # upnote Live Studio: Transport layer (authenticated/CSRF fetch API, SSE stream, autosave, and state sync)
 
-async func api(url, opts) {
+async func api(url, opts = null) {
     const baseOpts = opts || {}
     const headers = Object.assign({ "Content-Type": "application/json" }, baseOpts.headers || {})
     if (csrfToken) { headers["X-UpNote-CSRF"] = csrfToken }

@@ -145,9 +145,9 @@ func parseExtensionManifest(rawJson: str, fallbackId: str, source: str) -> Exten
 ##
 ## @param baseDir Directory containing extension folders.
 ## @param source Source label ("workspace" or "example").
-## @param seen Deduplication map keyed by extension ID.
+## @param seen Deduplication set keyed by extension ID.
 ## @param acc Output list accumulating discovered manifests.
-func scanExtensionDir(baseDir: str, source: str, seen: Map<str, bool>, acc: List<ExtensionManifest>) -> nil {
+func scanExtensionDir(baseDir: str, source: str, seen: Set<str>, acc: List<ExtensionManifest>) -> nil {
     if !file.exists(baseDir) || !file.isDir(baseDir) { return }
     entries = file.listDir(baseDir)
     for i in range(len(entries)) {
@@ -160,7 +160,7 @@ func scanExtensionDir(baseDir: str, source: str, seen: Map<str, bool>, acc: List
         try {
             m = parseExtensionManifest(file.readAll(manPath), sub, source)
             if !seen.has(m.id) {
-                seen.set(m.id, true)
+                seen.add(m.id)
                 acc.push(m)
             }
         } catch e {}
@@ -173,7 +173,7 @@ func scanExtensionDir(baseDir: str, source: str, seen: Map<str, bool>, acc: List
 ## @return List of ExtensionManifest descriptors.
 func discoverWorkspaceExtensions(rootDir: str) -> List<ExtensionManifest> {
     out = List<ExtensionManifest>()
-    seen = Map<str, bool>()
+    seen = Set<str>()
     wsDir = path.join(path.join(rootDir, ".upnote"), "extensions")
     exDir = path.join(path.join(rootDir, "examples"), "extensions")
     scanExtensionDir(wsDir, "workspace", seen, out)
