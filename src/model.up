@@ -1,5 +1,6 @@
 # upnote: Core notebook document model, profiling metrics, MIME outputs, widgets, and .upnb codec
 
+import encoding
 import file
 import json
 
@@ -7,15 +8,14 @@ import json
 ##
 ## @return JSON-escaped inner text.
 func str.jsonEscape() -> str {
-    q = json.quote(it)
-    return q.slice(1, len(q) - 1)
+    return json.escape(it)
 }
 
 ## Escape HTML special characters for safe DOM injection via a type receiver extension.
 ##
 ## @return HTML-escaped text.
 func str.htmlEscape() -> str {
-    return it.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+    return encoding.htmlEscape(it)
 }
 
 ## Extract an owned byte slice from this string using zero-copy readN.

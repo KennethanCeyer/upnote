@@ -2,6 +2,8 @@ function __upxClass(C) { return new Proxy(C, { apply(t, _, a) { return Reflect.c
 function __upxAttachRecv(T, name, fn) { if (typeof T === 'function' && T.prototype) { T.prototype[name] = function(...a) { return fn(this, ...a); }; } }
 function __upxCmp(a, b) { if (typeof a === 'number' && typeof b === 'number') return a - b; const sa = String(a), sb = String(b); return sa < sb ? -1 : (sa > sb ? 1 : 0); }
 function __upxStrReplace(s, a, b) { if (typeof s === 'string' && typeof a === 'string') return s.replaceAll(a, b); return s.replace(a, b); }
+function __upxAny(r, ...a) { return Array.isArray(r) ? r.some(...a) : r.any(...a); }
+function __upxAll(r, ...a) { return Array.isArray(r) ? r.every(...a) : r.all(...a); }
 function __upxCountOnes(n) { let v = BigInt.asUintN(64, BigInt(Math.trunc(n))), c = 0; while (v) { v &= v - 1n; c++; } return c; }
 function __upxLeadingZeros(n) { let v = BigInt.asUintN(64, BigInt(Math.trunc(n))); if (v === 0n) return 64; let c = 0; for (let i = 63n; i >= 0n; i--) { if ((v >> i) & 1n) break; c++; } return c; }
 function __upxTrailingZeros(n) { let v = BigInt.asUintN(64, BigInt(Math.trunc(n))); if (v === 0n) return 64; let c = 0; while ((v & 1n) === 0n) { v >>= 1n; c++; } return c; }

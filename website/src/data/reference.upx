@@ -199,7 +199,7 @@ export const REFERENCE_ITEMS = [
         "module": "model",
         "moduleTitle": "Notebook Document Model",
         "file": "src/model.up",
-        "line": 9,
+        "line": 10,
         "kind": "method",
         "name": "str.jsonEscape",
         "signature": "func str.jsonEscape() -> str",
