@@ -52,7 +52,48 @@ class __UpxStrBuf {
   toStr() { return this._p.join(''); }
   toString() { return this._p.join(''); }
   len() { return this._p.join('').length; }
-  clear() { this._p.length = 0; }
+  clear() { this._p.length = 0; return this; }
+}
+function __upxEq(a, b, d) {
+  if (a === b) return true;
+  if (a == null || b == null) return a == null && b == null;
+  if (typeof a !== 'object' || typeof b !== 'object') return false;
+  if ((d | 0) > 32) return a === b;
+  if (Array.isArray(a) && Array.isArray(b)) {
+    if (a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (!__upxEq(a[i], b[i], (d | 0) + 1)) return false;
+    return true;
+  }
+  const au = a._u8 instanceof Uint8Array ? a._u8 : (a instanceof Uint8Array ? a : null);
+  const bu = b._u8 instanceof Uint8Array ? b._u8 : (b instanceof Uint8Array ? b : null);
+  if (au && bu) {
+    if (au.length !== bu.length) return false;
+    for (let i = 0; i < au.length; i++) if (au[i] !== bu[i]) return false;
+    return true;
+  }
+  if (a instanceof Set && b instanceof Set) {
+    if (a.size !== b.size) return false;
+    for (const v of a) if (!b.has(v)) return false;
+    return true;
+  }
+  const am = (a.__upxIsMap || a instanceof Map) ? a : null;
+  const bm = (b.__upxIsMap || b instanceof Map) ? b : null;
+  if (am || bm) {
+    const ae = am ? Array.from(am.entries()) : ((Object.getPrototypeOf(a) === Object.prototype || Object.getPrototypeOf(a) === null) ? Object.entries(a) : null);
+    const be = bm ? Array.from(bm.entries()) : ((Object.getPrototypeOf(b) === Object.prototype || Object.getPrototypeOf(b) === null) ? Object.entries(b) : null);
+    if (!ae || !be || ae.length !== be.length) return false;
+    const bMap = bm ? bm : new Map(be);
+    for (let i = 0; i < ae.length; i++) if (!bMap.has(ae[i][0]) || !__upxEq(ae[i][1], bMap.get(ae[i][0]), (d | 0) + 1)) return false;
+    return true;
+  }
+  const pa = Object.getPrototypeOf(a), pb = Object.getPrototypeOf(b);
+  if ((pa === Object.prototype || pa === null) && (pb === Object.prototype || pb === null)) {
+    const ka = Object.keys(a), kb = Object.keys(b);
+    if (ka.length !== kb.length) return false;
+    for (let i = 0; i < ka.length; i++) if (!Object.prototype.hasOwnProperty.call(b, ka[i]) || !__upxEq(a[ka[i]], b[ka[i]], (d | 0) + 1)) return false;
+    return true;
+  }
+  return false;
 }
 if (!Array.prototype.clone) Object.defineProperty(Array.prototype, 'clone', { value: function() { return this.slice(); }, configurable: true, writable: true });
 if (!Array.prototype.extend) Object.defineProperty(Array.prototype, 'extend', { value: function(o) { if (o) for (let i = 0; i < o.length; i++) this.push(o[i]); return this; }, configurable: true, writable: true });
@@ -71,6 +112,7 @@ if (!Array.prototype.maxVal) Object.defineProperty(Array.prototype, 'maxVal', { 
 if (!Array.prototype.take) Object.defineProperty(Array.prototype, 'take', { value: function(n) { return this.slice(0, Math.max(0, n | 0)); }, configurable: true, writable: true });
 if (!Array.prototype.skip) Object.defineProperty(Array.prototype, 'skip', { value: function(n) { return this.slice(Math.max(0, n | 0)); }, configurable: true, writable: true });
 if (!Array.prototype.unique) Object.defineProperty(Array.prototype, 'unique', { value: function() { const out = [], seen = new Set(); for (let i = 0; i < this.length; i++) { const v = this[i]; if (!seen.has(v)) { seen.add(v); out.push(v); } } return out; }, configurable: true, writable: true });
+if (!Array.prototype.readN) Object.defineProperty(Array.prototype, 'readN', { value: function(o, c) { const s = Math.max(0, o | 0); return this.slice(s, s + Math.max(0, c | 0)); }, configurable: true, writable: true });
 if (!Array.prototype.cPtr) Object.defineProperty(Array.prototype, 'cPtr', { value: function() { return null; }, configurable: true, writable: true });
 if (!Set.prototype.includes) Object.defineProperty(Set.prototype, 'includes', { value: function(x) { return this.has(x); }, configurable: true, writable: true });
 if (!Set.prototype.insert) Object.defineProperty(Set.prototype, 'insert', { value: function(x) { this.add(x); return this; }, configurable: true, writable: true });

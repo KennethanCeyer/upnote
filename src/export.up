@@ -120,7 +120,7 @@ func renderExportInlineMd(raw: str) -> str {
             end = raw.sliceBytes(i + 1, n - i - 1).indexOf("$")
             if end > 0 {
                 sb.append(renderExportMathHtml(raw.sliceBytes(i + 1, end), false))
-                i = i + end + 2
+                i += end + 2
                 continue
             }
         }
@@ -128,7 +128,7 @@ func renderExportInlineMd(raw: str) -> str {
             end = raw.sliceBytes(i + 1, n - i - 1).indexOf("`")
             if end > 0 {
                 sb.append("<code>" + raw.sliceBytes(i + 1, end).htmlEscape() + "</code>")
-                i = i + end + 2
+                i += end + 2
                 continue
             }
         }

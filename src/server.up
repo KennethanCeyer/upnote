@@ -137,7 +137,7 @@ func serveContextLoop(ctx: NoteServerContext, port: int, maxRequests: int) -> in
                     while len(raw) - (sep + 4) < needLen && reads < 64 {
                         more = net.readFd(cfd, 65536)
                         if len(more) == 0 { break }
-                        raw = raw + more
+                        raw += more
                         reads += 1
                     }
                 }

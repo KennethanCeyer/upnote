@@ -423,7 +423,7 @@ window.upnoteEditorKey = (ev, id, el) => {
     }
 }
 
-async function runCellFlow(id, sourceOpt, advance) {
+async func runCellFlow(id, sourceOpt, advance) {
     selectedCellId = id; markCellsRunning([id]); renderCells(); setStatus(`Running ${id}...`, "busy")
     const ctrl = new AbortController(); activeRunController = ctrl; syncInterruptButton()
     try {
