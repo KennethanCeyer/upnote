@@ -1,6 +1,7 @@
 # upnote: Native cell binary cache, parameterized widget codegen, source builder, and stdout/telemetry parsers
 
 import crypto
+import encoding
 import file
 import json
 import os
@@ -36,16 +37,7 @@ class CellProfMarker {
 ## @param s Raw string value.
 ## @return Lowercase hexadecimal string containing only [0-9a-f].
 func kcHexEncodeArg(s: str) -> str {
-    digits = "0123456789abcdef"
-    sb = StrBuf()
-    for i in range(len(s)) {
-        b = s.byteAt(i)
-        hi = (b / 16) % 16
-        lo = b % 16
-        sb.append(digits.readN(hi, 1))
-        sb.append(digits.readN(lo, 1))
-    }
-    return sb.str()
+    return encoding.hexEncode(s)
 }
 
 ## Format a widget control binding as typed up variable declaration(s) for static export and direct injection.
