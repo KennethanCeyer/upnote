@@ -132,7 +132,7 @@ func ReactiveWidgetsRunner({ theme }) {
     const samples = useMemo(() => {
         const arr = []
         let maxAbs = 0.001
-        for (let i = 0; i < 42; i = i + 1) {
+        for (let i = 0; i < 42; i += 1) {
             const t = i * 0.16
             let y = 0
             if mode === "Sine" {
@@ -555,7 +555,7 @@ export func CliOutputCard({ title, command, output }) {
 export func RelatedDocsGrid({ slugs, chapters, navigate }) {
     const bySlug = {}
     const list = chapters || []
-    for (let i = 0; i < list.length; i = i + 1) {
+    for (let i = 0; i < list.length; i += 1) {
         bySlug[list[i].slug] = list[i]
     }
     const items = (slugs || []).map((s) => bySlug[s]).filter(Boolean)

@@ -75,7 +75,7 @@ export func sanitizeErrorSignature(rawError) {
     if !raw.trim() { return "unknown_error" }
     const lines = raw.split(new RegExp("\\r?\\n"))
     let line = ""
-    for (let i = 0; i < lines.length; i = i + 1) {
+    for (let i = 0; i < lines.length; i += 1) {
         const t = lines[i].trim()
         if t !== "" { line = t; break }
     }

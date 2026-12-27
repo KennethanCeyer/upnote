@@ -1,4 +1,4 @@
-// Deterministic browser snippet evaluator aligned with verified `up 0.5.1` outputs.
+// Deterministic browser snippet evaluator aligned with verified `up 0.5.4` outputs.
 import { trackCodeRun } from './analytics.upx'
 
 const SQL_SERVICE_ROWS = [
@@ -24,8 +24,8 @@ export func computeSnippetOutput(source) {
     } else if code.indexOf("branchSum(") >= 0 {
         let total = 0.0
         const offsets = [0.1, 0.2, 0.3, 0.4]
-        for (let o = 0; o < offsets.length; o = o + 1) {
-            for (let i = 0; i < 2000; i = i + 1) {
+        for (let o = 0; o < offsets.length; o += 1) {
+            for (let i = 0; i < 2000; i += 1) {
                 total = total + Math.sin(i * 0.01 + offsets[o])
             }
         }
@@ -35,7 +35,7 @@ export func computeSnippetOutput(source) {
         const lr = lm ? Number(lm[1]) : 0.08
         let loss = 1.0
         let best = 1000000.0
-        for (let ep = 1; ep <= 12; ep = ep + 1) {
+        for (let ep = 1; ep <= 12; ep += 1) {
             loss = loss * (1.0 - lr * 1.15)
             if code.indexOf("0.015") >= 0 && loss < 0.015 { loss = 0.015 }
             if loss < best { best = loss }
@@ -51,7 +51,7 @@ export func computeSnippetOutput(source) {
         const freq = fm ? Number(fm[1]) : 3.0
         const decay = dm ? Number(dm[1]) : 0.22
         let peak = 0.0
-        for (let i = 0; i < 40; i = i + 1) {
+        for (let i = 0; i < 40; i += 1) {
             const t = i * 0.15
             const v = Math.abs(Math.exp(-decay * t) * Math.sin(freq * t))
             if v > peak { peak = v }
@@ -65,7 +65,7 @@ export func computeSnippetOutput(source) {
         const fm = code.match(/freq\s*=\s*([0-9.]+)/)
         const freq = fm ? Number(fm[1]) : 330.0
         let peak = 0.0
-        for (let i = 0; i < 480; i = i + 1) {
+        for (let i = 0; i < 480; i += 1) {
             const t = i / 48000.0
             const s = Math.abs(Math.sin(2.0 * 3.14159265 * freq * t))
             if s > peak { peak = s }
@@ -75,7 +75,7 @@ export func computeSnippetOutput(source) {
         const sm = code.match(/sigma\s*=\s*([0-9.]+)/)
         const sigma = sm ? Number(sm[1]) : 3.0
         let peak = 0
-        for (let i = 0; i < 16; i = i + 1) {
+        for (let i = 0; i < 16; i += 1) {
             const d = (i - 8.0) / (2.5 + sigma * 0.6)
             const h = Math.trunc(Math.exp(-0.5 * d * d) * 85.0 + 8.0)
             if h > peak { peak = h }
@@ -104,7 +104,7 @@ export func computeSnippetOutput(source) {
             lines.push("0 rows matched WHERE p95_ms >= " + minMs.toFixed(1))
         } else {
             lines.push("service    | region  | p95_ms | rps")
-            for (let i = 0; i < rows.length; i = i + 1) {
+            for (let i = 0; i < rows.length; i += 1) {
                 const r = rows[i]
                 lines.push(`${r.service.padEnd(10)} | ${r.region.padEnd(7)} | ${r.p95_ms.toFixed(1).padEnd(6)} | ${r.rps}`)
             }
@@ -115,7 +115,7 @@ export func computeSnippetOutput(source) {
     } else {
         const printMatches = code.match(/print\(([^)]+)\)/g) || []
         if printMatches.length > 0 {
-            for (let i = 0; i < printMatches.length; i = i + 1) {
+            for (let i = 0; i < printMatches.length; i += 1) {
                 lines.push(printMatches[i].replace(/^print\(/, "").replace(/\)$/, "").replaceAll("\"", ""))
             }
         } else {
@@ -143,7 +143,7 @@ export func executeDocSnippet(source) {
         return Promise.resolve({
             ok: true,
             output: output,
-            engine: "up 0.5.1",
+            engine: "up 0.5.4",
             elapsedMs: elapsed
         })
     } catch (err) {
@@ -164,7 +164,7 @@ export func executeDocSnippet(source) {
             ok: false,
             output: "",
             error: errMsg,
-            engine: "up 0.5.1",
+            engine: "up 0.5.4",
             elapsedMs: elapsed
         })
     }
