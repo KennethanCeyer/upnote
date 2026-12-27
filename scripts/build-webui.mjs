@@ -90,10 +90,6 @@ function buildGilroyFontsCss() {
   return rules.join("\n\n");
 }
 
-function escapeUpTriple(raw) {
-  return raw.replaceAll("\\", "\\\\").replaceAll("\"\"\"", "\\\"\\\"\\\"");
-}
-
 function verifyAllModulesAccountedFor() {
   const diskFiles = fs.readdirSync(webuiSrcDir).filter((f) => f.endsWith(".up")).sort();
   const listed = [...WEBUI_MODULES].sort();

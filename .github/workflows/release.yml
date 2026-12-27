@@ -27,21 +27,17 @@ jobs:
         if: runner.os != 'Windows'
         shell: bash
         run: |
-          curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/v0.5.5/install.sh | UP_VERSION=v0.5.5 sh
+          curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/v0.5.7/install.sh | UP_VERSION=v0.5.7 sh
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           export PATH="$HOME/.local/bin:$PATH"
-          if ! up version --verbose | grep -q "libLLVM 18 in-process"; then
-            mkdir -p "$HOME/.local/opt" "$HOME/.local/bin"
-            curl -fsSL "https://ziglang.org/download/0.13.0/zig-macos-aarch64-0.13.0.tar.xz" | tar -xJ -C "$HOME/.local/opt"
-            ln -sf "$HOME/.local/opt/zig-macos-aarch64-0.13.0/zig" "$HOME/.local/bin/zig"
-          fi
+          up version --verbose
       - name: Install up (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $Script = Join-Path $env:RUNNER_TEMP "install-up.ps1"
-          Invoke-WebRequest -Uri "https://raw.githubusercontent.com/KennethanCeyer/up/v0.5.5/install.ps1" -OutFile $Script -UseBasicParsing
-          $env:UP_VERSION = "v0.5.5"
+          Invoke-WebRequest -Uri "https://raw.githubusercontent.com/KennethanCeyer/up/v0.5.7/install.ps1" -OutFile $Script -UseBasicParsing
+          $env:UP_VERSION = "v0.5.7"
           pwsh -NoProfile -File $Script
           Add-Content -Path $env:GITHUB_PATH -Value (Join-Path $env:LOCALAPPDATA "up\bin")
       - name: Build native binary (Unix)

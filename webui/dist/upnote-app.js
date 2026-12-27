@@ -10,14 +10,23 @@ function __upxTrailingZeros(n) { let v = BigInt.asUintN(64, BigInt(Math.trunc(n)
 function __upxRotateLeft(n, k) { const v = BigInt.asUintN(64, BigInt(Math.trunc(n))), s = BigInt(k & 63); return Number(BigInt.asIntN(64, ((v << s) | (v >> (64n - s))) & 0xffffffffffffffffn)); }
 function __upxRotateRight(n, k) { const v = BigInt.asUintN(64, BigInt(Math.trunc(n))), s = BigInt(k & 63); return Number(BigInt.asIntN(64, ((v >> s) | (v << (64n - s))) & 0xffffffffffffffffn)); }
 function __upxSwapBytes(n) { let v = BigInt.asUintN(64, BigInt(Math.trunc(n))), r = 0n; for (let i = 0; i < 8; i++) { r = (r << 8n) | (v & 0xffn); v >>= 8n; } return Number(BigInt.asIntN(64, r)); }
-function __upxMap() {
-  const m = new Map();
+function __upxEntries(x) {
+  if (x == null) return [];
+  if (x.__upxIsMap || x instanceof Map) return x.entries();
+  if (x instanceof __UpxBytes || x instanceof __UpxByteBuf) { const a = []; const n = x.len(); for (let i = 0; i < n; i++) a.push([i, x.get(i)]); return a; }
+  if (typeof x === 'string' || x instanceof Set) return Array.from(x).entries();
+  if (typeof x.entries === 'function') return x.entries();
+  return Array.from(x).entries();
+}
+function __upxMap(init) {
+  const m = new Map(init || []);
   return new Proxy(m, {
     get(t, p) {
       if (p === '__upxIsMap') return true;
       if (p === 'has') return (k) => t.has(k);
       if (p === 'get' || p === 'getOr') return (k, d) => t.has(k) ? t.get(k) : d;
       if (p === 'set') return (k, v) => { t.set(k, v); return t; };
+      if (p === 'take') return (k) => { if (!t.has(k)) return null; const v = t.get(k); t.delete(k); return v; };
       if (p === 'delete' || p === 'remove') return (k) => t.delete(k);
       if (p === 'clear') return () => t.clear();
       if (p === 'isEmpty') return () => t.size === 0;
@@ -59,6 +68,9 @@ if (!Array.prototype.swapRemove) Object.defineProperty(Array.prototype, 'swapRem
 if (!Array.prototype.sum) Object.defineProperty(Array.prototype, 'sum', { value: function() { let s = 0; for (let i = 0; i < this.length; i++) s += this[i]; return s; }, configurable: true, writable: true });
 if (!Array.prototype.minVal) Object.defineProperty(Array.prototype, 'minVal', { value: function() { if (!this.length) return null; let m = this[0]; for (let i = 1; i < this.length; i++) if (this[i] < m) m = this[i]; return m; }, configurable: true, writable: true });
 if (!Array.prototype.maxVal) Object.defineProperty(Array.prototype, 'maxVal', { value: function() { if (!this.length) return null; let m = this[0]; for (let i = 1; i < this.length; i++) if (this[i] > m) m = this[i]; return m; }, configurable: true, writable: true });
+if (!Array.prototype.take) Object.defineProperty(Array.prototype, 'take', { value: function(n) { return this.slice(0, Math.max(0, n | 0)); }, configurable: true, writable: true });
+if (!Array.prototype.skip) Object.defineProperty(Array.prototype, 'skip', { value: function(n) { return this.slice(Math.max(0, n | 0)); }, configurable: true, writable: true });
+if (!Array.prototype.unique) Object.defineProperty(Array.prototype, 'unique', { value: function() { const out = [], seen = new Set(); for (let i = 0; i < this.length; i++) { const v = this[i]; if (!seen.has(v)) { seen.add(v); out.push(v); } } return out; }, configurable: true, writable: true });
 if (!Array.prototype.cPtr) Object.defineProperty(Array.prototype, 'cPtr', { value: function() { return null; }, configurable: true, writable: true });
 if (!Set.prototype.includes) Object.defineProperty(Set.prototype, 'includes', { value: function(x) { return this.has(x); }, configurable: true, writable: true });
 if (!Set.prototype.insert) Object.defineProperty(Set.prototype, 'insert', { value: function(x) { this.add(x); return this; }, configurable: true, writable: true });
