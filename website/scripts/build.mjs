@@ -32,7 +32,7 @@ async function resolveBundler() {
   }
   fs.mkdirSync(cacheDir, { recursive: true });
   const target = path.join(cacheDir, "uptrans");
-  const resp = await fetch("https://github.com/KennethanCeyer/uptrans/releases/download/v0.3.7/uptrans-linux-x86_64", {
+  const resp = await fetch("https://github.com/KennethanCeyer/uptrans/releases/download/v0.3.8/uptrans-linux-x86_64", {
     redirect: "follow"
   });
   if (!resp.ok) throw new Error("Failed to download uptrans: " + resp.status);

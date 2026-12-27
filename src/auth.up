@@ -95,12 +95,7 @@ func csrfTokenForSession(sessionToken: str) -> str {
 ## @param b Second string.
 ## @return True when both strings have identical length and byte content.
 func constantTimeEqual(a: str, b: str) -> bool {
-    if len(a) != len(b) { return false }
-    diff = 0
-    for i in range(len(a)) {
-        if a.byteAt(i) != b.byteAt(i) { diff = diff + 1 }
-    }
-    return diff == 0
+    return crypto.constEq(a, b)
 }
 
 ## Copy the suffix of s starting at byte offset off using zero-copy readN.

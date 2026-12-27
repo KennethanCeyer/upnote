@@ -1,7 +1,7 @@
 // Canonical verified .up snippets for Home, Extensions, Benchmarks, App Mode, and Playground gallery cells.
 // Every snippet in this file is compiled and executed with real `up` by scripts/verify-snippets.mjs.
 
-export const VERIFIED_UP_LABEL = "verified with up 0.5.7"
+export const VERIFIED_UP_LABEL = "verified with up 0.5.8"
 
 export const HOME_UP_SNIPPET = {
     id: "home-reactive-cell",
@@ -171,7 +171,7 @@ export const PLAYGROUND_GALLERY_SNIPPETS = {
             "peak = 0.0",
             "for i in range(samples) {",
             "    t = float(i) / 48000.0",
-            "    s = math.sin(2.0 * 3.14159265 * freq * t)",
+            "    s = math.sin(2.0 * math.pi() * freq * t)",
             "    if abs(s) > peak { peak = abs(s) }",
             "}",
             "print(\"synth_hz=\" + formatFloat(freq, 1) + \" samples=\" + str(samples) + \" peak=\" + formatFloat(peak, 3))"

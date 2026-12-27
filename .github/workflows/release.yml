@@ -27,7 +27,7 @@ jobs:
         if: runner.os != 'Windows'
         shell: bash
         run: |
-          curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/v0.5.7/install.sh | UP_VERSION=v0.5.7 sh
+          curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/v0.5.8/install.sh | UP_VERSION=v0.5.8 sh
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           export PATH="$HOME/.local/bin:$PATH"
           up version --verbose
@@ -36,8 +36,8 @@ jobs:
         shell: pwsh
         run: |
           $Script = Join-Path $env:RUNNER_TEMP "install-up.ps1"
-          Invoke-WebRequest -Uri "https://raw.githubusercontent.com/KennethanCeyer/up/v0.5.7/install.ps1" -OutFile $Script -UseBasicParsing
-          $env:UP_VERSION = "v0.5.7"
+          Invoke-WebRequest -Uri "https://raw.githubusercontent.com/KennethanCeyer/up/v0.5.8/install.ps1" -OutFile $Script -UseBasicParsing
+          $env:UP_VERSION = "v0.5.8"
           pwsh -NoProfile -File $Script
           Add-Content -Path $env:GITHUB_PATH -Value (Join-Path $env:LOCALAPPDATA "up\bin")
       - name: Build native binary (Unix)
