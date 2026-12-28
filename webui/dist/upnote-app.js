@@ -1,6 +1,24 @@
 function __upxClass(C) { return new Proxy(C, { apply(t, _, a) { return Reflect.construct(t, a); } }); }
 function __upxAttachRecv(T, name, fn) { if (typeof T === 'function' && T.prototype) { T.prototype[name] = function(...a) { return fn(this, ...a); }; } }
+function __upxIn(k, obj) { if (obj == null) return false; if (Array.isArray(obj)) return obj.some((x) => __upxEq(x, k)); if (typeof obj === 'string') return obj.includes(String(k)); if (obj instanceof Set) return obj.has(k); if (obj.__upxIsMap || obj instanceof Map) return obj.has(k); if (typeof obj === 'object') return k in obj; return false; }
 function __upxCmp(a, b) { if (typeof a === 'number' && typeof b === 'number') return a - b; const sa = String(a), sb = String(b); return sa < sb ? -1 : (sa > sb ? 1 : 0); }
+function __upxPowInt(a, b) { const e = Math.trunc(b); if (e < 0) return 0; return Math.trunc(Math.pow(a, e)); }
+function __upxUshr(a, b) { const s = BigInt(Math.trunc(b) & 63); return Number(BigInt.asUintN(64, BigInt(Math.trunc(a))) >> s); }
+function __upxMatMul(a, b) {
+  if (Array.isArray(a) && a.length > 0 && Array.isArray(a[0])) {
+    if (Array.isArray(b) && b.length > 0 && Array.isArray(b[0])) {
+      const rA = a.length, cA = a[0].length, cB = b[0].length, out = [];
+      for (let i = 0; i < rA; i++) {
+        const row = [];
+        for (let j = 0; j < cB; j++) { let s = 0; for (let k = 0; k < cA; k++) s += a[i][k] * b[k][j]; row.push(s); }
+        out.push(row);
+      }
+      return out;
+    }
+    return a.map((row) => { let s = 0; const n = Math.min(row.length, b.length); for (let i = 0; i < n; i++) s += row[i] * b[i]; return s; });
+  }
+  let s = 0; const n = Math.min(a.length, b.length); for (let i = 0; i < n; i++) s += a[i] * b[i]; return s;
+}
 function __upxStrReplace(s, a, b) { if (typeof s === 'string' && typeof a === 'string') return s.replaceAll(a, b); return s.replace(a, b); }
 function __upxAny(r, ...a) { return Array.isArray(r) ? r.some(...a) : r.any(...a); }
 function __upxAll(r, ...a) { return Array.isArray(r) ? r.every(...a) : r.all(...a); }
