@@ -23,7 +23,7 @@ jobs:
             os: ubuntu-latest
             linux_gate: true
           - label: macOS arm64
-            os: macos-15
+            os: macos-latest
             linux_gate: false
           - label: Windows x86_64
             os: windows-latest
@@ -47,7 +47,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/v0.5.10/install.sh | UP_VERSION=v0.5.10 sh
+          curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors https://raw.githubusercontent.com/KennethanCeyer/up/v0.5.11/install.sh | UP_VERSION=v0.5.11 sh
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           export PATH="$HOME/.local/bin:$PATH"
           VER_OUT="$(up version --verbose)"
@@ -64,8 +64,8 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           $Script = Join-Path $env:RUNNER_TEMP "install-up.ps1"
-          Invoke-WebRequest -Uri "https://raw.githubusercontent.com/KennethanCeyer/up/v0.5.10/install.ps1" -OutFile $Script -UseBasicParsing
-          $env:UP_VERSION = "v0.5.10"
+          Invoke-WebRequest -Uri "https://raw.githubusercontent.com/KennethanCeyer/up/v0.5.11/install.ps1" -OutFile $Script -UseBasicParsing
+          $env:UP_VERSION = "v0.5.11"
           pwsh -NoProfile -File $Script
           $UpBinDir = Join-Path $env:LOCALAPPDATA "up\bin"
           Add-Content -Path $env:GITHUB_PATH -Value $UpBinDir
@@ -127,9 +127,9 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$HOME/.local/bin"
-          curl -fsSL "https://github.com/KennethanCeyer/uptrans/releases/download/v0.3.10/uptrans-linux-x86_64" -o "$HOME/.local/bin/uptrans"
+          curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors "https://github.com/KennethanCeyer/uptrans/releases/download/v0.3.11/uptrans-linux-x86_64" -o "$HOME/.local/bin/uptrans"
           chmod +x "$HOME/.local/bin/uptrans"
-          curl -fsSL https://raw.githubusercontent.com/KennethanCeyer/up/v0.5.10/install.sh | UP_VERSION=v0.5.10 sh
+          curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors https://raw.githubusercontent.com/KennethanCeyer/up/v0.5.11/install.sh | UP_VERSION=v0.5.11 sh
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           echo "UPTRANS_BIN=$HOME/.local/bin/uptrans" >> "$GITHUB_ENV"
           echo "UPX_BIN=$HOME/.local/bin/uptrans" >> "$GITHUB_ENV"

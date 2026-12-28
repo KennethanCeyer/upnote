@@ -163,5 +163,9 @@ class ReplSession {
 func execEmbeddedConsole(cmd: str) -> str {
     trimmed = cmd.trim()
     if len(trimmed) == 0 { return "" }
-    return process.capture(trimmed)
+    argv = os.platform() == "windows" ? ["cmd", "/d", "/c", trimmed] : ["sh", "-c", trimmed]
+    res = process.run(argv, "", "", 15000)
+    if res.stderr() != "" && res.stdout() != "" { return res.stdout() + res.stderr() }
+    if res.stdout() != "" { return res.stdout() }
+    return res.stderr()
 }
