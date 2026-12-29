@@ -207,7 +207,7 @@ func kcParseRichOutputs(rawOut: str) -> List<CellOutput> {
             }
         }
         if len(ln) > 0 {
-            if len(plain.str()) > 0 { plain.append("\n") }
+            if len(plain) > 0 { plain.append("\n") }
             plain.append(ln)
         }
     }
@@ -253,30 +253,17 @@ func kcResolveUpCompiler() -> str {
 ## @return Up source code snippet defining __upnote_widget_arg.
 func widgetArgRuntimeSnippet() -> str {
     return """
-func __upnote_hex_nib(c: int) -> int {
-    if c >= 48 && c <= 57 { return c - 48 }
-    if c >= 97 && c <= 102 { return c - 87 }
-    if c >= 65 && c <= 70 { return c - 55 }
-    return 0
-}
-
-func __upnote_hex_decode(h: str) -> str {
-    sb = StrBuf()
-    i = 0
-    while i + 1 < len(h) {
-        sb.appendByte(__upnote_hex_nib(h.byteAt(i)) * 16 + __upnote_hex_nib(h.byteAt(i + 1)))
-        i += 2
-    }
-    return sb.str()
-}
-
 func __upnote_widget_arg(name: str, fallback: str) -> str {
     prefix = "UPW:" + name + "="
     argv = os.args()
     for ai in range(len(argv)) {
         a = argv[ai]
         if a.startsWith(prefix) {
-            return __upnote_hex_decode(a.slice(len(prefix), len(a)))
+            try {
+                return encoding.hexDecode(a.readN(len(prefix), len(a) - len(prefix)).toStr())
+            } catch _ {
+                return fallback
+            }
         }
     }
     return fallback
@@ -290,17 +277,8 @@ func __upnote_widget_arg(name: str, fallback: str) -> str {
 func cpuProfRuntimeSnippet() -> str {
     return """
 func __upnote_cpu_us(fallbackUs: int) -> int {
-    if file.exists("/proc/self/stat") {
-        st = file.readAll("/proc/self/stat")
-        rp = st.indexOf(") ")
-        if rp > 0 {
-            tail = st.slice(rp + 2, len(st)).split(" ")
-            if len(tail) > 13 {
-                ticks = tail[11].toInt() + tail[12].toInt()
-                if ticks > 0 { return ticks * 10000 }
-            }
-        }
-    }
+    cpuUs = os.cpuTimeUs()
+    if cpuUs > 0 { return cpuUs }
     return fallbackUs
 }
 
@@ -317,7 +295,7 @@ func __upnote_cpu_us(fallbackUs: int) -> int {
 func kcBuildCellSource(preludeImports: List<str>, preludeTopDecls: List<str>, preludeBody: List<str>, cell: Cell) -> str {
     sb = StrBuf()
     seenImp = Set<str>()
-    baseImps = ["import time", "import os", "import file"]
+    baseImps = ["import time", "import os", "import file", "import encoding"]
     for bi in range(len(baseImps)) {
         seenImp.add(baseImps[bi])
         sb.append(baseImps[bi] + "\n")

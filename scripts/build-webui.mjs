@@ -14,8 +14,9 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
-const repoRoot = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const webuiSrcDir = path.join(repoRoot, "webui", "src");
 const cssPath = path.join(webuiSrcDir, "styles.css");
 const distDir = path.join(repoRoot, "webui", "dist");
@@ -38,20 +39,23 @@ const WEBUI_MODULES = [
 ];
 
 function resolveUptrans() {
+  const isWin = process.platform === "win32";
+  const binName = isWin ? "uptrans.exe" : "uptrans";
   const cands = [
     process.env.UPTRANS_BIN,
-    path.join(os.homedir(), ".local", "bin", "uptrans"),
-    "/usr/local/bin/uptrans",
-    "uptrans"
+    path.join(os.homedir(), ".local", "bin", binName),
+    isWin && process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, "up", "bin", binName) : null,
+    isWin ? null : "/usr/local/bin/uptrans",
+    binName
   ].filter(Boolean);
   for (const c of cands) {
-    if (c === "uptrans") return c;
+    if (c === binName) return c;
     try {
-      fs.accessSync(c, fs.constants.X_OK);
+      fs.accessSync(c, isWin ? fs.constants.F_OK : fs.constants.X_OK);
       return c;
     } catch {}
   }
-  return "uptrans";
+  return binName;
 }
 
 function resolveUpLightCss() {

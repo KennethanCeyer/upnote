@@ -124,7 +124,7 @@ func serveContextLoop(ctx: NoteServerContext, port: int, maxRequests: int) -> in
     while maxRequests == 0 || served < maxRequests {
         cfd = net.accept(lfd)
         if cfd >= 0 {
-            _ = net.set_nodelay(cfd, true)
+            _ = net.setNoDelay(cfd, true)
             _ = net.setTimeout(cfd, 5000, 5000)
             raw = net.readFd(cfd, 65536)
             sep = raw.indexOf("\r\n\r\n")

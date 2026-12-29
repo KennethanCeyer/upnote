@@ -219,7 +219,7 @@ func buildEnv() {
         cpu: (env.machineType || "n2-standard-8") + " (" + (env.cpuPlatform || env.cpu || "Intel Ice Lake") + ", " + String(env.vcpus || 8) + " vCPU)",
         ram: String(env.memoryGb || 31.3) + " GB RAM",
         os: env.os || "Ubuntu 24.04.5 LTS (x86_64)",
-        compiler: (v.upnote || "upnote 0.2.0") + " (" + (v.up || "up 0.3.0") + ", -O3) vs Python " + (v.python || "3.12.3") + ", Jupyter nbclient " + (v.jupyter_nbclient || "0.11.0") + ", Marimo " + (v.marimo || "0.26.1"),
+        compiler: (v.upnote || "upnote 0.2.0") + " (" + (v.up || "up 0.5.14") + ", -O3) vs Python " + (v.python || "3.12.3") + ", Jupyter nbclient " + (v.jupyter_nbclient || "0.11.0") + ", Marimo " + (v.marimo || "0.26.1"),
         rules: [
             "Measured on an isolated ephemeral GCP n2-standard-8 VM with OS page caches dropped before timing (CI Run " + String(env.runId || "50096823291") + ").",
             "Warmup followed by median of at least 5 verified iterations per engine.",

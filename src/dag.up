@@ -1,7 +1,8 @@
 # upnote: Scope-aware reactive dependency graph, multi-def & cycle detection, parallel wave planner, and variable inspector
 
+import json
 import crypto
-import { Cell, Notebook, isIdentChar, isIdentStart, jsonEscape, sliceBytes } from model
+import { Cell, Notebook, isIdentChar, isIdentStart, sliceBytes } from model
 import { CellScopeInfo, SymbolDefInfo, analyzeCellScope } from dag_scope
 
 ## Check whether an ASCII byte can start an identifier.
@@ -426,15 +427,15 @@ func variablesToJson(nb: Notebook, plan: DagPlan) -> str {
     for i in range(len(vars)) {
         if i > 0 { sb.append(",") }
         v = vars[i]
-        sb.append("{\"name\":\"" + v.name.jsonEscape() + "\",\"cellId\":\"" + v.cellId.jsonEscape() + "\",\"kind\":\"" + v.kind.jsonEscape() + "\",\"type\":\"" + v.typeHint.jsonEscape() + "\",\"size\":" + str(v.size) + ",\"preview\":\"" + v.preview.jsonEscape() + "\",\"isMultiDef\":" + str(v.isMultiDef) + ",\"deps\":[")
+        sb.append("{\"name\":" + json.quote(v.name) + ",\"cellId\":" + json.quote(v.cellId) + ",\"kind\":" + json.quote(v.kind) + ",\"type\":" + json.quote(v.typeHint) + ",\"size\":" + str(v.size) + ",\"preview\":" + json.quote(v.preview) + ",\"isMultiDef\":" + str(v.isMultiDef) + ",\"deps\":[")
         for di in range(len(v.deps)) {
             if di > 0 { sb.append(",") }
-            sb.append("\"" + v.deps[di].jsonEscape() + "\"")
+            sb.append(json.quote(v.deps[di]))
         }
         sb.append("],\"dependents\":[")
         for di in range(len(v.dependents)) {
             if di > 0 { sb.append(",") }
-            sb.append("\"" + v.dependents[di].jsonEscape() + "\"")
+            sb.append(json.quote(v.dependents[di]))
         }
         sb.append("]}")
     }
@@ -467,16 +468,16 @@ func dagToJson(nb: Notebook, plan: DagPlan) -> str {
     sb.append("{\"hasCycle\":" + str(plan.hasCycle) + ",\"hasMultiDef\":" + str(plan.hasMultiDef) + ",\"waveCount\":" + str(len(plan.waves)) + ",\"cycleNodes\":[")
     for ci in range(len(plan.cycleNodes)) {
         if ci > 0 { sb.append(",") }
-        sb.append("\"" + plan.cycleNodes[ci].jsonEscape() + "\"")
+        sb.append(json.quote(plan.cycleNodes[ci]))
     }
     sb.append("],\"multiDefs\":[")
     for mi in range(len(plan.multiDefs)) {
         if mi > 0 { sb.append(",") }
         md = plan.multiDefs[mi]
-        sb.append("{\"symbol\":\"" + md.symbol.jsonEscape() + "\",\"cells\":[")
+        sb.append("{\"symbol\":" + json.quote(md.symbol) + ",\"cells\":[")
         for ki in range(len(md.cellIds)) {
             if ki > 0 { sb.append(",") }
-            sb.append("\"" + md.cellIds[ki].jsonEscape() + "\"")
+            sb.append(json.quote(md.cellIds[ki]))
         }
         sb.append("]}")
     }
@@ -487,7 +488,7 @@ func dagToJson(nb: Notebook, plan: DagPlan) -> str {
         w = plan.waves[wi]
         for ci in range(len(w)) {
             if ci > 0 { sb.append(",") }
-            sb.append("\"" + nb.cells[w[ci]].id.jsonEscape() + "\"")
+            sb.append(json.quote(nb.cells[w[ci]].id))
         }
         sb.append("]")
     }
@@ -495,23 +496,23 @@ func dagToJson(nb: Notebook, plan: DagPlan) -> str {
     for i in range(len(nb.cells)) {
         if i > 0 { sb.append(",") }
         c = nb.cells[i]
-        sb.append("{\"id\":\"" + c.id.jsonEscape() + "\",\"kind\":\"" + c.kind.jsonEscape() + "\",\"wave\":" + str(c.waveIndex) + ",\"defs\":[")
+        sb.append("{\"id\":" + json.quote(c.id) + ",\"kind\":" + json.quote(c.kind) + ",\"wave\":" + str(c.waveIndex) + ",\"defs\":[")
         ds = plan.defs[i]
         for di in range(len(ds)) {
             if di > 0 { sb.append(",") }
-            sb.append("\"" + ds[di].jsonEscape() + "\"")
+            sb.append(json.quote(ds[di]))
         }
         sb.append("],\"refs\":[")
         rs = plan.refs[i]
         for ri in range(len(rs)) {
             if ri > 0 { sb.append(",") }
-            sb.append("\"" + rs[ri].jsonEscape() + "\"")
+            sb.append(json.quote(rs[ri]))
         }
         sb.append("],\"deps\":[")
         ups = plan.deps[i]
         for ui in range(len(ups)) {
             if ui > 0 { sb.append(",") }
-            sb.append("\"" + nb.cells[ups[ui]].id.jsonEscape() + "\"")
+            sb.append(json.quote(nb.cells[ups[ui]].id))
         }
         sb.append("]}")
     }

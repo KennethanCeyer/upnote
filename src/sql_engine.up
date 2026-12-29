@@ -339,9 +339,18 @@ func sortSqlTable(tbl: SqlTable, orderSpec: str) -> nil {
 ## @param stmt Trimmed SELECT SQL statement.
 ## @return Resulting SqlTable.
 func execSqlSelect(catalog: Map<str, SqlTable>, stmt: str) -> SqlTable {
-    norm = stmt.replace("\n", " ").replace("\r", " ").replace("\t", " ")
-    while norm.contains("  ") { norm = norm.replace("  ", " ") }
-    norm = norm.trim()
+    nsb = StrBuf()
+    prevSp = false
+    for si in range(len(stmt)) {
+        b = stmt.byteAt(si)
+        isWs = b == b' ' || b == b'\n' || b == b'\r' || b == b'\t'
+        if isWs {
+            if !prevSp { nsb.appendByte(byte(32)); prevSp = true }
+        } else {
+            nsb.appendByte(byte(b)); prevSp = false
+        }
+    }
+    norm = nsb.str().trim()
     upStr = norm.toUpper()
     fromPos = findSqlClause(upStr, " FROM ")
     if !upStr.startsWith("SELECT ") || fromPos < 0 {

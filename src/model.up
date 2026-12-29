@@ -24,9 +24,7 @@ func str.htmlEscape() -> str {
 ## @param n Byte count.
 ## @return Owned substring.
 func str.sliceBytes(off: int, n: int) -> str {
-    sb = StrBuf()
-    sb.append(it.readN(off, n))
-    return sb.str()
+    return it.readN(off, n).toStr()
 }
 
 ## Check whether this ASCII byte can start an up identifier.
@@ -47,7 +45,10 @@ func int.isIdentChar() -> bool {
 ##
 ## @return True when reserved keyword.
 func str.isUpKeyword() -> bool {
-    return it == "func" || it == "class" || it == "struct" || it == "enum" || it == "import" || it == "from" || it == "return" || it == "if" || it == "else" || it == "for" || it == "while" || it == "in" || it == "match" || it == "const" || it == "let" || it == "true" || it == "false" || it == "nil" || it == "try" || it == "catch" || it == "throw" || it == "up" || it == "down" || it == "test" || it == "as" || it == "pub" || it == "break" || it == "continue"
+    match it {
+        "func", "class", "struct", "enum", "interface", "trait", "import", "from", "return", "if", "else", "for", "while", "in", "match", "const", "var", "let", "true", "false", "nil", "try", "catch", "finally", "throw", "defer", "with", "out", "up", "down", "side", "no", "test", "as", "is", "pub", "priv", "export", "extern", "where", "select", "break", "continue" => return true
+        _ => return false
+    }
 }
 
 ## Rich MIME output attached to an executed notebook cell.

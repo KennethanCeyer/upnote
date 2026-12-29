@@ -1,6 +1,6 @@
 # upnote API Reference
 
-Complete API reference for `upnote` covering 359 exported symbols across 24 modules.
+Complete API reference for `upnote` covering 361 exported symbols across 24 modules.
 
 ## Modules
 
@@ -15,7 +15,7 @@ Complete API reference for `upnote` covering 359 exported symbols across 24 modu
 | [Native SQL Query Engine](#sql_engine) | `src/sql_engine.up` | 12 | Zero-dependency reactive SQL cell executor supporting SELECT, WHERE, JOIN, GROUP BY aggregates, ORDER BY, LIMIT, and DDL/DML. |
 | [Autosave & Snapshot History](#history) | `src/history.up` | 14 | Point-in-time notebook snapshots, cell-level diff calculation, and version restore. |
 | [Kernel Binary Cache & Codegen](#kernel_cache) | `src/kernel_cache.up` | 17 | Content-addressed native cell binary cache, parameterized widget codegen, and stdout/telemetry parsers. |
-| [Native up Kernel](#kernel) | `src/kernel.up` | 35 | UpFlow parallel wave execution, SQL cell evaluation, Auto/Lazy reactive modes, timeout enforcement, and cooperative cancellation. |
+| [Native up Kernel](#kernel) | `src/kernel.up` | 37 | UpFlow parallel wave execution, SQL cell evaluation, Auto/Lazy reactive modes, timeout enforcement, and cooperative cancellation. |
 | [Execution Profiler & Timeline](#profiler) | `src/profiler.up` | 9 | Per-cell wall, compile, exec, CPU, peak RSS, and allocation telemetry with parallel speedup analysis and Gantt timelines. |
 | [Terminal & upterm Visualizers](#terminal) | `src/terminal.up` | 14 | Inline Kitty, iTerm2/OSC 1337, Sixel, upterm OSC 7770/7771, Unicode Braille charts, audio waveforms, and box-drawing tables. |
 | [Notebook Exporters](#export) | `src/export.up` | 10 | Standalone Light/Dark HTML with profiling panel, GitHub Markdown, runnable .up scripts, and upterm/terminal rendering. |
@@ -2437,10 +2437,42 @@ Parameters:
 
 Returns: True when execution should be cancelled.
 
+### `KernelExecResult`
+
+```up
+class KernelExecResult
+```
+
+Sendable result struct returned directly across `UpFlow<KernelExecResult>` workers (zero pipe-string or temp-file serialization).
+
+Fields:
+- `rc: int`
+- `compileUs: int`
+- `execWallUs: int`
+- `totalWallUs: int`
+- `binHit: int`
+- `captured: str`
+
+### `KernelExecResult.init`
+
+```up
+func KernelExecResult.init(rc: int, compileUs: int, execWallUs: int, totalWallUs: int, binHit: int, captured: str) -> KernelExecResult
+```
+
+Initialize a KernelExecResult.
+
+Parameters:
+- `rc`: Process exit code (124 on timeout).
+- `compileUs`: Compiler build duration in microseconds.
+- `execWallUs`: Binary execution wall time in microseconds.
+- `totalWallUs`: End-to-end worker wall time in microseconds.
+- `binHit`: 1 when warm cached binary was reused, 0 otherwise.
+- `captured`: Combined stdout/stderr output string.
+
 ### `kernelExecWorkerTimeout`
 
 ```up
-func kernelExecWorkerTimeout(upBin: str, srcPath: str, binPath: str, outPath: str, argStr: str, useBinCache: bool, timeoutMs: int) -> str
+func kernelExecWorkerTimeout(upBin: str, srcPath: str, binPath: str, argStr: str, useBinCache: bool, timeoutMs: int) -> KernelExecResult
 ```
 
 Sendable worker function with optional compiled binary caching, runtime widget arguments, and per-cell timeout enforcement.
@@ -2449,17 +2481,16 @@ Parameters:
 - `upBin`: Path to up compiler executable.
 - `srcPath`: Temporary .up source path (empty when binary is already cached).
 - `binPath`: Target or cached compiled executable path.
-- `outPath`: Temporary combined stdout/stderr capture path.
 - `argStr`: Optional space-prefixed CLI arguments.
 - `useBinCache`: When true, reuse existing binPath or atomically publish newly built binary.
 - `timeoutMs`: Maximum runtime in milliseconds for the compiled cell (0 disables timeout).
 
-Returns: Compact telemetry string "rc|compileUs|execWallUs|totalWallUs|binHit".
+Returns: Sendable KernelExecResult containing exit code, timings, cache flag, and captured output.
 
 ### `kernelExecWorkerCached`
 
 ```up
-func kernelExecWorkerCached(upBin: str, srcPath: str, binPath: str, outPath: str, argStr: str, useBinCache: bool) -> str
+func kernelExecWorkerCached(upBin: str, srcPath: str, binPath: str, argStr: str, useBinCache: bool) -> KernelExecResult
 ```
 
 Sendable worker function with optional compiled binary caching (compatibility wrapper).
@@ -2468,16 +2499,15 @@ Parameters:
 - `upBin`: Path to up compiler executable.
 - `srcPath`: Temporary .up source path.
 - `binPath`: Target or cached compiled executable path.
-- `outPath`: Temporary stdout/stderr capture path.
 - `argStr`: Optional space-prefixed CLI arguments.
 - `useBinCache`: Enable binary cache reuse.
 
-Returns: Telemetry string.
+Returns: KernelExecResult.
 
 ### `kernelExecWorker`
 
 ```up
-func kernelExecWorker(upBin: str, srcPath: str, binPath: str, outPath: str) -> str
+func kernelExecWorker(upBin: str, srcPath: str, binPath: str) -> KernelExecResult
 ```
 
 Sendable worker function executed on UpFlow threads (compatibility wrapper).
@@ -2486,22 +2516,20 @@ Parameters:
 - `upBin`: Path to up compiler executable.
 - `srcPath`: Temporary .up source path.
 - `binPath`: Temporary compiled executable path.
-- `outPath`: Temporary stdout/stderr capture path.
 
-Returns: Telemetry string.
+Returns: KernelExecResult.
 
 ### `applyWorkerResult`
 
 ```up
-func applyWorkerResult(cell: Cell, workerRes: str, outPath: str, runNum: int, waveIdx: int, fingerprint: str) -> bool
+func applyWorkerResult(cell: Cell, workerRes: KernelExecResult, runNum: int, waveIdx: int, fingerprint: str) -> bool
 ```
 
 Apply worker execution results and parsed UPNOTE_PROF telemetry onto a target Cell.
 
 Parameters:
 - `cell`: Target Cell to update in place.
-- `workerRes`: Pipe-delimited result string from kernelExecWorkerTimeout.
-- `outPath`: Path to temporary captured stdout/stderr file.
+- `workerRes`: Structured KernelExecResult returned by kernelExecWorkerTimeout.
 - `runNum`: Monotonic execution counter.
 - `waveIdx`: Zero-based DAG wave index.
 - `fingerprint`: Computed SHA-256 content fingerprint.
@@ -2561,7 +2589,7 @@ Returns: Number of cancelled executable cells.
 ### `runWaveCodeBatch`
 
 ```up
-func runWaveCodeBatch(nb: Notebook, batchIndices: List<int>, batchSrcPaths: List<str>, batchBinPaths: List<str>, batchOutPaths: List<str>, batchArgStrs: List<str>, batchRunNums: List<int>, fps: List<str>, wi: int, upBin: str, useBinCache: bool, timeoutMs: int, events: List<KernelEvent>) -> int
+func runWaveCodeBatch(nb: Notebook, batchIndices: List<int>, batchSrcPaths: List<str>, batchBinPaths: List<str>, batchArgStrs: List<str>, batchRunNums: List<int>, fps: List<str>, wi: int, upBin: str, useBinCache: bool, timeoutMs: int, events: List<KernelEvent>) -> int
 ```
 
 Execute a prepared batch of independent code cells sequentially (when 1) or concurrently via UpFlow (when > 1).
@@ -2571,7 +2599,6 @@ Parameters:
 - `batchIndices`: Cell indices in this batch.
 - `batchSrcPaths`: Temp .up source paths.
 - `batchBinPaths`: Target or cached binary paths.
-- `batchOutPaths`: Captured stdout/stderr paths.
 - `batchArgStrs`: Runtime UPW widget argument strings.
 - `batchRunNums`: Assigned monotonic execution counts.
 - `fps`: Cell fingerprint list.

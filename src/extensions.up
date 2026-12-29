@@ -51,22 +51,22 @@ class ExtensionManifest {
     ## @return JSON representation consumed by the studio Extension Host.
     func toJson() -> str {
         sb = StrBuf()
-        sb.append("{\"id\":\"" + this.id.jsonEscape() + "\",\"name\":\"" + this.name.jsonEscape() + "\",\"version\":\"" + this.version.jsonEscape() + "\",\"description\":\"" + this.description.jsonEscape() + "\",\"author\":\"" + this.author.jsonEscape() + "\",\"entry\":\"" + this.entry.jsonEscape() + "\",\"style\":\"" + this.style.jsonEscape() + "\",\"source\":\"" + this.source.jsonEscape() + "\",\"enabled\":")
+        sb.append("{\"id\":" + json.quote(this.id) + ",\"name\":" + json.quote(this.name) + ",\"version\":" + json.quote(this.version) + ",\"description\":" + json.quote(this.description) + ",\"author\":" + json.quote(this.author) + ",\"entry\":" + json.quote(this.entry) + ",\"style\":" + json.quote(this.style) + ",\"source\":" + json.quote(this.source) + ",\"enabled\":")
         if this.enabled { sb.append("true") } else { sb.append("false") }
         sb.append(",\"contributes\":{\"languages\":[")
         for i in range(len(this.languages)) {
             if i > 0 { sb.append(",") }
-            sb.append("\"" + this.languages[i].jsonEscape() + "\"")
+            sb.append(json.quote(this.languages[i]))
         }
         sb.append("],\"mimeTypes\":[")
         for i in range(len(this.mimeTypes)) {
             if i > 0 { sb.append(",") }
-            sb.append("\"" + this.mimeTypes[i].jsonEscape() + "\"")
+            sb.append(json.quote(this.mimeTypes[i]))
         }
         sb.append("],\"uiSlots\":[")
         for i in range(len(this.uiSlots)) {
             if i > 0 { sb.append(",") }
-            sb.append("\"" + this.uiSlots[i].jsonEscape() + "\"")
+            sb.append(json.quote(this.uiSlots[i]))
         }
         sb.append("]}}")
         return sb.str()

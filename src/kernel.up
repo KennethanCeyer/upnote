@@ -154,17 +154,43 @@ func isKernelInterrupted(cancelFile: str) -> bool {
     return file.exists(cancelFile)
 }
 
+## Sendable result struct returned directly across `UpFlow<KernelExecResult>` workers (zero pipe-string or temp-file serialization).
+class KernelExecResult {
+    rc: int
+    compileUs: int
+    execWallUs: int
+    totalWallUs: int
+    binHit: int
+    captured: str
+
+    ## Initialize a KernelExecResult.
+    ##
+    ## @param rc Process exit code (124 on timeout).
+    ## @param compileUs Compiler build duration in microseconds.
+    ## @param execWallUs Binary execution wall time in microseconds.
+    ## @param totalWallUs End-to-end worker wall time in microseconds.
+    ## @param binHit 1 when warm cached binary was reused, 0 otherwise.
+    ## @param captured Combined stdout/stderr output string.
+    func init(rc: int, compileUs: int, execWallUs: int, totalWallUs: int, binHit: int, captured: str) {
+        this.rc = rc
+        this.compileUs = compileUs
+        this.execWallUs = execWallUs
+        this.totalWallUs = totalWallUs
+        this.binHit = binHit
+        this.captured = captured
+    }
+}
+
 ## Sendable worker function with optional compiled binary caching, runtime widget arguments, and per-cell timeout enforcement.
 ##
 ## @param upBin Path to up compiler executable.
 ## @param srcPath Temporary .up source path (empty when binary is already cached).
 ## @param binPath Target or cached compiled executable path.
-## @param outPath Temporary combined stdout/stderr capture path.
 ## @param argStr Optional space-prefixed CLI arguments.
 ## @param useBinCache When true, reuse existing binPath or atomically publish newly built binary.
 ## @param timeoutMs Maximum runtime in milliseconds for the compiled cell (0 disables timeout).
-## @return Compact telemetry string "rc|compileUs|execWallUs|totalWallUs|binHit".
-func kernelExecWorkerTimeout(upBin: str, srcPath: str, binPath: str, outPath: str, argStr: str, useBinCache: bool, timeoutMs: int) -> str {
+## @return Sendable KernelExecResult containing exit code, timings, cache flag, and captured output.
+func kernelExecWorkerTimeout(upBin: str, srcPath: str, binPath: str, argStr: str, useBinCache: bool, timeoutMs: int) -> KernelExecResult {
     t0 = time.nowUs()
     compileUs = 0
     binHit = 0
@@ -185,8 +211,7 @@ func kernelExecWorkerTimeout(upBin: str, srcPath: str, binPath: str, outPath: st
             if len(bErr) > 0 {
                 if len(bOut) > 0 { bOut = bOut + "\n" + bErr } else { bOut = bErr }
             }
-            _ = file.writeAll(outPath, bOut)
-            return str(buildRc) + "|" + str(compileUs) + "|0|" + str(compileUs) + "|0"
+            return KernelExecResult(buildRc, compileUs, 0, compileUs, 0, bOut)
         }
         if useBinCache {
             if !file.exists(binPath) { _ = file.rename(targetBin, binPath) }
@@ -222,14 +247,13 @@ func kernelExecWorkerTimeout(upBin: str, srcPath: str, binPath: str, outPath: st
         if len(combined) > 0 { combined = combined + "\n" }
         combined = combined + "Cell execution timed out after " + str(timeoutMs) + " ms\n"
     }
-    _ = file.writeAll(outPath, combined)
     if len(srcPath) > 0 && file.exists(srcPath) { _ = file.remove(srcPath) }
     if !useBinCache {
         if file.exists(execBin) { _ = file.remove(execBin) }
     } else if execBin != binPath && file.exists(execBin) {
         _ = file.remove(execBin)
     }
-    return str(runRc) + "|" + str(compileUs) + "|" + str(execWallUs) + "|" + str(totalWallUs) + "|" + str(binHit)
+    return KernelExecResult(runRc, compileUs, execWallUs, totalWallUs, binHit, combined)
 }
 
 ## Sendable worker function with optional compiled binary caching (compatibility wrapper).
@@ -237,12 +261,11 @@ func kernelExecWorkerTimeout(upBin: str, srcPath: str, binPath: str, outPath: st
 ## @param upBin Path to up compiler executable.
 ## @param srcPath Temporary .up source path.
 ## @param binPath Target or cached compiled executable path.
-## @param outPath Temporary stdout/stderr capture path.
 ## @param argStr Optional space-prefixed CLI arguments.
 ## @param useBinCache Enable binary cache reuse.
-## @return Telemetry string.
-func kernelExecWorkerCached(upBin: str, srcPath: str, binPath: str, outPath: str, argStr: str, useBinCache: bool) -> str {
-    return kernelExecWorkerTimeout(upBin, srcPath, binPath, outPath, argStr, useBinCache, 0)
+## @return KernelExecResult.
+func kernelExecWorkerCached(upBin: str, srcPath: str, binPath: str, argStr: str, useBinCache: bool) -> KernelExecResult {
+    return kernelExecWorkerTimeout(upBin, srcPath, binPath, argStr, useBinCache, 0)
 }
 
 ## Sendable worker function executed on UpFlow threads (compatibility wrapper).
@@ -250,38 +273,25 @@ func kernelExecWorkerCached(upBin: str, srcPath: str, binPath: str, outPath: str
 ## @param upBin Path to up compiler executable.
 ## @param srcPath Temporary .up source path.
 ## @param binPath Temporary compiled executable path.
-## @param outPath Temporary stdout/stderr capture path.
-## @return Telemetry string.
-func kernelExecWorker(upBin: str, srcPath: str, binPath: str, outPath: str) -> str {
-    return kernelExecWorkerCached(upBin, srcPath, binPath, outPath, "", false)
+## @return KernelExecResult.
+func kernelExecWorker(upBin: str, srcPath: str, binPath: str) -> KernelExecResult {
+    return kernelExecWorkerCached(upBin, srcPath, binPath, "", false)
 }
 
 ## Apply worker execution results and parsed UPNOTE_PROF telemetry onto a target Cell.
 ##
 ## @param cell Target Cell to update in place.
-## @param workerRes Pipe-delimited result string from kernelExecWorkerTimeout.
-## @param outPath Path to temporary captured stdout/stderr file.
+## @param workerRes Structured KernelExecResult returned by kernelExecWorkerTimeout.
 ## @param runNum Monotonic execution counter.
 ## @param waveIdx Zero-based DAG wave index.
 ## @param fingerprint Computed SHA-256 content fingerprint.
 ## @return True on success, false on compilation or runtime error.
-func applyWorkerResult(cell: Cell, workerRes: str, outPath: str, runNum: int, waveIdx: int, fingerprint: str) -> bool {
-    parts = workerRes.split("|")
-    rc = 1
-    compileUs = 0
-    execWallUs = 0
-    totalWallUs = 0
-    if len(parts) >= 4 {
-        rc = parts[0].toInt()
-        compileUs = parts[1].toInt()
-        execWallUs = parts[2].toInt()
-        totalWallUs = parts[3].toInt()
-    }
-    captured = ""
-    if file.exists(outPath) {
-        captured = file.readAll(outPath)
-        _ = file.remove(outPath)
-    }
+func applyWorkerResult(cell: Cell, workerRes: KernelExecResult, runNum: int, waveIdx: int, fingerprint: str) -> bool {
+    rc = workerRes.rc
+    compileUs = workerRes.compileUs
+    execWallUs = workerRes.execWallUs
+    totalWallUs = workerRes.totalWallUs
+    captured = workerRes.captured
     prof = kcParseProfMarker(captured)
     cell.compileUs = compileUs
     if prof.found {
@@ -333,10 +343,9 @@ func executeCodeCell(preludeImports: List<str>, preludeBody: List<str>, cell: Ce
     binExt = ""
     if os.platform() == "windows" { binExt = ".exe" }
     binPath = path.join(tmpDir, "upnote_bin_" + cell.id + "_" + stamp + binExt)
-    outPath = path.join(tmpDir, "upnote_out_" + cell.id + "_" + stamp + ".txt")
     _ = file.writeAll(srcPath, src)
-    res = kernelExecWorker(kcResolveUpCompiler(), srcPath, binPath, outPath)
-    return applyWorkerResult(cell, res, outPath, runNum, 0, "")
+    res = kernelExecWorker(kcResolveUpCompiler(), srcPath, binPath)
+    return applyWorkerResult(cell, res, runNum, 0, "")
 }
 
 ## Execute a SQL cell in-process against upstream table outputs and widget values, updating cell telemetry.
@@ -409,7 +418,6 @@ func cancelWaveCells(nb: Notebook, wave: List<int>, wi: int, events: List<Kernel
 ## @param batchIndices Cell indices in this batch.
 ## @param batchSrcPaths Temp .up source paths.
 ## @param batchBinPaths Target or cached binary paths.
-## @param batchOutPaths Captured stdout/stderr paths.
 ## @param batchArgStrs Runtime UPW widget argument strings.
 ## @param batchRunNums Assigned monotonic execution counts.
 ## @param fps Cell fingerprint list.
@@ -419,16 +427,16 @@ func cancelWaveCells(nb: Notebook, wave: List<int>, wi: int, events: List<Kernel
 ## @param timeoutMs Per-cell timeout in milliseconds.
 ## @param events Mutable kernel event stream.
 ## @return Number of failed cells in this batch.
-func runWaveCodeBatch(nb: Notebook, batchIndices: List<int>, batchSrcPaths: List<str>, batchBinPaths: List<str>, batchOutPaths: List<str>, batchArgStrs: List<str>, batchRunNums: List<int>, fps: List<str>, wi: int, upBin: str, useBinCache: bool, timeoutMs: int, events: List<KernelEvent>) -> int {
+func runWaveCodeBatch(nb: Notebook, batchIndices: List<int>, batchSrcPaths: List<str>, batchBinPaths: List<str>, batchArgStrs: List<str>, batchRunNums: List<int>, fps: List<str>, wi: int, upBin: str, useBinCache: bool, timeoutMs: int, events: List<KernelEvent>) -> int {
     bn = len(batchIndices)
     failed = 0
     if bn == 1 {
         idx0 = batchIndices[0]
-        res0 = kernelExecWorkerTimeout(upBin, batchSrcPaths[0], batchBinPaths[0], batchOutPaths[0], batchArgStrs[0], useBinCache, timeoutMs)
-        ok0 = applyWorkerResult(nb.cells[idx0], res0, batchOutPaths[0], batchRunNums[0], wi, fps[idx0])
+        res0 = kernelExecWorkerTimeout(upBin, batchSrcPaths[0], batchBinPaths[0], batchArgStrs[0], useBinCache, timeoutMs)
+        ok0 = applyWorkerResult(nb.cells[idx0], res0, batchRunNums[0], wi, fps[idx0])
         if ok0 {
             d0 = "ok"
-            if res0.endsWith("|1") { d0 = "warm native hit" }
+            if res0.binHit == 1 { d0 = "warm native hit" }
             events.push(KernelEvent(len(events) + 1, "cell_done", nb.cells[idx0].id, wi, nb.cells[idx0].wallUs, d0))
         } else {
             failed += 1
@@ -439,17 +447,17 @@ func runWaveCodeBatch(nb: Notebook, batchIndices: List<int>, batchSrcPaths: List
         return failed
     }
     if bn > 1 {
-        flows = List<UpFlow<str>>()
+        flows = List<UpFlow<KernelExecResult>>()
         for bi in range(bn) {
-            flows.push(up kernelExecWorkerTimeout(upBin, batchSrcPaths[bi], batchBinPaths[bi], batchOutPaths[bi], batchArgStrs[bi], useBinCache, timeoutMs))
+            flows.push(up kernelExecWorkerTimeout(upBin, batchSrcPaths[bi], batchBinPaths[bi], batchArgStrs[bi], useBinCache, timeoutMs))
         }
         for bi in range(len(flows)) {
             wRes = down flows[bi]
             idx = batchIndices[bi]
-            ok = applyWorkerResult(nb.cells[idx], wRes, batchOutPaths[bi], batchRunNums[bi], wi, fps[idx])
+            ok = applyWorkerResult(nb.cells[idx], wRes, batchRunNums[bi], wi, fps[idx])
             if ok {
                 det = "parallel ok"
-                if wRes.endsWith("|1") { det = "parallel warm hit" }
+                if wRes.binHit == 1 { det = "parallel warm hit" }
                 events.push(KernelEvent(len(events) + 1, "cell_done", nb.cells[idx].id, wi, nb.cells[idx].wallUs, det))
             } else {
                 failed += 1
@@ -498,7 +506,6 @@ func runNotebookWavesOptions(nb: Notebook, plan: DagPlan, targetWaves: List<List
         bIdx = List<int>()
         bSrc = List<str>()
         bBin = List<str>()
-        bOut = List<str>()
         bArg = List<str>()
         bRun = List<int>()
 
@@ -550,7 +557,6 @@ func runNotebookWavesOptions(nb: Notebook, plan: DagPlan, targetWaves: List<List
                 argStr = ""
                 if useBinCache { argStr = kcBuildWidgetArgString(nb, ups) }
                 stamp = pidStr + "_" + str(wi) + "_" + str(idx) + "_" + str(time.nowNs())
-                outPath = path.join(tmpDir, "upnote_o_" + c.id + "_" + stamp + ".txt")
                 srcPath = ""
                 binPath = ""
                 if useBinCache {
@@ -564,12 +570,12 @@ func runNotebookWavesOptions(nb: Notebook, plan: DagPlan, targetWaves: List<List
                     binPath = path.join(tmpDir, "upnote_b_" + c.id + "_" + stamp + binExt)
                     _ = file.writeAll(srcPath, src)
                 }
-                bIdx.push(idx); bSrc.push(srcPath); bBin.push(binPath); bOut.push(outPath); bArg.push(argStr); bRun.push(nb.nextExecCount())
+                bIdx.push(idx); bSrc.push(srcPath); bBin.push(binPath); bArg.push(argStr); bRun.push(nb.nextExecCount())
                 events.push(KernelEvent(len(events) + 1, "cell_start", c.id, wi, 0, "wave " + str(wi)))
             }
         }
         executed += len(bIdx)
-        failed += runWaveCodeBatch(nb, bIdx, bSrc, bBin, bOut, bArg, bRun, fps, wi, upBin, useBinCache, timeoutMs, events)
+        failed += runWaveCodeBatch(nb, bIdx, bSrc, bBin, bArg, bRun, fps, wi, upBin, useBinCache, timeoutMs, events)
     }
     totalWallUs = time.nowUs() - tStartUs
     prof = buildNotebookProfile(nb, plan, totalWallUs)

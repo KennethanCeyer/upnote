@@ -136,7 +136,7 @@ export func BenchmarksPage({ theme, navigate }) {
             <section className="sec" style={{ borderBottom: "none" }}>
                 <h2>Methodology and Reproduction</h2>
                 <p className="sec-sub">
-                    Measured versions: <code>{v.upnote || "upnote 0.2.0"}</code>, <code>{v.up || "up 0.5.11"}</code>, Python {v.python || "3.12"}, jupyter_client {v.jupyter_client || "latest"}, nbclient {v.jupyter_nbclient || "latest"}, nbconvert {v.jupyter_nbconvert || "latest"}, ipykernel {v.ipykernel || "latest"}, marimo {v.marimo || "latest"}. OS page caches are dropped before execution and the ephemeral VM auto-deletes on completion.
+                    Measured versions: <code>{v.upnote || "upnote 0.2.0"}</code>, <code>{v.up || "up 0.5.14"}</code>, Python {v.python || "3.12"}, jupyter_client {v.jupyter_client || "latest"}, nbclient {v.jupyter_nbclient || "latest"}, nbconvert {v.jupyter_nbconvert || "latest"}, ipykernel {v.ipykernel || "latest"}, marimo {v.marimo || "latest"}. OS page caches are dropped before execution and the ephemeral VM auto-deletes on completion.
                 </p>
                 <CodeBlock title="Reproduce on GCP n2-standard-8" lang="bash" code={REPRO_CMD} />
             </section>

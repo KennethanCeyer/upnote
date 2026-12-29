@@ -301,10 +301,10 @@ func routeFilesAndExtensions(ctx: NoteServerContext, method: str, reqPath: str, 
         eid = "" + doc.get("id").asStr()
         issues = validateExtensionManifest(ctx.rootDir, eid)
         sb = StrBuf()
-        sb.append("{\"ok\":" + str(len(issues) == 0) + ",\"id\":\"" + eid.jsonEscape() + "\",\"issues\":[")
+        sb.append("{\"ok\":" + str(len(issues) == 0) + ",\"id\":" + json.quote(eid) + ",\"issues\":[")
         for ii in range(len(issues)) {
             if ii > 0 { sb.append(",") }
-            sb.append("\"" + issues[ii].jsonEscape() + "\"")
+            sb.append(json.quote(issues[ii]))
         }
         sb.append("]}")
         return NoteHttpResponse(200, "OK", "application/json", sb.str())
