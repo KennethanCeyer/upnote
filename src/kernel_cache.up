@@ -260,7 +260,7 @@ func __upnote_widget_arg(name: str, fallback: str) -> str {
         a = argv[ai]
         if a.startsWith(prefix) {
             try {
-                return encoding.hexDecode(a.readN(len(prefix), len(a) - len(prefix)).toStr())
+                return encoding.hexDecode(a.stripPrefix(prefix))
             } catch _ {
                 return fallback
             }

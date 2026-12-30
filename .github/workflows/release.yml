@@ -16,18 +16,18 @@ jobs:
         include:
           - os: ubuntu-latest
             asset: upnote-linux-x86_64
-          - os: macos-15
+          - os: macos-latest
             asset: upnote-macos-arm64
           - os: windows-latest
             asset: upnote-windows-x86_64.exe
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install up (Unix)
         if: runner.os != 'Windows'
         shell: bash
         run: |
-          curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors https://raw.githubusercontent.com/KennethanCeyer/up/v0.5.14/install.sh | UP_VERSION=v0.5.14 sh
+          curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors https://raw.githubusercontent.com/KennethanCeyer/up/v0.5.16/install.sh | UP_VERSION=v0.5.16 sh
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           export PATH="$HOME/.local/bin:$PATH"
           up version --verbose
@@ -36,8 +36,8 @@ jobs:
         shell: pwsh
         run: |
           $Script = Join-Path $env:RUNNER_TEMP "install-up.ps1"
-          Invoke-WebRequest -Uri "https://raw.githubusercontent.com/KennethanCeyer/up/v0.5.14/install.ps1" -OutFile $Script -UseBasicParsing
-          $env:UP_VERSION = "v0.5.14"
+          Invoke-WebRequest -Uri "https://raw.githubusercontent.com/KennethanCeyer/up/v0.5.16/install.ps1" -OutFile $Script -UseBasicParsing
+          $env:UP_VERSION = "v0.5.16"
           pwsh -NoProfile -File $Script
           Add-Content -Path $env:GITHUB_PATH -Value (Join-Path $env:LOCALAPPDATA "up\bin")
       - name: Build native binary (Unix)
@@ -54,7 +54,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           $env:UP_PATH = "src"
           & up.exe build -O3 -o "dist/${{ matrix.asset }}" src/main.up
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.asset }}
           path: dist/${{ matrix.asset }}
@@ -64,7 +64,7 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: artifacts
           merge-multiple: true

@@ -55,17 +55,13 @@ test "export_roundtrip: topological .up script reorders out-of-order cells and c
     assert(script.indexOf("factor = 7.000000") < script.indexOf("final_out = computeVal(base_x)"))
 
     tmpUp = path.join(file.tempDir(), "upnote_topo_" + str(os.pid()) + "_" + str(time.nowNs()) + ".up")
-    tmpOut = path.join(file.tempDir(), "upnote_topo_out_" + str(os.pid()) + "_" + str(time.nowNs()) + ".txt")
     _ = file.writeAll(tmpUp, script)
     upBin = os.env("UP_BIN")
     if len(upBin) == 0 { upBin = "up" }
-    rc = process.exec(upBin + " run \"" + tmpUp + "\" > \"" + tmpOut + "\" 2>&1")
-    outTxt = ""
-    if file.exists(tmpOut) { outTxt = file.readAll(tmpOut) }
+    runRes = process.run([upBin, "run", tmpUp])
     _ = file.remove(tmpUp)
-    _ = file.remove(tmpOut)
-    assertEq(rc, 0)
-    assert(outTxt.contains("TOPO_OK=37.0"))
+    assertEq(runRes.code(), 0)
+    assert((runRes.stdout() + runRes.stderr()).contains("TOPO_OK=37.0"))
 }
 
 test "export_roundtrip: standalone HTML (math/Mermaid/charts/tables), App Mode, GFM Markdown, and .ipynb roundtrip" {

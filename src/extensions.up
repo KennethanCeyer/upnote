@@ -402,10 +402,11 @@ func findExtensionDir(rootDir: str, extId: str) -> str {
             sdir = path.join(base, subs[si])
             mp = path.join(sdir, "extension.json")
             if !file.exists(mp) { continue }
-            try {
-                m = parseExtensionManifest(file.readAll(mp), subs[si], "workspace")
+            rawExt = file.tryReadAll(mp)
+            if rawExt != nil {
+                m = parseExtensionManifest(rawExt, subs[si], "workspace")
                 if m.id == extId { return sdir }
-            } catch e {}
+            }
         }
     }
     return ""

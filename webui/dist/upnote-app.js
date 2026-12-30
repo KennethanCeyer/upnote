@@ -6,6 +6,14 @@ function __upxPowInt(a, b) { const e = Math.trunc(b); if (e < 0) return 0; retur
 function __upxUshr(a, b) { const s = BigInt(Math.trunc(b) & 63); return Number(BigInt.asIntN(64, BigInt.asUintN(64, BigInt(Math.trunc(a))) >> s)); }
 function __upxListRepeat(arr, n) { const c = Math.max(0, Math.trunc(n)); const out = []; for (let i = 0; i < c; i++) for (let j = 0; j < arr.length; j++) out.push(arr[j]); return out; }
 function __upxVecOp(op, a, b) {
+  if (a && a._upxSimd && b && b._upxSimd) {
+    if (op === '+') return a.add(b);
+    if (op === '-') return a.sub(b);
+    if (op === '*') return a.mul(b);
+    if (op === '/') return a.div(b);
+  }
+  if (op === '*' && a && a._upxSimd && typeof b === 'number') return a.scale(b);
+  if (op === '*' && typeof a === 'number' && b && b._upxSimd) return b.scale(a);
   if (Array.isArray(a) && Array.isArray(b)) {
     const n = Math.min(a.length, b.length), out = new Array(n);
     if (op === '+') { for (let i = 0; i < n; i++) out[i] = a[i] + b[i]; return out; }
@@ -21,6 +29,7 @@ function __upxVecOp(op, a, b) {
   return a / b;
 }
 function __upxMatMul(a, b) {
+  if (a && a._upxSimd && b && b._upxSimd) return a.dot(b);
   if (Array.isArray(a) && a.length > 0 && Array.isArray(a[0])) {
     if (Array.isArray(b) && b.length > 0 && Array.isArray(b[0])) {
       const rA = a.length, cA = a[0].length, cB = b[0].length, out = [];
@@ -58,11 +67,13 @@ function __upxIter(x) {
   if (x == null) return [];
   if (x._upxSpan) return x.toStr();
   if (x.__upxIsMap || x instanceof Map) return x.keys();
+  if (Array.isArray(x)) return (x.length > 0 && x[0] && x[0]._upxSimd) ? x.map(__upxCopy) : x;
   if (typeof x === 'object' && typeof x[Symbol.iterator] !== 'function') return Object.keys(x);
   return x;
 }
 function __upxFreeze(x) {
   if (x == null || typeof x !== 'object') return x;
+  if (typeof x.__upxFreezeClone === 'function') return x.__upxFreezeClone();
   if (typeof x.__upxFreezeSelf === 'function') { x.__upxFreezeSelf(); return x; }
   if (x instanceof Map || x instanceof Set) {
     const _deny = () => { throw new TypeError('E_FROZEN_MUT: cannot mutate frozen collection'); };
@@ -144,25 +155,46 @@ class __UpxStrBuf {
 function __upxEq(a, b, d) {
   if (a && a._upxSpan) a = a.toStr();
   if (b && b._upxSpan) b = b.toStr();
-  if (a === b) return true;
-  if (a == null || b == null) return a == null && b == null;
-  if (typeof a !== 'object' || typeof b !== 'object') return false;
+  if (a && a._upxSimd && b && b._upxSimd) {
+    if (a._v.length !== b._v.length || a._isInt !== b._isInt || a._bits !== b._bits) return false;
+    for (let i = 0; i < a._v.length; i++) if (a._v[i] !== b._v[i]) return false;
+    return true;
+  }
   if ((d | 0) > 32) return a === b;
   if (Array.isArray(a) && Array.isArray(b)) {
     if (a.length !== b.length) return false;
     for (let i = 0; i < a.length; i++) if (!__upxEq(a[i], b[i], (d | 0) + 1)) return false;
     return true;
   }
-  const au = a._u8 instanceof Uint8Array ? a._u8 : (Array.isArray(a._b) ? a._b : (a instanceof Uint8Array ? a : null));
-  const bu = b._u8 instanceof Uint8Array ? b._u8 : (Array.isArray(b._b) ? b._b : (b instanceof Uint8Array ? b : null));
-  if (au && bu) {
+  if (a === b) return true;
+  if (a == null || b == null) return a == null && b == null;
+  if (typeof a !== 'object' || typeof b !== 'object') return false;
+  if (a && a._upxDate && b && b._upxDate) {
+    return a.unix() === b.unix();
+  }
+  const aIsB = a._u8 instanceof Uint8Array || a instanceof Uint8Array;
+  const bIsB = b._u8 instanceof Uint8Array || b instanceof Uint8Array;
+  const aIsBB = Array.isArray(a._b);
+  const bIsBB = Array.isArray(b._b);
+  if ((aIsB && bIsB) || (aIsBB && bIsBB)) {
+    const au = aIsB ? (a._u8 || a) : a._b;
+    const bu = bIsB ? (b._u8 || b) : b._b;
     if (au.length !== bu.length) return false;
     for (let i = 0; i < au.length; i++) if (au[i] !== bu[i]) return false;
     return true;
   }
+  if ((aIsB && bIsBB) || (aIsBB && bIsB)) return false;
   if (a instanceof Set && b instanceof Set) {
     if (a.size !== b.size) return false;
-    for (const v of a) if (!b.has(v)) return false;
+    for (const v of a) {
+      if (b.has(v)) continue;
+      if (v !== null && typeof v === 'object') {
+        let found = false;
+        for (const bv of b) if (__upxEq(v, bv, (d | 0) + 1)) { found = true; break; }
+        if (found) continue;
+      }
+      return false;
+    }
     return true;
   }
   const am = (a.__upxIsMap || a instanceof Map) ? a : null;
@@ -184,15 +216,15 @@ function __upxEq(a, b, d) {
   }
   return false;
 }
-if (!Array.prototype.clone) Object.defineProperty(Array.prototype, 'clone', { value: function() { return this.slice(); }, configurable: true, writable: true });
-if (!Array.prototype.extend) Object.defineProperty(Array.prototype, 'extend', { value: function(o) { if (o) for (let i = 0; i < o.length; i++) this.push(o[i]); return this; }, configurable: true, writable: true });
+if (!Array.prototype.clone) Object.defineProperty(Array.prototype, 'clone', { value: function() { return this.map(__upxCopy); }, configurable: true, writable: true });
+if (!Array.prototype.extend) Object.defineProperty(Array.prototype, 'extend', { value: function(o) { if (o) for (let i = 0; i < o.length; i++) this.push(__upxCopy(o[i])); return this; }, configurable: true, writable: true });
 if (!Array.prototype.append) Object.defineProperty(Array.prototype, 'append', { value: Array.prototype.push, configurable: true, writable: true });
 if (!Array.prototype.clear) Object.defineProperty(Array.prototype, 'clear', { value: function() { this.length = 0; }, configurable: true, writable: true });
 if (!Array.prototype.isEmpty) Object.defineProperty(Array.prototype, 'isEmpty', { value: function() { return this.length === 0; }, configurable: true, writable: true });
 if (!Array.prototype.len) Object.defineProperty(Array.prototype, 'len', { value: function() { return this.length; }, configurable: true, writable: true });
-if (!Array.prototype.first) Object.defineProperty(Array.prototype, 'first', { value: function() { return this.length > 0 ? this[0] : null; }, configurable: true, writable: true });
-if (!Array.prototype.last) Object.defineProperty(Array.prototype, 'last', { value: function() { return this.length > 0 ? this[this.length - 1] : null; }, configurable: true, writable: true });
-if (!Array.prototype.insert) Object.defineProperty(Array.prototype, 'insert', { value: function(i, v) { this.splice(Math.max(0, Math.min(this.length, i | 0)), 0, v); }, configurable: true, writable: true });
+if (!Array.prototype.first) Object.defineProperty(Array.prototype, 'first', { value: function() { return this.length > 0 ? __upxCopy(this[0]) : null; }, configurable: true, writable: true });
+if (!Array.prototype.last) Object.defineProperty(Array.prototype, 'last', { value: function() { return this.length > 0 ? __upxCopy(this[this.length - 1]) : null; }, configurable: true, writable: true });
+if (!Array.prototype.insert) Object.defineProperty(Array.prototype, 'insert', { value: function(i, v) { this.splice(Math.max(0, Math.min(this.length, i | 0)), 0, __upxCopy(v)); }, configurable: true, writable: true });
 if (!Array.prototype.remove) Object.defineProperty(Array.prototype, 'remove', { value: function(i) { return (i >= 0 && i < this.length) ? this.splice(i, 1)[0] : null; }, configurable: true, writable: true });
 if (!Array.prototype.swapRemove) Object.defineProperty(Array.prototype, 'swapRemove', { value: function(i) { if (i < 0 || i >= this.length) return null; const v = this[i]; const last = this.pop(); if (i < this.length) this[i] = last; return v; }, configurable: true, writable: true });
 if (!Array.prototype.sum) Object.defineProperty(Array.prototype, 'sum', { value: function() { let s = 0; for (let i = 0; i < this.length; i++) s += this[i]; return s; }, configurable: true, writable: true });
@@ -200,7 +232,98 @@ if (!Array.prototype.minVal) Object.defineProperty(Array.prototype, 'minVal', { 
 if (!Array.prototype.maxVal) Object.defineProperty(Array.prototype, 'maxVal', { value: function() { if (!this.length) return null; let m = this[0]; for (let i = 1; i < this.length; i++) if (this[i] > m) m = this[i]; return m; }, configurable: true, writable: true });
 if (!Array.prototype.take) Object.defineProperty(Array.prototype, 'take', { value: function(n) { return this.slice(0, Math.max(0, n | 0)); }, configurable: true, writable: true });
 if (!Array.prototype.skip) Object.defineProperty(Array.prototype, 'skip', { value: function(n) { return this.slice(Math.max(0, n | 0)); }, configurable: true, writable: true });
-if (!Array.prototype.unique) Object.defineProperty(Array.prototype, 'unique', { value: function() { const out = [], seen = new Set(); for (let i = 0; i < this.length; i++) { const v = this[i]; if (!seen.has(v)) { seen.add(v); out.push(v); } } return out; }, configurable: true, writable: true });
+if (!Array.prototype.unique) Object.defineProperty(Array.prototype, 'unique', { value: function() { const out = [], seenPrim = new Set(), seenObj = []; for (let i = 0; i < this.length; i++) { const v = this[i]; if (v !== null && typeof v === 'object') { if (!seenObj.some((o) => __upxEq(o, v))) { seenObj.push(v); out.push(v); } } else if (!seenPrim.has(v)) { seenPrim.add(v); out.push(v); } } return out; }, configurable: true, writable: true });
+if (!Array.prototype.sortRange) Object.defineProperty(Array.prototype, 'sortRange', { value: function(lo, hi, cmp) { const s = Math.max(0, lo | 0), e = Math.min(this.length, hi | 0); if (e <= s) return this; const sub = this.slice(s, e); if (typeof cmp === 'function') sub.sort(cmp); else sub.sort((a, b) => (typeof a === 'number' && typeof b === 'number') ? (a - b) : (String(a) < String(b) ? -1 : (String(a) > String(b) ? 1 : 0))); for (let i = 0; i < sub.length; i++) this[s + i] = sub[i]; return this; }, configurable: true, writable: true });
+function __upxToStr(v) { if (v == null) return 'nil'; if (typeof v.toStr === 'function') return v.toStr(); return String(v); }
+if (!Number.prototype.toInt) Object.defineProperty(Number.prototype, 'toInt', { value: function() { return Math.trunc(this.valueOf()); }, configurable: true, writable: true });
+if (!Number.prototype.toFloat) Object.defineProperty(Number.prototype, 'toFloat', { value: function(p) { const n = this.valueOf(); return p !== undefined ? n.toFixed(Math.max(0, Math.min(64, p | 0))) : n; }, configurable: true, writable: true });
+if (!Number.prototype.isNaN) Object.defineProperty(Number.prototype, 'isNaN', { value: function() { return Number.isNaN(this.valueOf()); }, configurable: true, writable: true });
+if (!Number.prototype.isInf) Object.defineProperty(Number.prototype, 'isInf', { value: function() { const n = this.valueOf(); return !Number.isFinite(n) && !Number.isNaN(n); }, configurable: true, writable: true });
+if (!Number.prototype.isFinite) Object.defineProperty(Number.prototype, 'isFinite', { value: function() { return Number.isFinite(this.valueOf()); }, configurable: true, writable: true });
+if (!Boolean.prototype.toInt) Object.defineProperty(Boolean.prototype, 'toInt', { value: function() { return this.valueOf() ? 1 : 0; }, configurable: true, writable: true });
+if (!Boolean.prototype.toFloat) Object.defineProperty(Boolean.prototype, 'toFloat', { value: function(p) { const n = this.valueOf() ? 1 : 0; return p !== undefined ? n.toFixed(Math.max(0, Math.min(64, p | 0))) : n; }, configurable: true, writable: true });
+function __upxCopy(x) {
+  return (x && x._upxSimd) ? x.clone() : x;
+}
+function __upxKey(v) {
+  const seen = new WeakSet();
+  const ser = (x) => {
+    if (x === null) return 'null';
+    if (x === undefined) return 'undef';
+    const t = typeof x;
+    if (t === 'bigint') return 'bi:' + x.toString();
+    if (t === 'number') return 'num:' + String(Object.is(x, -0) ? 0 : x);
+    if (t !== 'object') return t + ':' + String(x);
+    if (seen.has(x)) return '[Circular]';
+    seen.add(x);
+    if (x._upxSpan) return 'span:' + x.toStr();
+    if (x._upxDate) return 'date:' + String(x.unix());
+    if (x._upxSimd) return 'Simd(' + x._v.join(',') + ')';
+    if (x._u8 instanceof Uint8Array) return 'bytes:' + Array.from(x._u8).join(',');
+    if (x instanceof Map) return 'Map{' + Array.from(x.entries()).map(([k, val]) => ser(k) + '=>' + ser(val)).join(',') + '}';
+    if (x instanceof Set) return 'Set{' + Array.from(x.values()).map(ser).join(',') + '}';
+    if (Array.isArray(x)) return '[' + x.map(ser).join(',') + ']';
+    return '{' + Object.keys(x).sort().map((k) => k + ':' + ser(x[k])).join(',') + '}';
+  };
+  return ser(v);
+}
+function __upxHash(v) {
+  const s = __upxKey(v);
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+  return h;
+}
+class __UpxSimd {
+  constructor(vals, isInt = false, bits = 64, frozen = false) {
+    this._upxSimd = true;
+    this._isInt = !!isInt;
+    this._bits = bits | 0;
+    this._v = vals.map((x) => this._norm(x));
+    this._frozen = !!frozen;
+    const _self = new Proxy(this, {
+      get(t, p) { if (typeof p === 'string' && /^-?\d+$/.test(p)) { const i = Number(p); if (i < 0 || i >= t._v.length) throw new RangeError('E_BOUNDS'); return t._v[i]; } const v = t[p]; return typeof v === 'function' ? (...a) => { const r = v.apply(t, a); return r === t ? _self : r; } : v; },
+      set(t, p, v) { if (typeof p === 'string' && /^-?\d+$/.test(p)) { if (t._frozen) throw new Error('E_FROZEN_MUT'); const i = Number(p); if (i < 0 || i >= t._v.length) throw new RangeError('E_BOUNDS'); t._v[i] = t._norm(v); return true; } t[p] = v; return true; }
+    });
+    return _self;
+  }
+  _norm(x) { const n = Number(x); if (this._isInt) { const ni = Number.isFinite(n) ? n : 0; return this._bits === 32 ? (ni | 0) : Math.trunc(ni); } return this._bits === 32 ? Math.fround(n) : n; }
+  _chk(o) { if (!o || !o._upxSimd || o._v.length !== this._v.length) throw new RangeError('E_BOUNDS: Simd lane count mismatch'); }
+  __upxFreezeSelf() { this._frozen = true; }
+  __upxFreezeClone() { return new __UpxSimd(this._v, this._isInt, this._bits, true); }
+  clone() { return new __UpxSimd(this._v, this._isInt, this._bits); }
+  toStr() { return 'Simd(' + this._v.join(', ') + ')'; }
+  toString() { return this.toStr(); }
+  lanes() { return this._v.length; }
+  lane(i) { if (i < 0 || i >= this._v.length) throw new RangeError('E_BOUNDS'); return this._v[i]; }
+  sum() { let s = 0; for (let i = 0; i < this._v.length; i++) s += this._v[i]; return this._norm(s); }
+  dot(o) { this._chk(o); let s = 0; for (let i = 0; i < this._v.length; i++) s += this._v[i] * o._v[i]; return this._norm(s); }
+  norm() { let s = 0; for (let i = 0; i < this._v.length; i++) s += this._v[i] * this._v[i]; return Math.sqrt(s); }
+  add(o) { this._chk(o); return new __UpxSimd(this._v.map((x, i) => x + o._v[i]), this._isInt, this._bits); }
+  sub(o) { this._chk(o); return new __UpxSimd(this._v.map((x, i) => x - o._v[i]), this._isInt, this._bits); }
+  mul(o) { if (o && o._upxSimd) this._chk(o); return new __UpxSimd(this._v.map((x, i) => x * (o && o._upxSimd ? o._v[i] : Number(o))), this._isInt, this._bits); }
+  div(o) { this._chk(o); return new __UpxSimd(this._v.map((x, i) => x / o._v[i]), this._isInt, this._bits); }
+  scale(s) { return new __UpxSimd(this._v.map((x) => x * Number(s)), this._isInt, this._bits); }
+  neg() { return new __UpxSimd(this._v.map((x) => -x), this._isInt, this._bits); }
+  fma(b, c) { this._chk(b); this._chk(c); return new __UpxSimd(this._v.map((x, i) => x * b._v[i] + c._v[i]), this._isInt, this._bits); }
+  relu() { return new __UpxSimd(this._v.map((x) => x > 0 ? x : 0), this._isInt, this._bits); }
+  sqrt() { return new __UpxSimd(this._v.map((x) => Math.sqrt(x)), false, this._bits); }
+  abs() { return new __UpxSimd(this._v.map((x) => Math.abs(x)), this._isInt, this._bits); }
+  clamp(lo, hi) { return new __UpxSimd(this._v.map((x) => Math.min(hi, Math.max(lo, x))), this._isInt, this._bits); }
+  min(o) { this._chk(o); return new __UpxSimd(this._v.map((x, i) => Math.min(x, o._v[i])), this._isInt, this._bits); }
+  max(o) { this._chk(o); return new __UpxSimd(this._v.map((x, i) => Math.max(x, o._v[i])), this._isInt, this._bits); }
+  band(o) { this._chk(o); if (!this._isInt || !o._isInt) throw new TypeError('E_TYPE: bitwise Simd op requires integer Simd'); return new __UpxSimd(this._v.map((x, i) => this._bits === 32 ? ((x | 0) & (o._v[i] | 0)) : Number(BigInt(Math.trunc(x)) & BigInt(Math.trunc(o._v[i])))), true, this._bits); }
+  bor(o) { this._chk(o); if (!this._isInt || !o._isInt) throw new TypeError('E_TYPE: bitwise Simd op requires integer Simd'); return new __UpxSimd(this._v.map((x, i) => this._bits === 32 ? ((x | 0) | (o._v[i] | 0)) : Number(BigInt(Math.trunc(x)) | BigInt(Math.trunc(o._v[i])))), true, this._bits); }
+  bxor(o) { this._chk(o); if (!this._isInt || !o._isInt) throw new TypeError('E_TYPE: bitwise Simd op requires integer Simd'); return new __UpxSimd(this._v.map((x, i) => this._bits === 32 ? ((x | 0) ^ (o._v[i] | 0)) : Number(BigInt(Math.trunc(x)) ^ BigInt(Math.trunc(o._v[i])))), true, this._bits); }
+  static splat(v, lanes = 4, isInt = false, bits = 64) { return new __UpxSimd(Array.from({ length: lanes }, () => v), isInt, bits); }
+  static load(arr, off = 0, lanes = 4, isInt = false, bits = 64) { if (off < 0 || off + lanes > arr.length) throw new RangeError('E_BOUNDS'); return new __UpxSimd(arr.slice(off, off + lanes), isInt, bits); }
+  static store(arr, off, v) { if (off < 0 || off + v._v.length > arr.length) throw new RangeError('E_BOUNDS'); for (let i = 0; i < v._v.length; i++) arr[off + i] = v._v[i]; }
+  static loadPtr(p, off = 0, lanes = 4, isInt = false, bits = 64) { const es = bits === 32 ? 4 : 8; const baseOff = p ? (p._off | 0) : 0; const ob = baseOff + (off | 0) * es; const u8 = p && p._owner && Array.isArray(p._owner._b) ? Uint8Array.from(p._owner._b) : (p && p._u8 ? p._u8 : (p && Array.isArray(p._b) ? Uint8Array.from(p._b) : null)); if (!u8 || (off | 0) < 0 || ob < 0 || ob + lanes * es > u8.length) throw new RangeError('E_BOUNDS'); const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength), out = []; for (let i = 0; i < lanes; i++) { const pos = ob + i * es; out.push(isInt ? (bits === 32 ? dv.getInt32(pos, true) : Number(dv.getBigInt64(pos, true))) : (bits === 32 ? dv.getFloat32(pos, true) : dv.getFloat64(pos, true))); } return new __UpxSimd(out, isInt, bits); }
+  static storePtr(p, off, v) { const sv = v && v._upxSimd ? v : off; const elemOff = v && v._upxSimd ? (off | 0) : 0; if (p && p._owner && p._owner._frozen) throw new TypeError('E_FROZEN_MUT: cannot write to frozen Bytes Ptr'); const es = sv._bits === 32 ? 4 : 8; const baseOff = p ? (p._off | 0) : 0; const ob = baseOff + elemOff * es; const bbOwner = p && p._owner && Array.isArray(p._owner._b) ? p._owner : (p && !p._u8 && Array.isArray(p._b) ? p : null); const isBB = !!bbOwner; const u8 = !isBB && p && p._u8 ? p._u8 : (isBB ? new Uint8Array(sv._v.length * es) : null); const totalLen = !isBB && p && p._u8 ? p._u8.length : (isBB ? bbOwner._b.length : 0); if (!u8 || elemOff < 0 || ob < 0 || ob + sv._v.length * es > totalLen) throw new RangeError('E_BOUNDS'); const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength); for (let i = 0; i < sv._v.length; i++) { const pos = (isBB ? 0 : ob) + i * es; if (sv._isInt) { if (sv._bits === 32) dv.setInt32(pos, sv._v[i] | 0, true); else dv.setBigInt64(pos, BigInt(Math.trunc(sv._v[i])), true); } else { if (sv._bits === 32) dv.setFloat32(pos, sv._v[i], true); else dv.setFloat64(pos, sv._v[i], true); } } if (isBB) { for (let bi = 0; bi < u8.length; bi++) { bbOwner._b[ob + bi] = u8[bi]; if (p && p._u8 && ob + bi < p._u8.length) p._u8[ob + bi] = u8[bi]; } } }
+  static __make(isInt, bits, lanes, ...a) { const vals = a.length === 1 ? Array.from({ length: lanes }, () => a[0]) : Array.from({ length: lanes }, (_, i) => i < a.length ? a[i] : 0); return new __UpxSimd(vals, isInt, bits); }
+  static lanes(n = 4) { return n; }
+}
+function Simd(...a) { const vals = a.length === 1 ? [a[0], a[0], a[0], a[0]] : (a.length ? a : [0, 0, 0, 0]); return new __UpxSimd(vals, false, 64); }
+Simd.splat = __UpxSimd.splat; Simd.load = __UpxSimd.load; Simd.store = __UpxSimd.store; Simd.loadPtr = __UpxSimd.loadPtr; Simd.load_ptr = __UpxSimd.loadPtr; Simd.storePtr = __UpxSimd.storePtr; Simd.store_ptr = __UpxSimd.storePtr; Simd.__make = __UpxSimd.__make; Simd.lanes = __UpxSimd.lanes;
 if (!Array.prototype.readN) Object.defineProperty(Array.prototype, 'readN', { value: function(o, c) { const off = o | 0, cnt = c | 0; if (off < 0 || cnt < 0 || off > this.length || cnt > this.length - off) throw new RangeError('E_BOUNDS: readN out of bounds'); const out = this.slice(off, off + cnt); out.toList = () => out.slice(); out.to_list = out.toList; return out; }, configurable: true, writable: true });
 if (!Array.prototype.cPtr) Object.defineProperty(Array.prototype, 'cPtr', { value: function() { return null; }, configurable: true, writable: true });
 if (!Set.prototype.includes) Object.defineProperty(Set.prototype, 'includes', { value: function(x) { return this.has(x); }, configurable: true, writable: true });
@@ -230,15 +353,17 @@ if (!String.prototype.padLeft) Object.defineProperty(String.prototype, 'padLeft'
 if (!String.prototype.padRight) Object.defineProperty(String.prototype, 'padRight', { value: function(w, ch = ' ') { return this.padEnd(w, ch); }, configurable: true, writable: true });
 if (!String.prototype.toBytes) Object.defineProperty(String.prototype, 'toBytes', { value: function() { const u = typeof TextEncoder !== 'undefined' ? new TextEncoder().encode(this) : Uint8Array.from(this, (c) => c.charCodeAt(0) & 255); return new __UpxBytes(u); }, configurable: true, writable: true });
 if (!String.prototype.toInt) Object.defineProperty(String.prototype, 'toInt', { value: function() { return Math.trunc(Number(this.trim())) || 0; }, configurable: true, writable: true });
-if (!String.prototype.toFloat) Object.defineProperty(String.prototype, 'toFloat', { value: function() { return Number(this.trim()) || 0; }, configurable: true, writable: true });
+if (!String.prototype.toFloat) Object.defineProperty(String.prototype, 'toFloat', { value: function(p) { const n = Number(this.trim()) || 0; return p !== undefined ? n.toFixed(Math.max(0, Math.min(64, p | 0))) : n; }, configurable: true, writable: true });
 if (!String.prototype.reverse) Object.defineProperty(String.prototype, 'reverse', { value: function() { return Array.from(this).reverse().join(''); }, configurable: true, writable: true });
 if (!String.prototype.byteAt) Object.defineProperty(String.prototype, 'byteAt', { value: function(i) { const idx = i | 0; if (idx < 0) return 0; if (!/[\u0080-\uffff]/.test(this)) return idx < this.length ? this.charCodeAt(idx) : 0; const u = typeof TextEncoder !== 'undefined' ? new TextEncoder().encode(this) : Uint8Array.from(this, (ch) => ch.charCodeAt(0) & 255); return idx < u.length ? u[idx] : 0; }, configurable: true, writable: true });
-function __upxMakeSpan(s) { let _u8Cache = null; const _getU8 = () => { if (_u8Cache === null) _u8Cache = typeof TextEncoder !== 'undefined' ? new TextEncoder().encode(s) : Uint8Array.from(s, (ch) => ch.charCodeAt(0) & 255); return _u8Cache; }; const _isAscii = !/[\u0080-\uffff]/.test(s); const obj = { _upxSpan: true, toStr: () => s, toString: () => s, valueOf: () => s, len: () => _isAscii ? s.length : _getU8().length, isEmpty: () => s.length === 0, byteAt: (i) => { const idx = i | 0; if (idx < 0) return 0; if (_isAscii) return idx < s.length ? s.charCodeAt(idx) : 0; const u = _getU8(); return idx < u.length ? u[idx] : 0; }, indexOfByte: (b, f = 0) => { const target = b & 255; const st = Math.max(0, f | 0); if (_isAscii) { for (let i = st; i < s.length; i++) if (s.charCodeAt(i) === target) return i; return -1; } const u = _getU8(); for (let i = st; i < u.length; i++) if (u[i] === target) return i; return -1; }, eqStr: (o) => s === String(o), trim: () => __upxMakeSpan(s.trim()), trimStart: () => __upxMakeSpan(s.trimStart()), trimEnd: () => __upxMakeSpan(s.trimEnd()), stripPrefix: (p) => __upxMakeSpan(s.startsWith(p) ? s.slice(p.length) : s), stripSuffix: (p) => __upxMakeSpan(p.length > 0 && s.endsWith(p) ? s.slice(0, s.length - p.length) : s), startsWith: (p) => s.startsWith(p), endsWith: (p) => s.endsWith(p), contains: (p) => s.includes(p), includes: (p) => s.includes(p), indexOf: (p, f) => s.indexOf(p, f), lastIndexOf: (p) => s.lastIndexOf(p), toInt: () => Math.trunc(Number(s.trim())) || 0, toFloat: () => Number(s.trim()) || 0, toList: () => Array.from(s), readN: (o, n) => s.readN(o, n), slice: (a, b) => s.slice(a, b), [Symbol.iterator]: () => s[Symbol.iterator]() }; return new Proxy(obj, { get(t, p, r) { if (typeof p === 'string') { if (/^\d+$/.test(p)) { const idx = Number(p); return idx < s.length ? s[idx] : undefined; } if (!(p in t) && p.includes('_')) { const cp = p.replace(/_([a-z0-9])/g, (_, ch) => ch.toUpperCase()); if (cp in t) return t[cp]; } } return Reflect.get(t, p, r); } }); }
+function __upxMakeSpan(s) { let _u8Cache = null; const _getU8 = () => { if (_u8Cache === null) _u8Cache = typeof TextEncoder !== 'undefined' ? new TextEncoder().encode(s) : Uint8Array.from(s, (ch) => ch.charCodeAt(0) & 255); return _u8Cache; }; const _isAscii = !/[\u0080-\uffff]/.test(s); const obj = { _upxSpan: true, toStr: () => s, toString: () => s, valueOf: () => s, len: () => _isAscii ? s.length : _getU8().length, isEmpty: () => s.length === 0, byteAt: (i) => { const idx = i | 0; if (idx < 0) return 0; if (_isAscii) return idx < s.length ? s.charCodeAt(idx) : 0; const u = _getU8(); return idx < u.length ? u[idx] : 0; }, indexOfByte: (b, f = 0) => { const target = b & 255; const st = Math.max(0, f | 0); if (_isAscii) { for (let i = st; i < s.length; i++) if (s.charCodeAt(i) === target) return i; return -1; } const u = _getU8(); for (let i = st; i < u.length; i++) if (u[i] === target) return i; return -1; }, eqStr: (o) => s === String(o), trim: () => __upxMakeSpan(s.trim()), trimStart: () => __upxMakeSpan(s.trimStart()), trimEnd: () => __upxMakeSpan(s.trimEnd()), stripPrefix: (p) => { const ps = String(p); return __upxMakeSpan(s.startsWith(ps) ? s.slice(ps.length) : s); }, stripSuffix: (p) => { const ps = String(p); return __upxMakeSpan(ps.length > 0 && s.endsWith(ps) ? s.slice(0, s.length - ps.length) : s); }, startsWith: (p) => s.startsWith(String(p)), endsWith: (p) => s.endsWith(String(p)), contains: (p) => s.includes(String(p)), includes: (p) => s.includes(String(p)), indexOf: (p, f) => s.indexOf(String(p), f), lastIndexOf: (p) => s.lastIndexOf(String(p)), toInt: () => Math.trunc(Number(s.trim())) || 0, toFloat: (p) => { const n = Number(s.trim()) || 0; return p !== undefined ? n.toFixed(Math.max(0, Math.min(64, p | 0))) : n; }, toList: () => Array.from(s), readN: (o, n) => s.readN(o, n), slice: (a, b) => s.slice(a, b), [Symbol.iterator]: () => s[Symbol.iterator]() }; return new Proxy(obj, { get(t, p, r) { if (typeof p === 'string') { if (/^\d+$/.test(p)) { const idx = Number(p); return idx < s.length ? s[idx] : undefined; } if (!(p in t) && p.includes('_')) { const cp = p.replace(/_([a-z0-9])/g, (_, ch) => ch.toUpperCase()); if (cp in t) return t[cp]; } } return Reflect.get(t, p, r); } }); }
 if (!String.prototype.readN) Object.defineProperty(String.prototype, 'readN', { value: function(o, n) { const off = o | 0, cnt = n | 0; if (!/[\u0080-\uffff]/.test(this)) { if (off < 0 || cnt < 0 || off > this.length || cnt > this.length - off) throw new RangeError('E_BOUNDS: readN out of bounds'); return __upxMakeSpan(this.slice(off, off + cnt)); } const u = typeof TextEncoder !== 'undefined' ? new TextEncoder().encode(this) : Uint8Array.from(this, (ch) => ch.charCodeAt(0) & 255); if (off < 0 || cnt < 0 || off > u.length || cnt > u.length - off) throw new RangeError('E_BOUNDS: readN out of bounds'); const sub = u.subarray(off, off + cnt); return __upxMakeSpan(typeof TextDecoder !== 'undefined' ? new TextDecoder().decode(sub) : String.fromCharCode(...sub)); }, configurable: true, writable: true });
 for (const [P, pairs] of [
-  [Array.prototype, [['is_empty','isEmpty'],['swap_remove','swapRemove'],['min_val','minVal'],['max_val','maxVal'],['read_n','readN'],['c_ptr','cPtr'],['index_of','indexOf'],['last_index_of','lastIndexOf'],['for_each','forEach']]],
+  [Array.prototype, [['is_empty','isEmpty'],['swap_remove','swapRemove'],['min_val','minVal'],['max_val','maxVal'],['read_n','readN'],['c_ptr','cPtr'],['index_of','indexOf'],['last_index_of','lastIndexOf'],['for_each','forEach'],['sort_range','sortRange']]],
   [Set.prototype, [['is_empty','isEmpty'],['to_list','toList'],['add_all','addAll'],['is_subset','isSubset'],['is_superset','isSuperset'],['is_disjoint','isDisjoint']]],
-  [String.prototype, [['is_empty','isEmpty'],['strip_prefix','stripPrefix'],['strip_suffix','stripSuffix'],['trim_start','trimStart'],['trim_end','trimEnd'],['starts_with','startsWith'],['ends_with','endsWith'],['index_of','indexOf'],['last_index_of','lastIndexOf'],['pad_left','padLeft'],['pad_right','padRight'],['to_bytes','toBytes'],['to_int','toInt'],['to_float','toFloat'],['to_str','toString'],['to_upper','toUpperCase'],['to_lower','toLowerCase'],['byte_at','byteAt'],['read_n','readN']]]
+  [String.prototype, [['is_empty','isEmpty'],['strip_prefix','stripPrefix'],['strip_suffix','stripSuffix'],['trim_start','trimStart'],['trim_end','trimEnd'],['starts_with','startsWith'],['ends_with','endsWith'],['index_of','indexOf'],['last_index_of','lastIndexOf'],['pad_left','padLeft'],['pad_right','padRight'],['to_bytes','toBytes'],['to_int','toInt'],['to_float','toFloat'],['to_str','toString'],['to_upper','toUpperCase'],['to_lower','toLowerCase'],['byte_at','byteAt'],['read_n','readN']]],
+  [Number.prototype, [['to_int','toInt'],['to_float','toFloat'],['to_str','toString'],['is_nan','isNaN'],['is_inf','isInf'],['is_finite','isFinite']]],
+  [Boolean.prototype, [['to_int','toInt'],['to_float','toFloat'],['to_str','toString']]]
 ]) { for (const [sn, cm] of pairs) { if (!P[sn] && P[cm]) Object.defineProperty(P, sn, { value: P[cm], configurable: true, writable: true }); } }
 let currentNotebook = null;
 let currentProfile = null;
